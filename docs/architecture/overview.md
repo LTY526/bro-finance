@@ -1,80 +1,42 @@
 # Find your way around the iPhone app
 
-Start in `src/App/Pages` for what you see. Start in `src/Domain` for what the numbers mean. The directories below describe the planned app. The audit and the Python experiment stay outside its targets.
+A SwiftUI `View` combines an Angular component and its template. Look in `body` for both the controls and their event handlers.
 
-## Where to make a change
+## Start in the layer you know
 
-| Task | Start here, relative to src/ | Familiar equivalent |
+- [App](../../src/App/) follows the Angular split between [Layout](../../src/App/Layout/), [Pages](../../src/App/Pages/) and [Shared](../../src/App/Shared/). The expense form, split sheet, details and repayment sheet live together in [Expenses](../../src/App/Pages/Expenses/).
+- [Application](../../src/Application/) groups commands and queries by feature. A command changes the ledger through [LedgerSession](../../src/Application/LedgerSession.swift). A query reads a value, such as the [monthly spending summary](../../src/Application/Features/Expenses/Queries/GetMonthlySpending.swift).
+- [Domain](../../src/Domain/) holds the account, purchase and ledger rules. A purchase owns its shares and repayments. It stores amounts in cents and derives your share by subtracting your friends' shares from the total.
+- [Infrastructure](../../src/Infrastructure/) implements the application's storage protocol. There is one writer and one versioned JSON file. The store checks for changes on disk before it replaces the file.
+
+## Find a control
+
+| What you want to change | Where to start | Angular or .NET equivalent |
 | --- | --- | --- |
-| Change the tabs or open a destination | App/Layout/AppShell.swift and App/AppRoutes.swift | Angular layout and app.routes.ts |
-| Change the $100 expense form | App/Pages/Expenses/ExpenseView.swift | Angular page |
-| Change the split preview or default participants | App/Pages/Expenses/SplitBillSheet.swift | Page-specific dialog component |
-| Change the account selector used on several screens | App/Shared/AccountPicker/AccountPicker.swift | Angular shared/account-picker |
-| Change a SweetUI style | App/Shared/SweetUI/ | Copied UI source, separate from app-specific controls |
-| Wire storage into the app or swap in a preview store | App/AppDependencies.swift | Angular app.config.ts and .NET dependency registration |
-| Record a payment against a friend's share | Application/Features/Expenses/Commands/RecordRepayment.swift | .NET command and handler |
-| Load the outstanding list on Home | Application/Features/Expenses/Queries/GetOutstandingShares.swift | .NET query and result |
-| Decide how to divide cents or reject an overpayment | Domain/Expenses/Purchase.swift | .NET domain entity |
-| Change the storage contract | Application/Interfaces/PurchaseStore.swift | .NET interface, expressed as a Swift protocol |
-| Change how a purchase is saved locally | Infrastructure/Data/LocalPurchaseStore.swift | .NET persistence implementation |
+| Home and Accounts tabs | [AppShell](../../src/App/Layout/AppShell.swift) gives each tab its own `NavigationStack`. | Angular layout and router outlets |
+| Expense entry and split preview | [ExpenseView](../../src/App/Pages/Expenses/ExpenseView.swift) and [SplitBillSheet](../../src/App/Pages/Expenses/SplitBillSheet.swift) | Page and dialog components |
+| Account selection across forms | [AccountPicker](../../src/App/Shared/AccountPicker/AccountPicker.swift) | Shared form control |
+| Which store the app opens | [AppDependencies](../../src/App/AppDependencies.swift) creates the session and selects the ledger file. | .NET dependency registration |
 
-## Repository outline
-
-```text
-App.xcodeproj
-Package.swift
-src/
-  App/
-    FinanceApp.swift
-    AppDependencies.swift
-    AppRoutes.swift
-    Layout/
-    Pages/
-      Home/
-      Accounts/
-      Expenses/
-        ExpenseView.swift
-        SplitBillSheet.swift
-        RepaymentSheet.swift
-    Shared/
-      AccountPicker/
-      SweetUI/
-  Application/
-    Features/
-      Expenses/
-        Commands/
-        Queries/
-    Interfaces/
-  Domain/
-    Accounts/
-    Expenses/
-    Money.swift
-  Infrastructure/
-    Data/
-tests/
-  DomainTests/
-  ApplicationTests/
-  InfrastructureTests/
-  AppTests/
-  AppUITests/
-```
-
-Use one Xcode app target and one local Swift package. Give the package three targets named Domain, Application and Infrastructure. Set each target's path explicitly in Package.swift to match the tree. Keep Pages, Layout and Shared as folders in the app target. Create folders when the first file needs them.
-
-Domain knows nothing about SwiftUI or persistence. Application imports Domain and defines the operations and storage protocols. Infrastructure implements those protocols and can import both. The app wires them together in AppDependencies.swift. Page code calls the operations and never opens the database. P2 can use preview data until P3 connects the package.
+[FinanceApp](../../src/App/FinanceApp.swift) calls `AppModel.open()` and passes the result to the view hierarchy with `.environment(model)`. A child view reads the same instance with `@Environment(AppModel.self)`. Go to `LedgerSession` for its implementation. `AppModel` is a type alias.
 
 ## Trace a repayment
 
-1. Open **Owed to you** on Home. GetOutstandingShares returns B's unpaid $25. Both Home and the original purchase can open RepaymentSheet.
-2. Enter $10 and choose Wallet. The sheet owns the draft using SwiftUI's `@State`. A child control that edits the same value takes a `@Binding`. Cancel discards the draft.
-3. Save calls RecordRepayment with a stable payment ID, share ID, amount, account and date. The command loads the purchase. Purchase checks the remaining amount and applies the payment. Keep the rule here so every entry point agrees.
-4. LocalPurchaseStore saves the change atomically. Repeating the same payment ID must leave one Wallet credit. If saving fails, keep the draft open and show the error.
-5. Refresh the outstanding list and account history after success. B owes $15, Wallet gained $10, Food remains $25 and income remains $0.
+1. On [Home](../../src/App/Pages/Home/HomeView.swift), tap a friend under **Owed to you**. The button sets `collecting`. SwiftUI presents [RepaymentSheet](../../src/App/Pages/Expenses/RepaymentSheet.swift) with the purchase and share IDs.
+2. Enter $10 against a $25 share and choose **Wallet**. `RepaymentForm` keeps the draft in `@State`. The picker edits that state through the `$accountID` binding.
+3. Tap **Save**. The form builds a `Repayment` and calls `model.record`. [RecordRepayment.swift](../../src/Application/Features/Expenses/Commands/RecordRepayment.swift) defines this command as a method in an extension of `LedgerSession`.
+4. [LedgerSession.commit](../../src/Application/LedgerSession.swift) copies the ledger and applies the command to the copy. [Ledger.validate](../../src/Domain/Ledger.swift) calls [Purchase.validate](../../src/Domain/Expenses/Purchase.swift), which checks the receiving account and rejects payments above the unpaid amount.
+5. The session passes the changed ledger to [PurchaseStore.save](../../src/Application/Interfaces/PurchaseStore.swift). [LocalPurchaseStore](../../src/Infrastructure/Data/LocalPurchaseStore.swift) writes the JSON file atomically. If the save fails, the session keeps the old ledger and the form shows an error with the draft still open.
+6. After the save succeeds, `commit` assigns `ledger = next` and the form dismisses. SwiftUI tracks Home's reads of the `@Observable` session. Home reads [outstandingShares](../../src/Application/Features/Expenses/Queries/GetOutstandingShares.swift) again and shows $15 for that friend.
 
-A SwiftUI View combines the component and its template. Use a separate observable model when several views share changing state. A simple sheet can keep its own draft. A command can be one Swift type with an execute method. A query can return a small read model. Introduce neither a command dispatcher nor a service wrapper just to forward a call.
+## Where to find tests
+
+[Package.swift](../../Package.swift) defines Domain, Application, Infrastructure, and their test targets. See [failedSaveAndRetry](../../tests/ApplicationTests/LedgerSessionTests.swift) for what happens when the store throws.
+
+[project.yml](../../project.yml) includes those same test sources in the iPhone scheme alongside [app unit tests](../../tests/AppTests/) and UI tests. [testDinnerRepaymentsAndUndo](../../tests/AppUITests/FinanceUITests.swift) checks the $15 balance after relaunch.
 
 ## Reference paths
 
-The Angular [accounts page](https://github.com/ModernZone/MZM.Assistant.UI/blob/efdedc0a7b1ce009e3e56a501445a5635522d599/src/app/pages/accounts/accounts.page.ts) keeps its [credit dialog](https://github.com/ModernZone/MZM.Assistant.UI/blob/efdedc0a7b1ce009e3e56a501445a5635522d599/src/app/pages/accounts/credit-dialog.component.ts) nearby. Both use the [quota service](https://github.com/ModernZone/MZM.Assistant.UI/blob/efdedc0a7b1ce009e3e56a501445a5635522d599/src/app/services/quota/quota.service.ts). Keep that page and dialog grouping. In this local app the typed application operation already provides the call boundary.
+The Angular [accounts page](https://github.com/ModernZone/MZM.Assistant.UI/blob/efdedc0a7b1ce009e3e56a501445a5635522d599/src/app/pages/accounts/accounts.page.ts) keeps its [credit dialog](https://github.com/ModernZone/MZM.Assistant.UI/blob/efdedc0a7b1ce009e3e56a501445a5635522d599/src/app/pages/accounts/credit-dialog.component.ts) nearby. Both use the [quota service](https://github.com/ModernZone/MZM.Assistant.UI/blob/efdedc0a7b1ce009e3e56a501445a5635522d599/src/app/services/quota/quota.service.ts). In SwiftUI, the expense page and its sheets share a folder. The repayment form calls the shared session directly.
 
-The .NET [quota controller](https://github.com/ModernZone/MZM.Assistant/blob/89232f665c99fd5f848b3e2288d3deaa6bcd64e8/src/Web/Controllers/QuotaController.cs) dispatches [CreditUserCommand](https://github.com/ModernZone/MZM.Assistant/blob/89232f665c99fd5f848b3e2288d3deaa6bcd64e8/src/Application/Features/Quota/Commands/CreditUserCommand.cs). The [ledger implementation](https://github.com/ModernZone/MZM.Assistant/blob/89232f665c99fd5f848b3e2288d3deaa6bcd64e8/src/Infrastructure/Services/QuotaLedger.cs) handles persistence. Keep the separation of responsibilities. Skip Web, HTTP clients and transport models while all operations run on the phone.
+The .NET [quota controller](https://github.com/ModernZone/MZM.Assistant/blob/89232f665c99fd5f848b3e2288d3deaa6bcd64e8/src/Web/Controllers/QuotaController.cs) dispatches [CreditUserCommand](https://github.com/ModernZone/MZM.Assistant/blob/89232f665c99fd5f848b3e2288d3deaa6bcd64e8/src/Application/Features/Quota/Commands/CreditUserCommand.cs). The [ledger implementation](https://github.com/ModernZone/MZM.Assistant/blob/89232f665c99fd5f848b3e2288d3deaa6bcd64e8/src/Infrastructure/Services/QuotaLedger.cs) handles persistence. Here the command runs on the phone and calls the store through a Swift protocol, the equivalent of a .NET interface.
