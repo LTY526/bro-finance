@@ -1,0 +1,114 @@
+import Foundation
+
+public struct Share: Identifiable, Codable, Sendable, Equatable {
+    public let id: UUID
+    public var name: String
+    public var amount: Int64
+
+    public init(id: UUID = UUID(), name: String, amount: Int64) {
+        self.id = id
+        self.name = name
+        self.amount = amount
+    }
+}
+
+public struct Repayment: Identifiable, Codable, Sendable, Equatable {
+    public let id: UUID
+    public let shareID: UUID
+    public let accountID: UUID
+    public let amount: Int64
+    public let date: Date
+
+    public init(id: UUID = UUID(), shareID: UUID, accountID: UUID, amount: Int64, date: Date) {
+        self.id = id
+        self.shareID = shareID
+        self.accountID = accountID
+        self.amount = amount
+        self.date = date
+    }
+}
+
+public struct Purchase: Identifiable, Codable, Sendable, Equatable {
+    public let id: UUID
+    public var title: String
+    public var category: String
+    public var accountID: UUID
+    public var total: Int64
+    public var date: Date
+    public var shares: [Share]
+    public internal(set) var repayments: [Repayment]
+    var revision: UUID?
+
+    public init(id: UUID = UUID(), title: String, category: String, accountID: UUID,
+                total: Int64, date: Date, shares: [Share] = [], repayments: [Repayment] = []) {
+        self.id = id
+        self.title = title
+        self.category = category
+        self.accountID = accountID
+        self.total = total
+        self.date = date
+        self.shares = shares
+        self.repayments = repayments
+    }
+
+    public static func equalAmounts(total: Int64, count: Int) throws -> [Int64] {
+        guard (1...moneyLimit).contains(total), (1...10_000).contains(count), count <= total else {
+            throw LedgerError.invalid("Split a positive amount among up to 10,000 people with at least one cent each.")
+        }
+        let (base, extra) = total.quotientAndRemainder(dividingBy: Int64(count))
+        return (0..<count).map { base + ($0 < extra ? 1 : 0) }
+    }
+
+    private var friendsTotal: Int128 {
+        shares.reduce(0) { $0 + Int128($1.amount) }
+    }
+
+    public var personalShare: Int64 {
+        Int64(clamping: Int128(total) - friendsTotal)
+    }
+
+    public var outstanding: Int64 {
+        Int64(clamping: repayments.reduce(friendsTotal) { $0 - Int128($1.amount) })
+    }
+
+    public func remaining(for shareID: UUID) -> Int64 {
+        guard let share = shares.first(where: { $0.id == shareID }) else { return 0 }
+        return Int64(clamping: repayments.lazy.filter { $0.shareID == shareID }
+            .reduce(Int128(share.amount)) { $0 - Int128($1.amount) })
+    }
+
+    func validate(accounts: Set<UUID>, ids: inout Set<UUID>) throws {
+        guard ids.insert(id).inserted, accounts.contains(accountID) else {
+            throw LedgerError.invalid("Check the purchase ID and choose an existing paying account.")
+        }
+        guard !title.trimmed.isEmpty, !category.trimmed.isEmpty, date.timeIntervalSinceReferenceDate.isFinite else {
+            throw LedgerError.invalid("Enter a title, category and valid purchase date.")
+        }
+        guard (1...moneyLimit).contains(total), friendsTotal <= total else {
+            throw LedgerError.invalid("Enter a positive total that covers all shares and fits the amount limit.")
+        }
+        var names: Set<String> = ["you"]
+        var unpaid: [UUID: Int64] = [:]
+        for share in shares {
+            let name = share.name.trimmed.lowercased()
+            guard !name.isEmpty, names.insert(name).inserted else {
+                throw LedgerError.invalid("Give each friend a distinct name different from You.")
+            }
+            guard ids.insert(share.id).inserted, (1...total).contains(share.amount) else {
+                throw LedgerError.invalid("Each friend needs a separate share with a positive amount.")
+            }
+            unpaid[share.id] = share.amount
+        }
+        for payment in repayments {
+            guard ids.insert(payment.id).inserted, accounts.contains(payment.accountID),
+                  payment.date.timeIntervalSinceReferenceDate.isFinite else {
+                throw LedgerError.invalid("Check the repayment ID, date and receiving account.")
+            }
+            guard let left = unpaid[payment.shareID], payment.amount > 0 else {
+                throw LedgerError.invalid("Choose a friend and enter a positive payment within their unpaid share.")
+            }
+            guard payment.amount <= left else { throw LedgerError.overpayment }
+            unpaid[payment.shareID] = left - payment.amount
+        }
+    }
+}

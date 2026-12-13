@@ -1,0 +1,27 @@
+import Domain
+import Foundation
+
+public struct OutstandingShare: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let purchaseID: UUID
+    public let title: String
+    public let name: String
+    public let remaining: Int64
+}
+
+public extension Ledger {
+    var outstanding: Int64 {
+        Int64(clamping: purchases.reduce(Int128(0)) { $0 + Int128($1.outstanding) })
+    }
+
+    var outstandingShares: [OutstandingShare] {
+        purchases.reversed().flatMap { purchase in
+            purchase.shares.compactMap { share -> OutstandingShare? in
+                let remaining = purchase.remaining(for: share.id)
+                guard remaining > 0 else { return nil }
+                return OutstandingShare(id: share.id, purchaseID: purchase.id, title: purchase.title,
+                                        name: share.name, remaining: remaining)
+            }
+        }
+    }
+}
