@@ -1,0 +1,86 @@
+name: bro-finance
+options:
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+  minimumXcodeGenVersion: "2.44.0"
+packages:
+  Ledger:
+    path: .
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    GENERATE_INFOPLIST_FILE: YES
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: 1
+    CODE_SIGN_STYLE: Automatic
+targets:
+  bro-finance:
+    type: application
+    platform: iOS
+    sources:
+      - path: src/App
+        excludes:
+          - "**/*.md"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.bro-finance.ios
+        TARGETED_DEVICE_FAMILY: "1"
+        PRODUCT_MODULE_NAME: BroFinance
+        INFOPLIST_KEY_CFBundleDisplayName: bro-finance
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.finance
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+    dependencies:
+      - package: Ledger
+        product: Domain
+      - package: Ledger
+        product: Application
+      - package: Ledger
+        product: Infrastructure
+  BroFinanceTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - tests/AppTests
+      - tests/DomainTests
+      - tests/ApplicationTests
+      - tests/InfrastructureTests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.bro-finance.ios.tests
+        TARGETED_DEVICE_FAMILY: "1"
+    dependencies:
+      - target: bro-finance
+  BroFinanceUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: tests/AppUITests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.bro-finance.ios.uitests
+        TARGETED_DEVICE_FAMILY: "1"
+        TEST_TARGET_NAME: bro-finance
+    dependencies:
+      - target: bro-finance
+schemes:
+  bro-finance:
+    build:
+      targets:
+        bro-finance: all
+    test:
+      environmentVariables:
+        BRO_FINANCE_TEST_LEDGER: temporary
+      targets:
+        - name: BroFinanceTests
+          parallelizable: false
+        - name: BroFinanceUITests
+          parallelizable: false
+      gatherCoverageData: false

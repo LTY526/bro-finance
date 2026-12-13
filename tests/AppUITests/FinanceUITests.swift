@@ -1,0 +1,239 @@
+import XCTest
+
+@MainActor
+final class FinanceUITests: XCTestCase {
+    private let app = XCUIApplication()
+
+    private func launch() {
+        continueAfterFailure = false
+        app.launchEnvironment["BRO_FINANCE_TEST_LEDGER"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+    }
+
+    func testEmptyLedgerAndNavigation() {
+        launch()
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 6))
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$0.00")
+        app.buttons["home.add"].tap()
+        app.buttons["expense.cancel"].tap()
+        app.tabBars.buttons["Accounts"].tap()
+        XCTAssertTrue(app.buttons["accounts.Card"].waitForExistence(timeout: 3))
+        app.tabBars.buttons["Home"].tap()
+        XCTAssertTrue(app.staticTexts["No expenses this month"].exists)
+    }
+}
+
+extension FinanceUITests {
+    private func field(_ id: String, _ text: String, replacing: Bool = false) {
+        let input = app.textFields[id]
+        if replacing, let current = input.value as? String {
+            input.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+            input.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
+        } else {
+            input.tap()
+        }
+        input.typeText(text)
+        XCTAssertEqual(input.value as? String, text)
+    }
+
+    private func choose(_ id: String, _ option: String) {
+        app.buttons[id].tap()
+        app.buttons[option].tap()
+    }
+
+    private func attach(_ name: String) {
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
+    private func startDinner() {
+        app.buttons["home.add"].tap()
+        field("expense.amount", "100")
+        field("expense.title", "Dinner")
+        choose("expense.account", "Card")
+    }
+
+    private func splitDinner(friends: [String] = ["A", "B", "C"]) {
+        app.buttons["expense.split"].tap()
+        let name = app.textFields["split.name"]
+        name.tap()
+        for friend in friends {
+            name.typeText(friend)
+            app.buttons["split.add"].tap()
+        }
+        if app.buttons["keyboard.hide"].exists { app.buttons["keyboard.hide"].tap() }
+        XCTAssertTrue(app.staticTexts["You + \(friends.count) friends"].exists)
+        attach("Equal split")
+        app.buttons["split.done"].tap()
+        attach("Dinner preview")
+        app.buttons["expense.save"].tap()
+    }
+
+    private func savePayment(_ account: String, amount: String? = nil, twice: Bool = false) {
+        app.buttons["home.repay.0"].tap()
+        if let amount { field("repayment.amount", amount, replacing: true) }
+        if account != "Bank" { choose("repayment.account", account) }
+        if twice {
+            app.buttons["repayment.save"].doubleTap()
+        } else {
+            app.buttons["repayment.save"].tap()
+        }
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$25.00")
+    }
+
+    func testDinnerRepaymentsAndUndo() {
+        launch()
+        startDinner()
+        splitDinner()
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$25.00")
+        XCTAssertEqual(app.staticTexts["home.owed"].label, "$75.00")
+        attach("Home with split dinner")
+        savePayment("Bank", twice: true)
+        XCTAssertEqual(app.staticTexts["home.owed"].label, "$50.00")
+        savePayment("Wallet", amount: "10")
+        app.terminate()
+        app.launch()
+        XCTAssertEqual(app.staticTexts["home.owed"].label, "$40.00")
+        XCTAssertTrue(app.buttons["home.repay.0"].label.contains("$15.00"))
+        attach("Partial repayment after reopening")
+        savePayment("Cash")
+        savePayment("Bank")
+        XCTAssertFalse(app.staticTexts["home.owed"].exists)
+        app.tabBars.buttons["Accounts"].tap()
+        attach("Settled accounts")
+        for (account, amount) in [("Bank", "$50.00"), ("Wallet", "$10.00"), ("Cash", "$15.00"), ("Card", "$100.00")] {
+            XCTAssertTrue(app.buttons["accounts.\(account)"].label.contains(amount))
+        }
+        app.buttons["accounts.Card"].tap()
+        XCTAssertTrue(app.buttons["account.entry.0"].label.contains("Dinner"))
+        XCTAssertFalse(app.buttons["account.entry.1"].exists)
+        app.buttons["account.entry.0"].tap()
+        for _ in 0..<3 where !app.buttons["detail.delete"].exists { app.swipeUp() }
+        XCTAssertTrue(app.buttons["detail.delete"].exists)
+        XCTAssertFalse(app.buttons["detail.delete"].isEnabled)
+        app.buttons["detail.undo.3"].tap()
+        app.alerts.buttons["detail.undoConfirm"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["detail.undo.3"].waitForNonExistence(timeout: 3))
+        app.tabBars.buttons["Home"].tap()
+        XCTAssertEqual(app.staticTexts["home.owed"].label, "$25.00")
+        savePayment("Wallet")
+        XCTAssertFalse(app.staticTexts["home.owed"].exists)
+        app.tabBars.buttons["Accounts"].tap()
+        app.navigationBars.buttons["Card"].tap()
+        app.navigationBars.buttons["Accounts"].tap()
+        XCTAssertTrue(app.buttons["accounts.Bank"].label.contains("$25.00"))
+        XCTAssertTrue(app.buttons["accounts.Wallet"].label.contains("$35.00"))
+    }
+}
+
+extension FinanceUITests {
+    func testSplitExistingExpenseAndCancelDraft() {
+        launch()
+        startDinner()
+        app.buttons["expense.save"].tap()
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$100.00")
+        XCTAssertFalse(app.staticTexts["home.owed"].exists)
+        app.terminate()
+        app.launch()
+        app.buttons["home.expense.0"].tap()
+        app.buttons["detail.edit"].tap()
+        field("expense.title", "Supper", replacing: true)
+        app.buttons["expense.split"].tap()
+        field("split.name", "Kay")
+        app.buttons["split.add"].tap()
+        app.buttons["split.cancel"].tap()
+        XCTAssertFalse(app.staticTexts["You + 1 friend"].exists)
+        splitDinner()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$25.00")
+        XCTAssertEqual(app.staticTexts["home.owed"].label, "$75.00")
+        XCTAssertTrue(app.buttons["home.expense.0"].label.contains("Supper"))
+        XCTAssertFalse(app.buttons["home.expense.1"].exists)
+        app.tabBars.buttons["Accounts"].tap()
+        app.buttons["accounts.Card"].tap()
+        XCTAssertTrue(app.buttons["account.entry.0"].label.contains("$100.00"))
+        XCTAssertFalse(app.buttons["account.entry.1"].exists)
+    }
+}
+
+extension FinanceUITests {
+    func testCustomSplitAndDelete() {
+        launch()
+        startDinner()
+        app.buttons["expense.split"].tap()
+        field("split.name", "Lee")
+        app.buttons["split.add"].tap()
+        app.segmentedControls["split.mode"].buttons["Custom"].tap()
+        field("split.amount.0", "101", replacing: true)
+        XCTAssertFalse(app.buttons["split.done"].isEnabled)
+        field("split.amount.0", "36.75", replacing: true)
+        if app.buttons["keyboard.hide"].exists { app.buttons["keyboard.hide"].tap() }
+        XCTAssertTrue(app.buttons["split.done"].isEnabled)
+        attach("Custom split")
+        app.buttons["split.done"].tap()
+        app.buttons["expense.save"].tap()
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$63.25")
+        XCTAssertEqual(app.staticTexts["home.owed"].label, "$36.75")
+        app.buttons["home.expense.0"].tap()
+        app.buttons["detail.delete"].tap()
+        app.alerts.buttons["detail.deleteConfirm"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 4))
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$0.00")
+        XCTAssertFalse(app.staticTexts["home.owed"].exists)
+    }
+
+    func testPreviousMonthFivePeopleAndRepaymentThisMonth() {
+        launch()
+        app.buttons["home.previous"].tap()
+        let previous = app.staticTexts["home.month"].label
+        startDinner()
+        splitDinner(friends: ["A", "B", "C", "D"])
+        XCTAssertEqual(app.staticTexts["home.month"].label, previous)
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$20.00")
+        XCTAssertEqual(app.staticTexts["home.owed"].label, "$80.00")
+        app.buttons["home.next"].tap()
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$0.00")
+        XCTAssertEqual(app.staticTexts["home.owed"].label, "$80.00")
+        app.buttons["home.moreShares"].tap()
+        app.buttons["home.repay.3"].tap()
+        field("repayment.amount", "21", replacing: true)
+        XCTAssertFalse(app.buttons["repayment.save"].isEnabled)
+        field("repayment.amount", "20", replacing: true)
+        app.buttons["repayment.save"].tap()
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$0.00")
+        XCTAssertEqual(app.staticTexts["home.owed"].label, "$60.00")
+        app.buttons["home.previous"].tap()
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$20.00")
+        app.buttons["home.expense.0"].tap()
+        app.buttons["detail.edit"].tap()
+        XCTAssertFalse(app.textFields["expense.amount"].isEnabled)
+        XCTAssertFalse(app.buttons["expense.split"].isEnabled)
+        XCTAssertTrue(app.textFields["expense.title"].isEnabled)
+    }
+
+    func testCreateCardAndChangeName() {
+        launch()
+        app.tabBars.buttons["Accounts"].tap()
+        app.buttons["accounts.add"].tap()
+        field("account.name", "Travel")
+        choose("account.type", "Credit card")
+        field("account.opening", "123.45")
+        app.buttons["account.save"].tap()
+        let card = app.buttons["accounts.Travel"]
+        XCTAssertTrue(card.label.contains("$123.45"))
+        XCTAssertTrue(card.label.contains("Amount owed"))
+        card.tap()
+        app.buttons["account.edit"].tap()
+        field("account.name", "Business", replacing: true)
+        app.buttons["account.save"].tap()
+        app.terminate()
+        app.launch()
+        app.tabBars.buttons["Accounts"].tap()
+        XCTAssertTrue(app.buttons["accounts.Business"].label.contains("$123.45"))
+        XCTAssertFalse(app.buttons["accounts.Travel"].exists)
+    }
+}

@@ -5,6 +5,7 @@ public struct OutstandingShare: Identifiable, Equatable, Sendable {
     public let id: UUID
     public let purchaseID: UUID
     public let title: String
+    public let date: Date
     public let name: String
     public let remaining: Int64
 }
@@ -20,7 +21,7 @@ public extension Ledger {
                 let remaining = purchase.remaining(for: share.id)
                 guard remaining > 0 else { return nil }
                 return OutstandingShare(id: share.id, purchaseID: purchase.id, title: purchase.title,
-                                        name: share.name, remaining: remaining)
+                                        date: purchase.date, name: share.name, remaining: remaining)
             }
         }
     }

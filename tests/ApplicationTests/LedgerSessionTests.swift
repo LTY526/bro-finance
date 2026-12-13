@@ -173,6 +173,7 @@ private struct Fixture {
     let open = try #require(session.ledger.outstandingShares.first)
     #expect(open.id == f.friend.id)
     #expect(open.purchaseID == f.bill.id)
+    #expect(open.date == f.bill.date)
     #expect(open.remaining == 375)
     #expect(session.ledger.balance(for: bank.id) == 325)
     #expect(session.ledger.balance(for: f.card.id) == -2_000)

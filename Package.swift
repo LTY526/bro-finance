@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "bro-finance",
-    platforms: [.macOS(.v15), .iOS(.v26)],
+    platforms: [.iOS(.v26)],
     products: [
         .library(name: "Domain", targets: ["Domain"]),
         .library(name: "Application", targets: ["Application"]),
