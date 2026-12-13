@@ -2,7 +2,7 @@ import Domain
 import Foundation
 
 struct SplitDraft {
-    enum Mode { case equal, custom }
+    typealias Mode = Purchase.SplitMethod
 
     struct Friend: Identifiable {
         let id: UUID
@@ -16,9 +16,11 @@ struct SplitDraft {
 
     init(purchase: Purchase) {
         guard !purchase.shares.isEmpty else { return }
-        let amounts = try? Purchase.equalAmounts(total: purchase.total, count: purchase.shares.count + 1)
-        if amounts?.dropFirst().elementsEqual(purchase.shares.map(\.amount)) != true {
-            mode = .custom
+        if let method = purchase.splitMethod {
+            mode = method
+        } else {
+            let amounts = try? Purchase.equalAmounts(total: purchase.total, count: purchase.shares.count + 1)
+            mode = amounts?.dropFirst().elementsEqual(purchase.shares.map(\.amount)) == true ? .equal : .custom
         }
         friends = purchase.shares.map {
             Friend(id: $0.id, name: $0.name, amount: mode == .custom ? MoneyInput.edit($0.amount) : "")
@@ -68,6 +70,7 @@ struct SplitDraft {
 
     func preview(for purchase: Purchase) throws -> Purchase {
         var result = purchase
+        result.splitMethod = friends.isEmpty ? nil : mode
         switch mode {
         case .equal:
             let amounts = try Purchase.equalAmounts(total: purchase.total, count: friends.count + 1)

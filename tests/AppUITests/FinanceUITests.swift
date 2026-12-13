@@ -215,6 +215,35 @@ extension FinanceUITests {
         XCTAssertTrue(app.textFields["expense.title"].isEnabled)
     }
 
+    func testFixedShareSurvivesRelaunchAndRepaymentFromDetails() {
+        launch()
+        startDinner()
+        app.buttons["expense.split"].tap()
+        field("split.name", "Lee")
+        app.buttons["split.add"].tap()
+        app.segmentedControls["split.mode"].buttons["Custom"].tap()
+        app.buttons["split.done"].tap()
+        app.buttons["expense.save"].tap()
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$50.00")
+        app.terminate()
+        app.launch()
+        app.buttons["home.expense.0"].tap()
+        app.buttons["detail.edit"].tap()
+        field("expense.amount", "120", replacing: true)
+        app.buttons["expense.save"].tap()
+        app.buttons["detail.repay.0"].tap()
+        XCTAssertEqual(app.textFields["repayment.amount"].value as? String, "50.00")
+        choose("repayment.account", "Wallet")
+        app.buttons["repayment.save"].tap()
+        XCTAssertTrue(app.staticTexts["Paid in full"].waitForExistence(timeout: 3))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$70.00")
+        XCTAssertFalse(app.staticTexts["home.owed"].exists)
+        app.tabBars.buttons["Accounts"].tap()
+        XCTAssertTrue(app.buttons["accounts.Wallet"].label.contains("$50.00"))
+        XCTAssertTrue(app.buttons["accounts.Card"].label.contains("$120.00"))
+    }
+
     func testCreateCardAndChangeName() {
         launch()
         app.tabBars.buttons["Accounts"].tap()

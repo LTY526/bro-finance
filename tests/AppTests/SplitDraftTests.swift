@@ -87,6 +87,20 @@ struct SplitDraftTests {
         #expect(custom.shares.first?.id == equal.shares.first?.id)
     }
 
+    @Test func aCustomShareThatLooksEqualStaysFixedAfterReopening() throws {
+        var draft = split(["A"])
+        draft.select(.custom, total: bill.total)
+        let saved = try draft.applying(to: bill)
+        let data = try JSONEncoder().encode(saved)
+        var edited = try JSONDecoder().decode(Purchase.self, from: data)
+        let reopened = SplitDraft(purchase: edited)
+        edited.total = 12_000
+        let result = try reopened.applying(to: edited)
+        #expect(reopened.mode == .custom)
+        #expect(result.shares.first?.amount == 5_000)
+        #expect(result.personalShare == 7_000)
+    }
+
     @Test func customAmountsMustBeCompleteAndCoveredByTheBill() throws {
         var draft = split(["A", "B"])
         draft.select(.custom, total: bill.total)

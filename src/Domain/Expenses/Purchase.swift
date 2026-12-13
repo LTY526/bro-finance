@@ -29,6 +29,10 @@ public struct Repayment: Identifiable, Codable, Sendable, Equatable {
 }
 
 public struct Purchase: Identifiable, Codable, Sendable, Equatable {
+    public enum SplitMethod: String, Codable, Sendable {
+        case equal, custom
+    }
+
     public let id: UUID
     public var title: String
     public var category: String
@@ -36,6 +40,7 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
     public var total: Int64
     public var date: Date
     public var shares: [Share]
+    public var splitMethod: SplitMethod?
     public internal(set) var repayments: [Repayment]
     var revision: UUID?
 
@@ -86,6 +91,12 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
         }
         guard (1...moneyLimit).contains(total), friendsTotal <= total else {
             throw LedgerError.invalid("Enter a positive total that covers all shares and fits the amount limit.")
+        }
+        if splitMethod == .equal {
+            let expected = try Self.equalAmounts(total: total, count: shares.count + 1)
+            guard expected.dropFirst().elementsEqual(shares.map(\.amount)) else {
+                throw LedgerError.invalid("Recalculate the equal split or choose custom amounts.")
+            }
         }
         var names: Set<String> = ["you"]
         var unpaid: [UUID: Int64] = [:]

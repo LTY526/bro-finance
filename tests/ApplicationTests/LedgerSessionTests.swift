@@ -69,6 +69,9 @@ private struct Fixture {
     #expect(session.ledger.purchases[0].title == "Dinner")
     let paid = session.ledger.purchases[0]
     var edited = paid
+    edited.splitMethod = .custom
+    #expect(throws: LedgerError.linkedPayments(friends: ["A"])) { try session.savePurchase(edited) }
+    edited = paid
     edited.shares[0].amount = 600
     #expect(throws: LedgerError.self) { try session.savePurchase(edited) }
     edited = paid
@@ -118,6 +121,9 @@ private struct Fixture {
         #expect(throws: LedgerError.self) { try f.session.savePurchase(draft) }
     }
     var draft = f.bill
+    draft.splitMethod = .equal
+    #expect(throws: LedgerError.self) { try f.session.savePurchase(draft) }
+    draft = f.bill
     draft.title = " "
     #expect(throws: LedgerError.self) { try f.session.savePurchase(draft) }
     draft = f.bill
