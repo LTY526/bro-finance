@@ -242,6 +242,20 @@ extension FinanceUITests {
         app.tabBars.buttons["Accounts"].tap()
         XCTAssertTrue(app.buttons["accounts.Wallet"].label.contains("$50.00"))
         XCTAssertTrue(app.buttons["accounts.Card"].label.contains("$120.00"))
+        app.buttons["accounts.Wallet"].tap()
+        let search = app.searchFields.firstMatch
+        if !search.isHittable { app.swipeDown() }
+        search.tap()
+        search.typeText("Missing")
+        XCTAssertTrue(app.buttons["account.entry.0"].waitForNonExistence(timeout: 3))
+        search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 7))
+        search.typeText("Lee")
+        let receipt = app.buttons["account.entry.0"]
+        XCTAssertTrue(receipt.waitForExistence(timeout: 3))
+        XCTAssertTrue(receipt.label.contains("Dinner"))
+        XCTAssertTrue(receipt.label.contains("Lee"))
+        receipt.tap()
+        XCTAssertTrue(app.staticTexts["Paid in full"].waitForExistence(timeout: 3))
     }
 
     func testCreateCardAndChangeName() {
