@@ -146,61 +146,21 @@ private func withFile(_ test: (URL) throws -> Void) throws {
     }
 }
 
-@Test func legacyLedgerJSONWithoutMultiCurrencyFieldsLoadsCleanly() throws {
+@Test func archivedAccountMetadataOrderAndSettledSharesSurviveReopening() throws {
     try withFile { url in
-        struct LegacyAccount: Encodable {
-            let id: UUID
-            let name: String
-            let kind: AccountKind
-            let openingBalance: Int64
-        }
-        struct LegacyPurchase: Encodable {
-            let id: UUID
-            let title: String
-            let category: String
-            let accountID: UUID
-            let total: Int64
-            let date: Date
-            let shares: [Share]
-            let repayments: [Repayment]
-        }
-        struct LegacyLedger: Encodable {
-            let currencyCode: String
-            let accounts: [LegacyAccount]
-            let purchases: [LegacyPurchase]
-        }
-        struct LegacyDocument: Encodable {
-            let version: Int
-            let ledger: LegacyLedger
-        }
-
-        let accountID = UUID()
-        let purchaseID = UUID()
-        let doc = LegacyDocument(
-            version: 1,
-            ledger: LegacyLedger(
-                currencyCode: "MYR",
-                accounts: [LegacyAccount(id: accountID, name: "Bank", kind: .bank, openingBalance: 10_000)],
-                purchases: [LegacyPurchase(
-                    id: purchaseID, title: "Coffee", category: "Food", accountID: accountID,
-                    total: 850, date: Date(timeIntervalSince1970: 1_700_000_000), shares: [], repayments: []
-                )]
-            )
-        )
-        let bytes = try JSONEncoder().encode(doc)
-        try bytes.write(to: url)
-
-        let store = LocalPurchaseStore(url: url)
-        let loaded = try store.load()
-        #expect(loaded.currencyCode == "MYR")
-        #expect(loaded.exchangeRates.isEmpty)
-        #expect(loaded.accounts.count == 1)
-        #expect(loaded.accounts[0].currencyCode == "USD")
-        #expect(loaded.purchases.count == 1)
-        #expect(loaded.purchases[0].id == purchaseID)
-        #expect(loaded.purchases[0].originalCurrency == nil)
-        #expect(loaded.purchases[0].originalTotal == nil)
-        #expect(loaded.purchases[0].exchangeRate == nil)
-        #expect(loaded.purchases[0].destinationTotal == nil)
+        let savings = Account(name: "Savings", kind: .savings, institution: "DBS", last4: "0012")
+        let fund = Account(name: "Fund", kind: .investment)
+        let bank = Account(name: "Bank", kind: .bank)
+        let purchase = Purchase(title: "Meal", category: "Food", accountID: savings.id, total: 500,
+                                date: Date(timeIntervalSince1970: 1_700_000_000),
+                                shares: [Share(name: "Sam", amount: 250, isSettled: true)])
+        let initial = Ledger(accounts: [bank, savings, fund], purchases: [purchase])
+        let session = try LedgerSession(store: LocalPurchaseStore(url: url), initial: initial)
+        try session.setAccountArchived(true, id: savings.id)
+        try session.reorderAccounts(ids: [fund.id, bank.id])
+        let reopened = try LedgerSession(store: LocalPurchaseStore(url: url))
+        #expect(reopened.ledger == session.ledger)
+        #expect(reopened.ledger.archivedAccounts.first?.last4 == "0012")
+        #expect(reopened.ledger.activeAccounts == [fund, bank])
     }
 }

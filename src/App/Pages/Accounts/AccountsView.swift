@@ -7,47 +7,51 @@ struct AccountsView: View {
     @Environment(AppModel.self) private var model
     @State private var adding = false
     @State private var pendingDelete: Account?
-    @State private var deleteError: String?
+    @State private var accountError: String?
 
     var body: some View {
         let summary = AccountSummary(model.ledger)
         List {
             AccountHeroCard(
-                title: "Net balance",
+                title: "Net worth",
                 value: summary.net.map(model.money) ?? "Out of range",
                 isNegative: (summary.net ?? 0) < 0,
                 badge: model.currencyCode,
-                footerLabel: "Card debt",
-                footerValue: summary.debt.map(model.money) ?? "Out of range",
                 systemImage: "wallet.bifold.fill"
-            )
+            ) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    metric("Available", summary.available)
+                    metric("Debt", summary.debt)
+                }
+            }
+            .accessibilityIdentifier("accounts.summary")
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
 
-            Section("All accounts") {
+            Section("Accounts") {
                 ForEach(summary.balances) { item in
-                    NavigationLink {
-                        AccountHistoryView(accountID: item.id)
-                    } label: {
-                        TransactionRow(
-                            title: Text(item.account.name),
-                            subtitle: Text(rowSubtitle(for: item)),
-                            amount: Text(MoneyInput.display(item.displayAmount, currency: item.currencyCode)),
-                            systemImage: item.account.kind.icon
-                        )
-                    }
-                    .accessibilityIdentifier("accounts.\(item.account.name)")
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        if model.ledger.canDeleteAccount(id: item.id) {
-                            Button("Delete", systemImage: "trash", role: .destructive) {
-                                pendingDelete = item.account
-                            }
-                            .accessibilityIdentifier("accounts.delete.\(item.account.name)")
-                        }
+                    accountRow(item)
+                }
+                .onMove { source, destination in
+                    var ids = summary.balances.map(\.id)
+                    ids.move(fromOffsets: source, toOffset: destination)
+                    do {
+                        try model.reorderAccounts(ids: ids)
+                    } catch {
+                        accountError = error.localizedDescription
                     }
                 }
             }
             .listRowBackground(Color.financeCard)
+
+            if !summary.archivedBalances.isEmpty {
+                Section("Archived") {
+                    ForEach(summary.archivedBalances) { item in
+                        accountRow(item)
+                    }
+                }
+                .listRowBackground(Color.financeCard)
+            }
         }
         .scrollContentBackground(.hidden)
         .contentMargins(.bottom, 88, for: .scrollContent)
@@ -61,6 +65,9 @@ struct AccountsView: View {
         }
         .tint(Color.financeAccent)
         .navigationTitle("Accounts")
+        .toolbar {
+            if summary.balances.count > 1 { EditButton() }
+        }
         .sheet(isPresented: $adding) {
             AccountEditor(account: nil, defaultCurrency: model.currencyCode)
         }
@@ -72,7 +79,7 @@ struct AccountsView: View {
                 do {
                     try model.deleteAccount(id: account.id)
                 } catch {
-                    deleteError = error.localizedDescription
+                    accountError = error.localizedDescription
                 }
             }
             .accessibilityIdentifier("accounts.deleteConfirm")
@@ -80,30 +87,78 @@ struct AccountsView: View {
         } message: { account in
             Text("This removes \(account.name) from your accounts list. Past transactions using this account will remain in your history.")
         }
-        .alert("Couldn’t delete account", isPresented: Binding(
-            get: { deleteError != nil },
-            set: { if !$0 { deleteError = nil } }
+        .alert("Couldn’t update accounts", isPresented: Binding(
+            get: { accountError != nil },
+            set: { if !$0 { accountError = nil } }
         )) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text(deleteError ?? "")
+            Text(accountError ?? "")
         }
     }
 
-    private func rowSubtitle(for item: AccountBalance) -> String {
-        item.account.kind == .creditCard ? item.label : item.account.kind.title
+    private func metric(_ title: String, _ amount: Int64?) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.white.opacity(0.75))
+            Text(amount.map(model.money) ?? "Out of range")
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+                .contentTransition(.numericText())
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func accountRow(_ item: AccountBalance) -> some View {
+        let account = item.account
+        let type = account.kind.isLiability ? item.label : account.kind.title
+        let details = [type, account.institution].compactMap { $0 }.joined(separator: " · ")
+        let ending = account.last4.map { " ···\($0)" } ?? ""
+        return NavigationLink {
+            AccountHistoryView(accountID: item.id)
+        } label: {
+            TransactionRow(
+                title: Text(account.name),
+                subtitle: Text(details + ending),
+                amount: Text(MoneyInput.display(item.displayAmount, currency: item.currencyCode)),
+                systemImage: account.kind.icon
+            )
+        }
+        .accessibilityIdentifier("accounts.\(account.name)")
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if model.ledger.canDeleteAccount(id: item.id) {
+                Button("Delete", systemImage: "trash", role: .destructive) {
+                    pendingDelete = account
+                }
+                .accessibilityIdentifier("accounts.delete.\(account.name)")
+            }
+            if account.isArchived || model.ledger.canArchiveAccount(id: item.id) {
+                let action = account.isArchived ? "Unarchive" : "Archive"
+                Button(action, systemImage: account.isArchived ? "tray.and.arrow.up" : "archivebox") {
+                    do {
+                        try model.setAccountArchived(!account.isArchived, id: item.id)
+                    } catch {
+                        accountError = error.localizedDescription
+                    }
+                }
+                .tint(Color.financeAccent)
+                .accessibilityIdentifier("accounts.\(action.lowercased()).\(account.name)")
+            }
+        }
     }
 }
 
-private struct AccountHeroCard: View {
+private struct AccountHeroCard<Footer: View>: View {
     @Environment(StyleDebugStore.self) private var styleDebug
     let title: String
     let value: String
     let isNegative: Bool
     let badge: String
-    let footerLabel: String
-    let footerValue: String?
     let systemImage: String
+    @ViewBuilder let footer: () -> Footer
 
     private var valueColor: Color {
         isNegative ? Color(red: 1.0, green: 0.45, blue: 0.42) : Color("Lime")
@@ -134,21 +189,7 @@ private struct AccountHeroCard: View {
                     .contentTransition(.numericText())
             }
             Divider().overlay(.white.opacity(0.16))
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(footerLabel)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.75))
-                Spacer(minLength: 4)
-                if let footerValue {
-                    Text(footerValue)
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
-                        .minimumScaleFactor(0.75)
-                        .lineLimit(1)
-                        .foregroundStyle(.white)
-                        .contentTransition(.numericText())
-                }
-            }
+            footer()
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 18)
@@ -189,10 +230,22 @@ private struct AccountHistoryView: View {
                     value: MoneyInput.display(summary.displayAmount, currency: summary.currencyCode),
                     isNegative: summary.balance < 0,
                     badge: summary.currencyCode,
-                    footerLabel: account.kind.title,
-                    footerValue: summary.isForeign ? "≈ \(model.money(baseEquivalent))" : nil,
                     systemImage: account.kind.icon
-                )
+                ) {
+                    HStack {
+                        Text(account.kind.title)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.white.opacity(0.75))
+                        Spacer(minLength: 4)
+                        if summary.isForeign {
+                            Text("≈ \(model.money(baseEquivalent))")
+                                .font(.subheadline.weight(.semibold))
+                                .monospacedDigit()
+                                .minimumScaleFactor(0.75)
+                                .lineLimit(1)
+                        }
+                    }
+                }
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
 

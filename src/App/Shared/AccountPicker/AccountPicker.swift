@@ -33,7 +33,10 @@ extension AccountKind {
         case .bank: "building.columns.fill"
         case .wallet: "wallet.bifold.fill"
         case .cash: "banknote.fill"
+        case .savings: "building.columns.circle.fill"
+        case .investment: "chart.line.uptrend.xyaxis"
         case .creditCard: "creditcard.fill"
+        case .loan: "doc.text.fill"
         }
     }
 
@@ -42,7 +45,10 @@ extension AccountKind {
         case .bank: "Bank"
         case .wallet: "Wallet"
         case .cash: "Cash"
+        case .savings: "Savings"
+        case .investment: "Investment"
         case .creditCard: "Credit card"
+        case .loan: "Loan"
         }
     }
 }

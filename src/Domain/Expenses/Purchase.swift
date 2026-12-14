@@ -1,10 +1,6 @@
 import Foundation
 
 public struct Share: Identifiable, Codable, Sendable, Equatable {
-    private enum CodingKeys: String, CodingKey {
-        case id, name, amount, isSettled
-    }
-
     public let id: UUID
     public var name: String
     public var amount: Int64
@@ -16,21 +12,9 @@ public struct Share: Identifiable, Codable, Sendable, Equatable {
         self.amount = amount
         self.isSettled = isSettled
     }
-
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(UUID.self, forKey: .id)
-        name = try container.decode(String.self, forKey: .name)
-        amount = try container.decode(Int64.self, forKey: .amount)
-        isSettled = try container.decodeIfPresent(Bool.self, forKey: .isSettled) ?? false
-    }
 }
 
 public struct Repayment: Identifiable, Codable, Sendable, Equatable {
-    private enum CodingKeys: String, CodingKey {
-        case id, shareID, accountID, amount, date, creditedAmount, exchangeRate
-    }
-
     public let id: UUID
     public let shareID: UUID
     public let accountID: UUID
@@ -56,17 +40,6 @@ public struct Repayment: Identifiable, Codable, Sendable, Equatable {
         self.creditedAmount = creditedAmount
         self.exchangeRate = exchangeRate
     }
-
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(UUID.self, forKey: .id)
-        shareID = try container.decode(UUID.self, forKey: .shareID)
-        accountID = try container.decode(UUID.self, forKey: .accountID)
-        amount = try container.decode(Int64.self, forKey: .amount)
-        date = try container.decode(Date.self, forKey: .date)
-        creditedAmount = try container.decodeIfPresent(Int64.self, forKey: .creditedAmount)
-        exchangeRate = try container.decodeIfPresent(Double.self, forKey: .exchangeRate)
-    }
 }
 
 public struct Purchase: Identifiable, Codable, Sendable, Equatable {
@@ -76,12 +49,6 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
 
     public enum SplitMethod: String, Codable, Sendable {
         case equal, custom
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case id, kind, title, category, accountID, destinationAccountID
-        case total, date, shares, splitMethod, repayments, revision
-        case originalCurrency, originalTotal, exchangeRate, destinationTotal
     }
 
     public let id: UUID
@@ -121,26 +88,6 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
         self.originalTotal = originalTotal
         self.exchangeRate = exchangeRate
         self.destinationTotal = destinationTotal
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(UUID.self, forKey: .id)
-        kind = try container.decodeIfPresent(Kind.self, forKey: .kind) ?? .expense
-        title = try container.decode(String.self, forKey: .title)
-        category = try container.decode(String.self, forKey: .category)
-        accountID = try container.decode(UUID.self, forKey: .accountID)
-        destinationAccountID = try container.decodeIfPresent(UUID.self, forKey: .destinationAccountID)
-        total = try container.decode(Int64.self, forKey: .total)
-        date = try container.decode(Date.self, forKey: .date)
-        shares = try container.decode([Share].self, forKey: .shares)
-        splitMethod = try container.decodeIfPresent(SplitMethod.self, forKey: .splitMethod)
-        repayments = try container.decode([Repayment].self, forKey: .repayments)
-        originalCurrency = try container.decodeIfPresent(String.self, forKey: .originalCurrency)
-        originalTotal = try container.decodeIfPresent(Int64.self, forKey: .originalTotal)
-        exchangeRate = try container.decodeIfPresent(Double.self, forKey: .exchangeRate)
-        destinationTotal = try container.decodeIfPresent(Int64.self, forKey: .destinationTotal)
-        revision = try container.decodeIfPresent(UUID.self, forKey: .revision)
     }
 
     public static func equalAmounts(total: Int64, count: Int) throws -> [Int64] {

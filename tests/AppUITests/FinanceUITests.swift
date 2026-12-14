@@ -496,6 +496,38 @@ extension FinanceUITests {
         XCTAssertTrue(app.staticTexts["Paid in full"].waitForExistence(timeout: 3))
     }
 
+    func testAccountTypesArchiveAndNetWorth() {
+        launch()
+        app.tabBars.buttons["Accounts"].tap()
+        for (name, kind, opening) in [("Portfolio", "Investment", "500"), ("Mortgage", "Loan", "125")] {
+            app.buttons["accounts.add"].tap()
+            field("account.name", name)
+            choose("account.type", kind)
+            field("account.opening", opening)
+            app.buttons["account.save"].tap()
+            XCTAssertTrue(app.buttons["accounts.\(name)"].waitForExistence(timeout: 3))
+        }
+
+        let summary = app.descendants(matching: .any)["accounts.summary"].firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 3))
+        for text in ["Net worth", "$375.00", "Available", "$0.00", "Debt", "$125.00"] {
+            XCTAssertTrue(summary.label.contains(text), summary.label)
+        }
+        let portfolio = app.buttons["accounts.Portfolio"]
+        if !portfolio.isHittable { app.swipeUp() }
+        portfolio.swipeLeft()
+        app.buttons["accounts.archive.Portfolio"].tap()
+        XCTAssertTrue(app.staticTexts["Archived"].waitForExistence(timeout: 3))
+        XCTAssertTrue(portfolio.exists)
+        app.swipeDown()
+        XCTAssertTrue(summary.label.contains("$375.00"))
+
+        app.tabBars.buttons["Home"].tap()
+        app.buttons["home.add"].tap()
+        XCTAssertTrue(app.buttons["tray.account.Mortgage"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["tray.account.Portfolio"].exists)
+    }
+
     func testCreateCardAndChangeName() {
         launch()
         app.tabBars.buttons["Accounts"].tap()
