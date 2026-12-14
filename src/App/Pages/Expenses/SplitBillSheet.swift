@@ -8,7 +8,6 @@ struct SplitBillSheet: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Binding private var split: SplitDraft
     @State private var draft: SplitDraft
-    @State private var removing: SplitDraft.Friend?
     @FocusState private var focus: Field?
     let purchase: Purchase
 
@@ -65,7 +64,8 @@ struct SplitBillSheet: View {
                     LabeledContent("You", value: bill.map { model.money($0.personalShare) } ?? "—")
                         .accessibilityIdentifier("split.me")
                     ForEach($draft.friends.enumerated(), id: \.element.wrappedValue.id) { index, $friend in
-                        HStack {
+                        let friendID = friend.id
+                        Group {
                             if draft.mode == .custom {
                                 let layout = typeSize.isAccessibilitySize
                                     ? AnyLayout(VStackLayout(alignment: .leading))
@@ -75,7 +75,7 @@ struct SplitBillSheet: View {
                                     TextField("0", text: $friend.amount)
                                         .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
                                         .keyboardType(.decimalPad)
-                                        .focused($focus, equals: .amount(friend.id))
+                                        .focused($focus, equals: .amount(friendID))
                                         .accessibilityLabel("\(friend.name)’s share in \(model.currencyCode)")
                                         .accessibilityIdentifier("split.amount.\(index)")
                                 }
@@ -84,12 +84,14 @@ struct SplitBillSheet: View {
                             } else {
                                 LabeledContent(friend.name, value: "—")
                             }
-                            Button("Remove \(friend.name)", systemImage: "minus.circle", role: .destructive) {
-                                removing = friend
+                        }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            Button("Remove", systemImage: "trash", role: .destructive) {
+                                if focus == .amount(friendID) {
+                                    focus = nil
+                                }
+                                draft.friends.removeAll { $0.id == friendID }
                             }
-                            .labelStyle(.iconOnly)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .buttonStyle(.borderless)
                         }
                     }
                 } header: {
@@ -134,13 +136,6 @@ struct SplitBillSheet: View {
                     KeyboardDismissButton { focus = nil }
                         .glassEffect()
                         .padding(.trailing, 20)
-                }
-            }
-            .confirmationDialog("Remove this friend?", isPresented: Binding(
-                get: { removing != nil }, set: { if !$0 { removing = nil } }
-            ), presenting: removing) { friend in
-                Button("Remove \(friend.name)", role: .destructive) {
-                    draft.friends.removeAll { $0.id == friend.id }
                 }
             }
         }

@@ -22,6 +22,81 @@ final class FinanceUITests: XCTestCase {
         app.tabBars.buttons["Home"].tap()
         XCTAssertTrue(app.staticTexts["No expenses this month"].exists)
     }
+
+    func testSpendingCardAndFloatingAddButtons() {
+        launch()
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 6))
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Total paid")).count, 0)
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Friends")).count, 0)
+
+        let window = app.windows.firstMatch
+        let tabBar = app.tabBars.firstMatch
+        let homeAdd = app.buttons["home.add"]
+        XCTAssertTrue(homeAdd.waitForExistence(timeout: 3))
+        XCTAssertEqual(homeAdd.label, "Add transaction")
+        XCTAssertFalse(app.navigationBars.buttons["home.add"].exists)
+        XCTAssertGreaterThan(homeAdd.frame.midX, window.frame.midX)
+        XCTAssertGreaterThan(homeAdd.frame.midY, window.frame.midY)
+        XCTAssertLessThanOrEqual(homeAdd.frame.maxY, tabBar.frame.minY + 1)
+        attach("Home with floating add button")
+        homeAdd.tap()
+        XCTAssertTrue(app.buttons["expense.cancel"].waitForExistence(timeout: 3))
+        app.buttons["expense.cancel"].tap()
+
+        app.tabBars.buttons["Accounts"].tap()
+        XCTAssertTrue(app.buttons["accounts.Card"].waitForExistence(timeout: 3))
+        let accountsAdd = app.buttons["accounts.add"]
+        XCTAssertTrue(accountsAdd.waitForExistence(timeout: 3))
+        XCTAssertEqual(accountsAdd.label, "Add account")
+        XCTAssertFalse(app.navigationBars.buttons["accounts.add"].exists)
+        XCTAssertGreaterThan(accountsAdd.frame.midX, window.frame.midX)
+        XCTAssertGreaterThan(accountsAdd.frame.midY, window.frame.midY)
+        XCTAssertLessThanOrEqual(accountsAdd.frame.maxY, tabBar.frame.minY + 1)
+        attach("Accounts with floating add button")
+        accountsAdd.tap()
+        XCTAssertTrue(app.buttons["account.cancel"].waitForExistence(timeout: 3))
+        app.buttons["account.cancel"].tap()
+    }
+
+    func testSwipeToDeleteFriendInSplitBillSheet() {
+        launch()
+        startDinner()
+        app.buttons["expense.split"].tap()
+        let name = app.textFields["split.name"]
+        name.tap()
+        for friend in ["A", "B"] {
+            name.typeText(friend)
+            app.buttons["split.add"].tap()
+        }
+        if app.buttons["keyboard.hide"].exists { app.buttons["keyboard.hide"].tap() }
+        XCTAssertTrue(app.staticTexts["You + 2 friends"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["Remove A"].exists)
+        XCTAssertFalse(app.buttons["Remove B"].exists)
+
+        let friendB = app.staticTexts["B"]
+        XCTAssertTrue(friendB.waitForExistence(timeout: 3))
+        let window = app.windows.firstMatch
+        let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0))
+            .withOffset(CGVector(dx: 0, dy: friendB.frame.midY))
+        let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.10, dy: 0))
+            .withOffset(CGVector(dx: 0, dy: friendB.frame.midY))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        let removeButton = app.buttons["Remove"]
+        if removeButton.waitForExistence(timeout: 2) {
+            removeButton.tap()
+        }
+        XCTAssertFalse(app.staticTexts["Remove this friend?"].exists)
+        XCTAssertTrue(friendB.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["You + 1 friend"].waitForExistence(timeout: 3))
+
+        app.buttons["split.done"].tap()
+        app.buttons["expense.save"].tap()
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$50.00")
+        XCTAssertEqual(app.staticTexts["home.owed"].label, "$50.00")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Total paid")).count, 0)
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Friends")).count, 0)
+    }
 }
 
 extension FinanceUITests {

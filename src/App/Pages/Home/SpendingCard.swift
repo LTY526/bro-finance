@@ -4,7 +4,6 @@ import SwiftUI
 struct SpendingCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.calendar) private var calendar
-    @Environment(\.dynamicTypeSize) private var typeSize
     let summary: MonthSummary
     @Binding var selectedMonth: Date?
     let month: Date
@@ -33,12 +32,6 @@ struct SpendingCard: View {
                     .accessibilityIdentifier("home.spent")
                     .contentTransition(.numericText())
             }
-            Divider().overlay(.white.opacity(0.18))
-            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16)) : AnyLayout(HStackLayout(spacing: 8))
-            layout {
-                metric("Total paid", summary.paid)
-                metric("Friends’ share", summary.paid - summary.spent)
-            }
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 22)
@@ -58,17 +51,6 @@ struct SpendingCard: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         }
-    }
-
-    private func metric(_ title: LocalizedStringKey, _ amount: Int64) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.footnote).foregroundStyle(.white.opacity(0.78))
-            Text(model.money(amount))
-                .font(.headline.monospacedDigit())
-                .minimumScaleFactor(0.68)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 
     private func monthButton(_ delta: Int) -> some View {

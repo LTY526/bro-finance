@@ -24,6 +24,7 @@
 		8F835E8A19CE89617CE3E48E /* Infrastructure in Frameworks */ = {isa = PBXBuildFile; productRef = 34F1FED2418EBF6BE1F3D943 /* Infrastructure */; };
 		93C22886ACAF3F8CFA40026E /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 832E41B32E7279316790195C /* Theme.swift */; };
 		9CF3AE3D86D3C964A75ECD3C /* RegistryTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10231D81BF455332C0D1A5EE /* RegistryTheme.swift */; };
+		9DD90320AD0BEAA434B36960 /* FloatingAddButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3CFF5077C278DC799263BB0 /* FloatingAddButton.swift */; };
 		9F4DCC12B3382EDE0FA9DECF /* AccountsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F7F09571BB108EF4AE52A4E /* AccountsView.swift */; };
 		A008CD6425BB11C7C5F53785 /* AccountPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A372CEB665219E1C75CCD28 /* AccountPicker.swift */; };
 		A5072AA6818E5DE6F9EC2EBB /* MoneyInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C26C47D96B72E1C00EA0ACA /* MoneyInput.swift */; };
@@ -86,6 +87,7 @@
 		93BB9BD97F694C4C36B66EDF /* AccountActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountActivity.swift; sourceTree = "<group>"; };
 		976FD34FA934728B745E63D7 /* TransactionRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransactionRow.swift; sourceTree = "<group>"; };
 		9A372CEB665219E1C75CCD28 /* AccountPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountPicker.swift; sourceTree = "<group>"; };
+		A3CFF5077C278DC799263BB0 /* FloatingAddButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingAddButton.swift; sourceTree = "<group>"; };
 		ADB017CDFC1ABD3DD74C52FA /* AccountEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountEditor.swift; sourceTree = "<group>"; };
 		B8267B10A2BBA02CC46C7A7A /* AppShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShell.swift; sourceTree = "<group>"; };
 		BDA79B16EBB457A1CCC82697 /* RepaymentSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RepaymentSheet.swift; sourceTree = "<group>"; };
@@ -278,6 +280,7 @@
 				66A7BB5C5B138D271E18AD3A /* AccountPicker */,
 				039D1410F2AF75AA1D2C5E5C /* Money */,
 				B014BFB45312CE33C85A61DB /* SweetUI */,
+				A3CFF5077C278DC799263BB0 /* FloatingAddButton.swift */,
 				F6C96379E92B6B73424D486F /* KeyboardDismissButton.swift */,
 				832E41B32E7279316790195C /* Theme.swift */,
 			);
@@ -441,6 +444,7 @@
 				CE5216BCC5E33E3299F7B08F /* AppShell.swift in Sources */,
 				C4962DD6C5748E41A07DE259 /* ExpenseView.swift in Sources */,
 				65A300D8AAFFFF02A8432A8F /* FinanceApp.swift in Sources */,
+				9DD90320AD0BEAA434B36960 /* FloatingAddButton.swift in Sources */,
 				B8BF74AC88D597C6D8448FC6 /* HomeView.swift in Sources */,
 				D894468CD8B70DF5E7C79260 /* KeyboardDismissButton.swift in Sources */,
 				2447D048E3725810B75736C6 /* MetricCard.swift in Sources */,

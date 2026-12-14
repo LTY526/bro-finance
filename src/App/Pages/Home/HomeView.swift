@@ -29,9 +29,16 @@ struct HomeView: View {
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)
-            .padding(.bottom, 24)
+            .padding(.bottom, 96)
         }
         .background(Color.financePaper)
+        .overlay(alignment: .bottomTrailing) {
+            FloatingAddButton(label: "Add transaction", identifier: "home.add") {
+                adding = true
+            }
+            .padding(.trailing, 20)
+            .padding(.bottom, 16)
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -49,11 +56,6 @@ struct HomeView: View {
                 .accessibilityAddTraits(.isHeader)
             }
             .sharedBackgroundVisibility(.hidden)
-            ToolbarItem(placement: .primaryAction) {
-                Button("Add expense", systemImage: "plus") { adding = true }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("home.add")
-            }
         }
         .sheet(isPresented: $adding) {
             ExpenseView(purchase: nil, initialDate: month) { date in

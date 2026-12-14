@@ -60,13 +60,17 @@ struct AccountsView: View {
             .listRowBackground(Color.financeCard)
         }
         .scrollContentBackground(.hidden)
+        .contentMargins(.bottom, 88, for: .scrollContent)
         .background(Color.financePaper)
+        .overlay(alignment: .bottomTrailing) {
+            FloatingAddButton(label: "Add account", identifier: "accounts.add") {
+                adding = true
+            }
+            .padding(.trailing, 20)
+            .padding(.bottom, 16)
+        }
         .tint(Color.financeAccent)
         .navigationTitle("Accounts")
-        .toolbar {
-            Button("Add account", systemImage: "plus") { adding = true }
-                .accessibilityIdentifier("accounts.add")
-        }
         .sheet(isPresented: $adding) { AccountEditor(account: nil) }
         .alert("Couldn’t change currency", isPresented: Binding(
             get: { currencyError != nil }, set: { if !$0 { currencyError = nil } }
