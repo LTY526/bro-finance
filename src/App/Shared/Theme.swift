@@ -1,23 +1,33 @@
 import SwiftUI
 
 extension Color {
-    static let financeAccent = Color.accentColor
+    @MainActor
+    static var financeAccent: Color { StyleDebugStore.shared.accentColor }
     static let financePaper = Color("Paper")
     static let financeCard = Color("Card")
 }
 
 extension RegistryTheme {
-    static let finance = RegistryTheme(
-        accent: .financeAccent,
-        onAccent: Color(uiColor: UIColor { traits in
-            traits.userInterfaceStyle == .dark ? UIColor(red: 0.03, green: 0.19, blue: 0.15, alpha: 1) : .white
-        }),
-        surface: .financeCard,
-        border: .primary.opacity(0.06),
-        positive: .financeAccent,
-        metrics: RegistryMetrics(controlRadius: 15, cardRadius: 22),
-        fontDesign: .rounded
-    )
+    @MainActor
+    static var finance: RegistryTheme {
+        finance(using: .shared)
+    }
+
+    @MainActor
+    static func finance(using styleDebug: StyleDebugStore) -> RegistryTheme {
+        RegistryTheme(
+            accent: styleDebug.accentColor,
+            onAccent: styleDebug.onAccentColor,
+            surface: .financeCard,
+            border: .primary.opacity(0.06),
+            positive: styleDebug.accentColor,
+            metrics: RegistryMetrics(
+                controlRadius: 15,
+                cardRadius: CGFloat(styleDebug.cardCornerRadius)
+            ),
+            fontDesign: .rounded
+        )
+    }
 }
 
 enum ExpenseCategory {
