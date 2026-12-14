@@ -209,12 +209,16 @@ private struct Fixture {
     #expect(month.purchases == [bill])
 }
 
-@Test func accountNamesAreUnambiguousAndBalancesLockCurrency() throws {
+@Test func accountNamesAreUnambiguousAndBaseCurrencyIsUnlocked() throws {
     let session = try LedgerSession(store: MemoryStore())
-    try session.saveAccount(Account(name: "Bank", kind: .bank, openingBalance: 200))
+    let bank = Account(name: "Bank", kind: .bank, openingBalance: 200, currencyCode: "USD")
+    try session.saveAccount(bank)
     #expect(throws: LedgerError.self) { try session.saveAccount(Account(name: "  bank  ", kind: .wallet)) }
-    #expect(throws: LedgerError.currencyLocked) { try session.changeCurrency("MYR") }
+    #expect(session.ledger.canChangeCurrency == true)
+    try session.changeCurrency("MYR")
+    #expect(session.ledger.currencyCode == "MYR")
     #expect(session.ledger.accounts.count == 1)
+    #expect(session.ledger.accounts[0].currencyCode == "USD")
 }
 
 @Test func incomeTransferAndExpenseBalancesAndMonthlySummary() throws {
@@ -615,4 +619,174 @@ private struct Fixture {
     #expect(throws: LedgerError.linkedPayments(friends: ["Alice"])) {
         try session.savePurchase(changedDate)
     }
+}
+
+@Test func multiCurrencyCustomRatesRebasingAndPerAccountCurrencyLock() throws {
+    let store = MemoryStore()
+    let myrBank = Account(name: "Maybank", kind: .bank, openingBalance: 100_000, currencyCode: "MYR")
+    let sgdWallet = Account(name: "Wise SGD", kind: .wallet, openingBalance: 50_000, currencyCode: "SGD")
+    let session = try LedgerSession(
+        store: store,
+        initial: Ledger(accounts: [myrBank, sgdWallet], currencyCode: "MYR")
+    )
+
+    // Custom exchange rates and validation
+    try session.setExchangeRate(3.50, for: "SGD")
+    try session.setExchangeRate(4.50, for: "USD")
+    #expect(session.ledger.rate(from: "SGD", to: "MYR") == 3.50)
+    #expect(session.ledger.rate(from: "USD", to: "MYR") == 4.50)
+
+    #expect(throws: LedgerError.self) { try session.setExchangeRate(3.0, for: "ZZZ") }
+    #expect(throws: LedgerError.self) { try session.setExchangeRate(0, for: "SGD") }
+    #expect(throws: LedgerError.self) { try session.setExchangeRate(-1.5, for: "SGD") }
+    #expect(throws: LedgerError.self) { try session.setExchangeRate(.nan, for: "SGD") }
+    #expect(throws: LedgerError.self) { try session.setExchangeRate(.infinity, for: "SGD") }
+    #expect(throws: LedgerError.self) { try session.setExchangeRate(1.5, for: "MYR") }
+    try session.setExchangeRate(1.0, for: "MYR")
+    #expect(session.ledger.exchangeRates["MYR"] == nil)
+
+    // Changing base currency MYR -> SGD keeps account currencies intact and rebases custom rates
+    try session.changeCurrency("SGD")
+    #expect(session.ledger.currencyCode == "SGD")
+    #expect(session.ledger.currency(for: myrBank.id) == "MYR")
+    #expect(session.ledger.currency(for: sgdWallet.id) == "SGD")
+    #expect(abs(session.ledger.rate(from: "MYR", to: "SGD") - (1.0 / 3.50)) < 1e-12)
+    #expect(abs(session.ledger.rate(from: "USD", to: "SGD") - (4.50 / 3.50)) < 1e-12)
+    #expect(abs(session.ledger.rate(from: "SGD", to: "MYR") - 3.50) < 1e-12)
+
+    // Switching back SGD -> MYR restores exact custom rates
+    try session.changeCurrency("MYR")
+    #expect(abs(session.ledger.rate(from: "SGD", to: "MYR") - 3.50) < 1e-12)
+    #expect(abs(session.ledger.rate(from: "USD", to: "MYR") - 4.50) < 1e-12)
+
+    // Resetting custom rate falls back to default rate
+    try session.resetExchangeRate(for: "USD")
+    #expect(session.ledger.exchangeRates["USD"] == nil)
+    #expect(session.ledger.rate(from: "USD", to: "MYR") == Ledger.defaultRate(from: "USD", to: "MYR"))
+
+    // Account without activity can change currency; account with activity cannot
+    var editableWallet = session.ledger.accounts[1]
+    editableWallet.currencyCode = "JPY"
+    try session.saveAccount(editableWallet)
+    #expect(session.ledger.currency(for: sgdWallet.id) == "JPY")
+
+    var backToSGD = session.ledger.accounts[1]
+    backToSGD.currencyCode = "SGD"
+    try session.saveAccount(backToSGD)
+
+    try session.savePurchase(Purchase(
+        title: "MRT", category: "Transportation", accountID: sgdWallet.id, total: 250, date: .now
+    ))
+    #expect(session.ledger.hasActivity(for: sgdWallet.id) == true)
+    #expect(session.ledger.hasActivity(for: myrBank.id) == false)
+
+    var lockedWallet = session.ledger.accounts[1]
+    lockedWallet.currencyCode = "USD"
+    #expect(throws: LedgerError.self) { try session.saveAccount(lockedWallet) }
+    #expect(session.ledger.currency(for: sgdWallet.id) == "SGD")
+}
+
+@Test func crossCurrencyTransferAndFXValidation() throws {
+    let myrBank = Account(name: "MYR Bank", kind: .bank, openingBalance: 100_000, currencyCode: "MYR")
+    let sgdWallet = Account(name: "SGD Wallet", kind: .wallet, openingBalance: 5_000, currencyCode: "SGD")
+    let session = try LedgerSession(
+        store: MemoryStore(),
+        initial: Ledger(accounts: [myrBank, sgdWallet], currencyCode: "MYR")
+    )
+
+    let transfer = Purchase(
+        kind: .transfer, title: "Convert to SGD", category: "Transfer",
+        accountID: myrBank.id, destinationAccountID: sgdWallet.id,
+        total: 35_400, date: .now, exchangeRate: 3.54, destinationTotal: 10_000
+    )
+    try session.savePurchase(transfer)
+    #expect(session.ledger.balance(for: myrBank.id) == 64_600)
+    #expect(session.ledger.balance(for: sgdWallet.id) == 15_000)
+
+    let foreignExpense = Purchase(
+        kind: .expense, title: "Hotel", category: "Travel", accountID: myrBank.id,
+        total: 30_000, date: .now, originalCurrency: "SGD", originalTotal: 10_000, exchangeRate: 3.0
+    )
+    try session.savePurchase(foreignExpense)
+    #expect(session.ledger.balance(for: myrBank.id) == 34_600)
+
+    let invalidFX: [Purchase] = [
+        // Unsupported originalCurrency
+        Purchase(title: "Bad cur", category: "Food", accountID: myrBank.id, total: 1_000, date: .now,
+                 originalCurrency: "ZZZ", originalTotal: 500),
+        // Missing originalTotal when originalCurrency is set
+        Purchase(title: "Missing orig", category: "Food", accountID: myrBank.id, total: 1_000, date: .now,
+                 originalCurrency: "SGD", originalTotal: nil),
+        // Non-positive originalTotal
+        Purchase(title: "Zero orig", category: "Food", accountID: myrBank.id, total: 1_000, date: .now,
+                 originalCurrency: "SGD", originalTotal: 0),
+        // originalTotal without originalCurrency
+        Purchase(title: "Orphan orig", category: "Food", accountID: myrBank.id, total: 1_000, date: .now,
+                 originalCurrency: nil, originalTotal: 500),
+        // Invalid exchangeRate
+        Purchase(title: "Zero rate", category: "Food", accountID: myrBank.id, total: 1_000, date: .now,
+                 originalCurrency: "SGD", originalTotal: 500, exchangeRate: 0),
+        Purchase(title: "NaN rate", category: "Food", accountID: myrBank.id, total: 1_000, date: .now,
+                 originalCurrency: "SGD", originalTotal: 500, exchangeRate: .nan),
+        // destinationTotal on expense
+        Purchase(kind: .expense, title: "Dest on exp", category: "Food", accountID: myrBank.id,
+                 total: 1_000, date: .now, destinationTotal: 500),
+        // Non-positive destinationTotal on transfer
+        Purchase(kind: .transfer, title: "Zero dest", category: "Transfer",
+                 accountID: myrBank.id, destinationAccountID: sgdWallet.id,
+                 total: 1_000, date: .now, destinationTotal: 0)
+    ]
+    for bad in invalidFX {
+        #expect(throws: LedgerError.self) { try session.savePurchase(bad) }
+    }
+}
+
+@Test func monthlySummaryConvertsMultiCurrencyTransactionsToBase() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    let jan15 = try #require(calendar.date(from: DateComponents(year: 2026, month: 1, day: 15, hour: 12)))
+
+    let myrBank = Account(name: "MYR Bank", kind: .bank, currencyCode: "MYR")
+    let sgdCard = Account(name: "SGD Card", kind: .creditCard, currencyCode: "SGD")
+    let session = try LedgerSession(
+        store: MemoryStore(),
+        initial: Ledger(
+            accounts: [myrBank, sgdCard],
+            currencyCode: "MYR",
+            exchangeRates: ["SGD": 3.50]
+        )
+    )
+
+    // MYR expense: RM 100.00
+    try session.savePurchase(Purchase(
+        kind: .expense, title: "Groceries", category: "Food", accountID: myrBank.id,
+        total: 10_000, date: jan15
+    ))
+    // SGD expense: S$20.00 (= RM 70.00), friend repays S$25.00 -> netCost = 0, surplus = S$5.00 (= RM 17.50)
+    let friend = Share(name: "Lin", amount: 1_000)
+    let sgdMeal = Purchase(
+        kind: .expense, title: "Laksa", category: "Food", accountID: sgdCard.id,
+        total: 2_000, date: jan15, shares: [friend]
+    )
+    try session.savePurchase(sgdMeal)
+    try session.record(Repayment(shareID: friend.id, accountID: sgdCard.id, amount: 2_500, date: jan15), for: sgdMeal.id)
+
+    // SGD income: S$100.00 (= RM 350.00)
+    try session.savePurchase(Purchase(
+        kind: .income, title: "Freelance", category: "Salary", accountID: sgdCard.id,
+        total: 10_000, date: jan15
+    ))
+
+    // Cross-currency transfer should not count as spending or income
+    try session.savePurchase(Purchase(
+        kind: .transfer, title: "Fund SG", category: "Transfer",
+        accountID: myrBank.id, destinationAccountID: sgdCard.id,
+        total: 35_000, date: jan15, destinationTotal: 10_000
+    ))
+
+    let summary = session.ledger.summary(in: jan15, calendar: calendar)
+    #expect(summary.paid == 17_000)       // RM 100 + RM 70
+    #expect(summary.spent == 10_000)      // RM 100 + RM 0 (fully covered by repayment)
+    #expect(summary.income == 36_750)     // RM 350 + RM 17.50 surplus
+    #expect(summary.balance == 26_750)    // 36_750 - 10_000
 }

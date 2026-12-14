@@ -226,4 +226,98 @@ import Testing
     let reencoded = try JSONEncoder().encode(settled)
     let redecoded = try JSONDecoder().decode(Purchase.self, from: reencoded)
     #expect(redecoded.shares[0].isSettled == true)
+    #expect(redecoded.originalCurrency == nil)
+    #expect(redecoded.originalTotal == nil)
+    #expect(redecoded.exchangeRate == nil)
+    #expect(redecoded.destinationTotal == nil)
+}
+
+@Test func purchaseFXFieldsAndAccountCurrencyCodableAndBackwardsCompat() throws {
+    let bankID = UUID()
+    let walletID = UUID()
+    let date = Date(timeIntervalSince1970: 1_700_001_000)
+
+    let fxExpense = Purchase(
+        title: "Tokyo ramen", category: "Food", accountID: bankID, total: 4_500, date: date,
+        originalCurrency: "JPY", originalTotal: 150_000, exchangeRate: 0.03
+    )
+    let fxTransfer = Purchase(
+        kind: .transfer, title: "Top up SG", category: "Transfer",
+        accountID: bankID, destinationAccountID: walletID, total: 35_400, date: date,
+        exchangeRate: 3.54, destinationTotal: 10_000
+    )
+    let encodedPurchases = try JSONEncoder().encode([fxExpense, fxTransfer])
+    let decodedPurchases = try JSONDecoder().decode([Purchase].self, from: encodedPurchases)
+    #expect(decodedPurchases == [fxExpense, fxTransfer])
+    #expect(decodedPurchases[0].originalCurrency == "JPY")
+    #expect(decodedPurchases[0].originalTotal == 150_000)
+    #expect(decodedPurchases[0].exchangeRate == 0.03)
+    #expect(decodedPurchases[1].destinationTotal == 10_000)
+
+    struct LegacyAccount: Encodable {
+        let id: UUID
+        let name: String
+        let kind: AccountKind
+        let openingBalance: Int64
+    }
+    let legacyAccountID = UUID()
+    let legacyAccountData = try JSONEncoder().encode(
+        LegacyAccount(id: legacyAccountID, name: "Checking", kind: .bank, openingBalance: 5_000)
+    )
+    let decodedAccount = try JSONDecoder().decode(Account.self, from: legacyAccountData)
+    #expect(decodedAccount.id == legacyAccountID)
+    #expect(decodedAccount.currencyCode == "USD")
+
+    let jpyAccount = Account(name: "Suica", kind: .wallet, openingBalance: 100_000, currencyCode: "JPY")
+    let decodedJPY = try JSONDecoder().decode(Account.self, from: try JSONEncoder().encode(jpyAccount))
+    #expect(decodedJPY == jpyAccount)
+    #expect(decodedJPY.currencyCode == "JPY")
+
+    struct LegacyLedger: Encodable {
+        let currencyCode: String
+        let accounts: [LegacyAccount]
+        let purchases: [Purchase]
+    }
+    let legacyLedgerData = try JSONEncoder().encode(
+        LegacyLedger(
+            currencyCode: "MYR",
+            accounts: [LegacyAccount(id: legacyAccountID, name: "Maybank", kind: .bank, openingBalance: 1_000)],
+            purchases: []
+        )
+    )
+    let decodedLedger = try JSONDecoder().decode(Ledger.self, from: legacyLedgerData)
+    #expect(decodedLedger.currencyCode == "MYR")
+    #expect(decodedLedger.exchangeRates.isEmpty)
+    #expect(decodedLedger.accounts[0].currencyCode == "USD")
+}
+
+@Test func ledgerSupportedCurrenciesRatesAndRounding() {
+    #expect(Ledger.supportedCurrencies.contains("JPY"))
+    #expect(Ledger.supportedCurrencies.contains("IDR"))
+
+    let defaultSGDToMYR = Ledger.defaultRate(from: "SGD", to: "MYR")
+    #expect(defaultSGDToMYR > 2.5 && defaultSGDToMYR < 4.5)
+    #expect(Ledger.defaultRate(from: "MYR", to: "MYR") == 1.0)
+
+    let ledger = Ledger(
+        accounts: [
+            Account(name: "MYR Bank", kind: .bank, currencyCode: "MYR"),
+            Account(name: "SGD Wallet", kind: .wallet, currencyCode: "SGD")
+        ],
+        currencyCode: "MYR",
+        exchangeRates: ["SGD": 3.505, "USD": 4.50]
+    )
+    #expect(ledger.rate(from: "MYR", to: "MYR") == 1.0)
+    #expect(ledger.rate(from: "SGD", to: "MYR") == 3.505)
+    #expect(abs(ledger.rate(from: "MYR", to: "SGD") - (1.0 / 3.505)) < 1e-12)
+    #expect(abs(ledger.rate(from: "USD", to: "SGD") - (4.50 / 3.505)) < 1e-12)
+
+    // Same currency returns untouched
+    #expect(ledger.convert(12_345, from: "MYR", to: "MYR") == 12_345)
+    #expect(ledger.convert(0, from: "SGD", to: "MYR") == 0)
+
+    // Half-away-from-zero rounding on positive and negative amounts
+    #expect(ledger.convert(100, from: "SGD", to: "MYR") == 351)
+    #expect(ledger.convert(-100, from: "SGD", to: "MYR") == -351)
+    #expect(ledger.convert(10_000, from: "USD", to: "MYR") == 45_000)
 }

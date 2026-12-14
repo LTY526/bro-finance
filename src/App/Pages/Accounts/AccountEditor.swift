@@ -6,8 +6,8 @@ struct AccountDraft {
     var account: Account
     var opening: String
 
-    init(_ existing: Account?) {
-        account = existing ?? Account(name: "", kind: .bank)
+    init(_ existing: Account?, defaultCurrency: String = "USD") {
+        account = existing ?? Account(name: "", kind: .bank, currencyCode: defaultCurrency)
         let cents = account.openingBalance
         opening = cents == 0 ? "" : MoneyInput.edit(account.kind == .creditCard ? -cents : cents)
     }
@@ -27,13 +27,20 @@ struct AccountEditor: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var draft: AccountDraft
+    @State private var didApplyModelCurrency = false
     @State private var errorMessage: String?
     @FocusState private var typingAmount: Bool
     private let isNew: Bool
+    private let hasExplicitDefaultCurrency: Bool
 
-    init(account: Account?) {
+    init(account: Account?, defaultCurrency: String? = nil) {
         isNew = account == nil
-        _draft = State(initialValue: AccountDraft(account))
+        hasExplicitDefaultCurrency = defaultCurrency != nil
+        _draft = State(initialValue: AccountDraft(account, defaultCurrency: defaultCurrency ?? "USD"))
+    }
+
+    private var isCurrencyLocked: Bool {
+        !isNew && model.ledger.hasActivity(for: draft.account.id)
     }
 
     var body: some View {
@@ -48,12 +55,27 @@ struct AccountEditor: View {
                         }
                     }
                     .accessibilityIdentifier("account.type")
+                    if isCurrencyLocked {
+                        LabeledContent("Currency", value: draft.account.currencyCode)
+                            .accessibilityIdentifier("account.currency")
+                    } else {
+                        Picker("Currency", selection: $draft.account.currencyCode) {
+                            ForEach(Ledger.supportedCurrencies, id: \.self) { code in
+                                Text(code).tag(code)
+                            }
+                        }
+                        .accessibilityIdentifier("account.currency")
+                    }
+                } footer: {
+                    if isCurrencyLocked {
+                        Text("Currency is locked while this account has recorded transactions or repayments.")
+                    }
                 }
                 .listRowBackground(Color.financeCard)
 
                 Section {
                     HStack(alignment: .firstTextBaseline) {
-                        Text(model.currencyCode).foregroundStyle(.secondary)
+                        Text(draft.account.currencyCode).foregroundStyle(.secondary)
                         TextField(MoneyInput.edit(0), text: $draft.opening)
                             .keyboardType(.decimalPad)
                             .font(.title2.weight(.semibold).monospacedDigit())
@@ -79,6 +101,12 @@ struct AccountEditor: View {
             .background(Color.financePaper)
             .navigationTitle(isNew ? "Add account" : "Edit account")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                if isNew, !hasExplicitDefaultCurrency, !didApplyModelCurrency {
+                    draft.account.currencyCode = model.currencyCode
+                    didApplyModelCurrency = true
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

@@ -29,15 +29,16 @@ public extension Ledger {
         var income: Int128 = 0
         var entries = [Purchase]()
         for purchase in purchases.reversed() where purchase.date >= interval.start && purchase.date < interval.end {
+            let sourceCurrency = currency(for: purchase.accountID)
             switch purchase.kind {
             case .expense:
-                paid += Int128(purchase.total)
-                spent += Int128(purchase.netCost)
+                paid += Int128(convert(purchase.total, from: sourceCurrency, to: currencyCode))
+                spent += Int128(convert(purchase.netCost, from: sourceCurrency, to: currencyCode))
                 if purchase.repaymentSurplus > 0 {
-                    income += Int128(purchase.repaymentSurplus)
+                    income += Int128(convert(purchase.repaymentSurplus, from: sourceCurrency, to: currencyCode))
                 }
             case .income:
-                income += Int128(purchase.total)
+                income += Int128(convert(purchase.total, from: sourceCurrency, to: currencyCode))
             case .transfer:
                 break
             }

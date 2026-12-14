@@ -128,18 +128,79 @@ private func withFile(_ test: (URL) throws -> Void) throws {
     }
 }
 
-@Test func startupAndCurrencySurviveReopening() throws {
+@Test func startupCurrencyAndExchangeRatesSurviveReopening() throws {
     try withFile { url in
-        let bank = Account(name: "Bank", kind: .bank)
+        let bank = Account(name: "Bank", kind: .bank, currencyCode: "MYR")
         let seed = Ledger(accounts: [bank], currencyCode: "MYR")
         let session = try LedgerSession(store: LocalPurchaseStore(url: url), initial: seed)
         #expect(session.ledger.currencyCode == "MYR")
-        try session.changeCurrency("SGD")
+        try session.setExchangeRate(3.54, for: "SGD")
         try session.savePurchase(Purchase(title: "Dinner", category: "Food", accountID: bank.id, total: 100, date: .now))
-        #expect(throws: LedgerError.currencyLocked) { try session.changeCurrency("USD") }
+        try session.changeCurrency("SGD")
         let reopened = try LedgerSession(store: LocalPurchaseStore(url: url), initial: seed)
         #expect(reopened.ledger.currencyCode == "SGD")
         #expect(reopened.ledger.purchases.count == 1)
         #expect(reopened.ledger.accounts == [bank])
+        #expect(reopened.ledger.accounts[0].currencyCode == "MYR")
+        #expect(abs(reopened.ledger.rate(from: "SGD", to: "MYR") - 3.54) < 1e-12)
+    }
+}
+
+@Test func legacyLedgerJSONWithoutMultiCurrencyFieldsLoadsCleanly() throws {
+    try withFile { url in
+        struct LegacyAccount: Encodable {
+            let id: UUID
+            let name: String
+            let kind: AccountKind
+            let openingBalance: Int64
+        }
+        struct LegacyPurchase: Encodable {
+            let id: UUID
+            let title: String
+            let category: String
+            let accountID: UUID
+            let total: Int64
+            let date: Date
+            let shares: [Share]
+            let repayments: [Repayment]
+        }
+        struct LegacyLedger: Encodable {
+            let currencyCode: String
+            let accounts: [LegacyAccount]
+            let purchases: [LegacyPurchase]
+        }
+        struct LegacyDocument: Encodable {
+            let version: Int
+            let ledger: LegacyLedger
+        }
+
+        let accountID = UUID()
+        let purchaseID = UUID()
+        let doc = LegacyDocument(
+            version: 1,
+            ledger: LegacyLedger(
+                currencyCode: "MYR",
+                accounts: [LegacyAccount(id: accountID, name: "Bank", kind: .bank, openingBalance: 10_000)],
+                purchases: [LegacyPurchase(
+                    id: purchaseID, title: "Coffee", category: "Food", accountID: accountID,
+                    total: 850, date: Date(timeIntervalSince1970: 1_700_000_000), shares: [], repayments: []
+                )]
+            )
+        )
+        let bytes = try JSONEncoder().encode(doc)
+        try bytes.write(to: url)
+
+        let store = LocalPurchaseStore(url: url)
+        let loaded = try store.load()
+        #expect(loaded.currencyCode == "MYR")
+        #expect(loaded.exchangeRates.isEmpty)
+        #expect(loaded.accounts.count == 1)
+        #expect(loaded.accounts[0].currencyCode == "USD")
+        #expect(loaded.purchases.count == 1)
+        #expect(loaded.purchases[0].id == purchaseID)
+        #expect(loaded.purchases[0].originalCurrency == nil)
+        #expect(loaded.purchases[0].originalTotal == nil)
+        #expect(loaded.purchases[0].exchangeRate == nil)
+        #expect(loaded.purchases[0].destinationTotal == nil)
     }
 }

@@ -13,6 +13,11 @@ struct AppShell: View {
                     AccountsView()
                 }
             }
+            Tab("Settings", systemImage: "gearshape.fill") {
+                NavigationStack {
+                    SettingsView()
+                }
+            }
         }
         .withStyleDebugOverlay()
     }
