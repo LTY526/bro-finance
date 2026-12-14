@@ -235,7 +235,7 @@ struct TransactionInputTray: View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
         return ScrollView {
             LazyVGrid(columns: columns, spacing: 8) {
-                ForEach(model.ledger.accounts) { account in
+                ForEach(model.ledger.activeAccounts) { account in
                     let selected = isAccountSelected(account.id)
                     let badge = transferOppositeBadge(for: account.id)
                     Button {

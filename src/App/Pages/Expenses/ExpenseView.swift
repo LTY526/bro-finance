@@ -9,7 +9,7 @@ struct ExpenseView: View {
     var onSaved: ((Date) -> Void)?
 
     var body: some View {
-        if let account = model.ledger.accounts.first {
+        if let account = model.ledger.activeAccounts.first {
             ExpenseForm(
                 purchase: purchase ?? Purchase(
                     title: "",
@@ -426,7 +426,7 @@ private struct ExpenseForm: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 4)
-                    } else if purchase.kind == .transfer && model.ledger.accounts.count < 2 {
+                    } else if purchase.kind == .transfer && model.ledger.activeAccounts.count < 2 {
                         Text("Add a second account to record a transfer.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -463,7 +463,7 @@ private struct ExpenseForm: View {
                     },
                     onSelectAccount: handleTrayAccountSelection,
                     onAddAccount: {
-                        knownAccountIDsBeforeAdd = Set(model.ledger.accounts.map(\.id))
+                        knownAccountIDsBeforeAdd = Set(model.ledger.activeAccounts.map(\.id))
                         showingAddAccount = true
                     },
                     onCategoryCommitted: { stepTray(1) },
@@ -654,7 +654,7 @@ private struct ExpenseForm: View {
         // Ensure valid destinationAccountID for .transfer, clear otherwise
         if newKind == .transfer {
             if purchase.destinationAccountID == nil || purchase.destinationAccountID == purchase.accountID {
-                purchase.destinationAccountID = model.ledger.accounts.first(where: { $0.id != purchase.accountID })?.id
+                purchase.destinationAccountID = model.ledger.activeAccounts.first(where: { $0.id != purchase.accountID })?.id
             }
         } else {
             purchase.destinationAccountID = nil
@@ -709,7 +709,7 @@ private struct ExpenseForm: View {
     }
 
     private func selectNewlyAddedAccountIfNeeded() {
-        let added = model.ledger.accounts.first { !knownAccountIDsBeforeAdd.contains($0.id) }
+        let added = model.ledger.activeAccounts.first { !knownAccountIDsBeforeAdd.contains($0.id) }
         guard let added else { return }
         handleTrayAccountSelection(added.id)
     }
