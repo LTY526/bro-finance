@@ -2,20 +2,6 @@ import Domain
 import Foundation
 import SwiftUI
 
-enum TransactionEntryMode: String, CaseIterable, Identifiable {
-    case native
-    case tray
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .native: "Native"
-        case .tray: "Tray"
-        }
-    }
-}
-
 struct ExpenseView: View {
     @Environment(AppModel.self) private var model
     let purchase: Purchase?
@@ -33,6 +19,7 @@ struct ExpenseView: View {
                     date: initialDate
                 ),
                 editing: purchase != nil,
+                ledger: model.ledger,
                 onSaved: onSaved
             )
         }
@@ -49,9 +36,11 @@ private struct ExpenseForm: View {
     @Environment(\.locale) private var locale
     @Environment(\.timeZone) private var timeZone
 
-    @AppStorage private var storedEntryMode: String
+    @Namespace private var kindAnimation
+    @Environment(\.registryTheme) private var theme
+    @State private var foreignCurrency: String?
+    @State private var conversion: FXConversion
     @State private var purchase: Purchase
-    @State private var amount: String
     @State private var calculator: CalculatorEngine
     @State private var split: SplitDraft
     @State private var activeTrayField: TransactionTrayField?
@@ -61,53 +50,40 @@ private struct ExpenseForm: View {
     @State private var saveError: String?
     @State private var saved = false
     @State private var didInitializeFocus = false
-    @FocusState private var focus: FocusField?
-
-    private enum FocusField: Hashable {
-        case amount
-        case title
-        case trayNote
-    }
+    @FocusState private var noteFocused: Bool
 
     let editing: Bool
     let onSaved: ((Date) -> Void)?
 
-    init(purchase: Purchase, editing: Bool, onSaved: ((Date) -> Void)?) {
-        if let testID = ProcessInfo.processInfo.environment["BRO_FINANCE_TEST_LEDGER"] {
-            _storedEntryMode = AppStorage(
-                wrappedValue: TransactionEntryMode.native.rawValue,
-                "bro-finance.entryMode.\(testID)"
-            )
-        } else {
-            _storedEntryMode = AppStorage(
-                wrappedValue: TransactionEntryMode.tray.rawValue,
-                "bro-finance.entryMode"
-            )
-        }
+    init(purchase: Purchase, editing: Bool, ledger: Ledger, onSaved: ((Date) -> Void)?) {
+        let source = purchase.originalTotal ?? purchase.total
+        let account = ledger.currency(for: purchase.accountID)
+        let target = purchase.destinationAccountID.map { ledger.currency(for: $0) } ?? account
+        let credited = purchase.kind == .transfer ? purchase.destinationTotal : purchase.total
         _purchase = State(initialValue: purchase)
-        _amount = State(initialValue: editing ? MoneyInput.edit(purchase.total) : "")
-        _calculator = State(initialValue: CalculatorEngine(initialCents: editing ? purchase.total : nil))
+        _foreignCurrency = State(initialValue: purchase.originalCurrency)
+        _calculator = State(initialValue: CalculatorEngine(initialCents: source))
+        _conversion = State(initialValue: FXConversion(
+            rate: purchase.exchangeRate ?? ledger.rate(from: purchase.originalCurrency ?? account, to: target),
+            original: source, credited: credited
+        ))
         _split = State(initialValue: SplitDraft(purchase: purchase))
         self.editing = editing
         self.onSaved = onSaved
     }
 
-    private var entryMode: TransactionEntryMode {
-        TransactionEntryMode(rawValue: storedEntryMode) ?? .tray
+    private var accountCurrency: String { model.accountCurrency(purchase.accountID) }
+    private var selectedCurrency: String { foreignCurrency ?? accountCurrency }
+    private var targetCurrency: String {
+        purchase.destinationAccountID.map(model.accountCurrency) ?? accountCurrency
     }
+    private var defaultRate: Double { model.ledger.rate(from: selectedCurrency, to: targetCurrency) }
+    private var hasFX: Bool { selectedCurrency != targetCurrency }
 
-    private var entryModeBinding: Binding<TransactionEntryMode> {
-        Binding(
-            get: { entryMode },
-            set: { switchEntryMode(to: $0) }
-        )
-    }
-
-    private var kindBinding: Binding<Purchase.Kind> {
-        Binding(
-            get: { purchase.kind },
-            set: { switchKind(to: $0) }
-        )
+    private func selectCurrency(_ code: String) {
+        guard code != selectedCurrency else { return }
+        foreignCurrency = code == accountCurrency ? nil : code
+        conversion.setRate(defaultRate)
     }
 
     private var locked: Bool { !purchase.repayments.isEmpty }
@@ -123,12 +99,23 @@ private struct ExpenseForm: View {
     private var entry: Purchase? {
         var copy = purchase
         if !locked {
-            let parsedTotal: Int64? = switch entryMode {
-            case .native: MoneyInput.parse(amount)
-            case .tray: calculator.evaluatedCents
-            }
-            guard let total = parsedTotal, (1...Self.maxAmountCents).contains(total) else { return nil }
+            guard let total = calculator.evaluatedCents, (1...Self.maxAmountCents).contains(total) else { return nil }
             copy.total = total
+            copy.originalCurrency = nil
+            copy.originalTotal = nil
+            copy.destinationTotal = nil
+            copy.exchangeRate = nil
+            if hasFX {
+                guard let converted = conversion.converted(total) else { return nil }
+                copy.exchangeRate = conversion.rate
+                if copy.kind == .transfer {
+                    copy.destinationTotal = converted
+                } else {
+                    copy.originalCurrency = selectedCurrency
+                    copy.originalTotal = total
+                    copy.total = converted
+                }
+            }
         }
 
         switch copy.kind {
@@ -155,14 +142,6 @@ private struct ExpenseForm: View {
         return copy
     }
 
-    private var navigationTitleText: String {
-        switch purchase.kind {
-        case .expense: editing ? "Edit expense" : "Add expense"
-        case .income: editing ? "Edit income" : "Add income"
-        case .transfer: editing ? "Edit transfer" : "Add transfer"
-        }
-    }
-
     var body: some View {
         let candidate = entry
         let preview: Result<Purchase, any Error>? = candidate.map { bill in
@@ -180,35 +159,20 @@ private struct ExpenseForm: View {
                     .padding(.bottom, 6)
                     .background(Color.financePaper)
 
-                switch entryMode {
-                case .native:
-                    nativeForm(candidate: candidate, preview: preview)
-                case .tray:
-                    trayForm(candidate: candidate, preview: preview)
-                }
+                trayForm(candidate: candidate, preview: preview)
             }
             .background(Color.financePaper)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if focus != nil {
+                if noteFocused {
                     floatingKeyboardBar
                 }
             }
-            .navigationTitle(navigationTitleText)
+            .navigationTitle(editing ? "Edit transaction" : "Add transaction")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                         .accessibilityIdentifier("expense.cancel")
-                }
-                ToolbarItem(placement: .principal) {
-                    Picker("Input mode", selection: entryModeBinding) {
-                        ForEach(TransactionEntryMode.allCases) { mode in
-                            Text(mode.title).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 148)
-                    .accessibilityIdentifier("expense.inputMode")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
@@ -230,15 +194,10 @@ private struct ExpenseForm: View {
                 guard !didInitializeFocus else { return }
                 didInitializeFocus = true
                 guard !editing && !locked else { return }
-                switch entryMode {
-                case .native:
-                    focus = .amount
-                case .tray:
-                    activeTrayField = initialTrayField
-                }
+                activeTrayField = initialTrayField
             }
-            .onChange(of: focus) { _, newFocus in
-                if entryMode == .tray, newFocus == .trayNote {
+            .onChange(of: noteFocused) { _, focused in
+                if focused {
                     activeTrayField = .note
                 }
             }
@@ -265,30 +224,46 @@ private struct ExpenseForm: View {
     // MARK: - Shared Controls
 
     private var kindSwitcher: some View {
-        Picker("Transaction type", selection: kindBinding) {
-            Text("Income").tag(Purchase.Kind.income)
-            Text("Expense").tag(Purchase.Kind.expense)
-            Text("Transfer").tag(Purchase.Kind.transfer)
+        HStack(spacing: 0) {
+            ForEach([Purchase.Kind.income, .expense, .transfer], id: \.self) { kind in
+                let selected = purchase.kind == kind
+                Button {
+                    TrayHaptics.shared.selection()
+                    withAnimation(.snappy(duration: 0.25)) { switchKind(to: kind) }
+                } label: {
+                    Text(kind.rawValue.capitalized)
+                        .font(.subheadline.bold())
+                        .foregroundStyle(selected ? theme.onAccent : Color.primary)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background {
+                            if selected {
+                                Capsule().fill(Color.financeAccent)
+                                    .matchedGeometryEffect(id: "kind", in: kindAnimation)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
         }
-        .pickerStyle(.segmented)
+        .padding(4)
+        .background(Color.financeCard, in: Capsule())
+        .overlay(Capsule().stroke(Color.primary.opacity(0.08)))
+        .accessibilityElement(children: .contain)
         .disabled(locked)
         .accessibilityIdentifier("expense.kind")
     }
 
     private var floatingKeyboardBar: some View {
-        let isNative = entryMode == .native
-        let prevDisabled = isNative ? (focus != .title || locked) : !canStepTray(-1)
-        let nextDisabled = isNative ? (focus != .amount) : !canStepTray(1)
+        let prevDisabled = !canStepTray(-1)
+        let nextDisabled = !canStepTray(1)
 
         return HStack(spacing: 0) {
             HStack(spacing: 12) {
                 Button {
-                    if isNative {
-                        focus = .amount
-                    } else {
-                        TrayHaptics.shared.selection()
-                        stepTray(-1)
-                    }
+                    TrayHaptics.shared.selection()
+                    stepTray(-1)
                 } label: {
                     Image(systemName: "chevron.left")
                         .font(.subheadline.weight(.semibold))
@@ -302,12 +277,8 @@ private struct ExpenseForm: View {
                 .accessibilityIdentifier("keyboard.prev")
 
                 Button {
-                    if isNative {
-                        focus = .title
-                    } else {
-                        TrayHaptics.shared.selection()
-                        stepTray(1)
-                    }
+                    TrayHaptics.shared.selection()
+                    stepTray(1)
                 } label: {
                     Image(systemName: "chevron.right")
                         .font(.subheadline.weight(.semibold))
@@ -327,11 +298,9 @@ private struct ExpenseForm: View {
             Spacer()
 
             Button {
-                if !isNative {
-                    TrayHaptics.shared.selection()
-                    activeTrayField = nil
-                }
-                focus = nil
+                TrayHaptics.shared.selection()
+                activeTrayField = nil
+                noteFocused = false
             } label: {
                 Text("Done")
                     .font(.subheadline.weight(.semibold))
@@ -348,168 +317,6 @@ private struct ExpenseForm: View {
         .padding(.top, 6)
         .padding(.bottom, styleDebug.keyboardBarGap)
     }
-
-    // MARK: - Mode A: Native Form
-
-    private func nativeForm(candidate: Purchase?, preview: Result<Purchase, any Error>?) -> some View {
-        Form {
-            Section {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(model.currencyCode)
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
-                    TextField("0", text: $amount)
-                        .keyboardType(.decimalPad)
-                        .font(.largeTitle.bold().monospacedDigit())
-                        .focused($focus, equals: .amount)
-                        .accessibilityLabel("Amount in \(model.currencyCode)")
-                        .accessibilityIdentifier("expense.amount")
-                        .disabled(locked)
-                }
-                .padding(.vertical, 6)
-                TextField("Title (optional)", text: $purchase.title)
-                    .submitLabel(.done)
-                    .onSubmit { focus = nil }
-                    .focused($focus, equals: .title)
-                    .accessibilityIdentifier("expense.title")
-            } footer: {
-                if !locked && MoneyInput.parse(amount) == nil && !amount.isEmpty {
-                    Text("Enter an amount above zero with up to two decimal places.")
-                } else if !locked, let parsed = MoneyInput.parse(amount), parsed <= 0 {
-                    Text("Enter an amount above zero.")
-                }
-            }
-            .listRowBackground(Color.financeCard)
-
-            Section {
-                switch purchase.kind {
-                case .expense:
-                    AccountPicker(title: "Paid with", selection: $purchase.accountID)
-                        .accessibilityIdentifier("expense.account")
-                        .disabled(locked)
-                    nativeCategoryPicker
-                case .income:
-                    AccountPicker(title: "Received in", selection: $purchase.accountID)
-                        .accessibilityIdentifier("expense.account")
-                        .disabled(locked)
-                    nativeCategoryPicker
-                case .transfer:
-                    AccountPicker(title: "From", selection: transferFromBinding)
-                        .accessibilityIdentifier("expense.account")
-                        .disabled(locked)
-                    if model.ledger.accounts.count >= 2 {
-                        AccountPicker(title: "To", selection: transferToBinding)
-                            .accessibilityIdentifier("expense.destinationAccount")
-                            .disabled(locked)
-                    } else {
-                        LabeledContent("To", value: "Add another account")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                DatePicker("Date", selection: $purchase.date, displayedComponents: .date)
-                    .accessibilityIdentifier("expense.date")
-                    .disabled(locked)
-            } footer: {
-                if locked {
-                    Text(lockedFooterText)
-                } else if purchase.kind == .transfer && model.ledger.accounts.count < 2 {
-                    Text("Add a second account to record a transfer.")
-                }
-            }
-            .listRowBackground(Color.financeCard)
-
-            if purchase.kind == .expense {
-                Section {
-                    Button {
-                        focus = nil
-                        showingSplit = true
-                    } label: {
-                        HStack {
-                            Label(split.friends.isEmpty ? "Split this bill" : "Edit split", systemImage: "person.2")
-                                .foregroundStyle(candidate == nil ? .secondary : Color.financeAccent)
-                            Spacer()
-                            if !split.friends.isEmpty {
-                                Text(split.people)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(candidate == nil)
-                    .accessibilityIdentifier("expense.split")
-
-                    if !split.friends.isEmpty {
-                        switch preview {
-                        case .success(let bill):
-                            SplitTotals(purchase: bill, prefix: "expense")
-                        case .failure(let error):
-                            Text(error.localizedDescription).foregroundStyle(.red)
-                        case nil:
-                            EmptyView()
-                        }
-                    }
-                }
-                .listRowBackground(Color.financeCard)
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .background(Color.financePaper)
-        .scrollDismissesKeyboard(.interactively)
-    }
-
-    private var nativeCategoryPicker: some View {
-        let groups = CategoryCatalog.groups(for: purchase.kind)
-        return Menu {
-            ForEach(groups) { group in
-                if group.subcategories.isEmpty {
-                    Button {
-                        purchase.category = group.name
-                    } label: {
-                        Label(group.name, systemImage: group.icon)
-                    }
-                } else {
-                    Menu {
-                        Button {
-                            purchase.category = group.name
-                        } label: {
-                            Label("\(group.name) (General)", systemImage: group.icon)
-                        }
-                        Divider()
-                        ForEach(group.subcategories, id: \.self) { sub in
-                            let full = CategoryCatalog.format(parent: group.name, sub: sub)
-                            Button {
-                                purchase.category = full
-                            } label: {
-                                Label(sub, systemImage: CategoryCatalog.icon(for: full))
-                            }
-                        }
-                    } label: {
-                        Label(group.name, systemImage: group.icon)
-                    }
-                }
-            }
-        } label: {
-            LabeledContent("Category") {
-                HStack(spacing: 6) {
-                    Image(systemName: CategoryCatalog.icon(for: purchase.category))
-                        .foregroundStyle(Color.financeAccent)
-                    Text(purchase.category)
-                        .foregroundStyle(.primary)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .accessibilityIdentifier("expense.category")
-    }
-
-    // MARK: - Mode B: Tray Form
 
     private func trayForm(candidate: Purchase?, preview: Result<Purchase, any Error>?) -> some View {
         VStack(spacing: 0) {
@@ -577,21 +384,33 @@ private struct ExpenseForm: View {
                             }
                         }
 
-                        trayRow(
-                            label: "Amount",
-                            field: .amount,
-                            identifier: "tray.field.amount",
-                            disabled: locked
-                        ) {
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Text(model.currencyCode)
-                                    .font(.system(size: max(12, styleDebug.fieldLabelSize - 2), weight: .semibold))
-                                    .foregroundStyle(.secondary)
-                                Text(locked ? MoneyInput.edit(purchase.total) : calculator.displayText)
+                        HStack(spacing: 4) {
+                            trayRow(label: "Amount", field: .amount, identifier: "tray.field.amount", disabled: locked) {
+                                Text("\(selectedCurrency) \(calculator.displayText)")
                                     .font(.system(size: styleDebug.amountValueSize, weight: .semibold).monospacedDigit())
                                     .foregroundStyle(amountForegroundColor)
                                     .lineLimit(1)
-                                    .minimumScaleFactor(0.75)
+                                    .minimumScaleFactor(0.6)
+                            }
+                            if hasFX {
+                                Button {
+                                    TrayHaptics.shared.selection()
+                                    noteFocused = false
+                                    calculator.press(.equals)
+                                    activeTrayField = .conversion
+                                } label: {
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        Text("\(targetCurrency) \(MoneyInput.edit(conversion.converted(calculator.evaluatedCents ?? 0) ?? 0))")
+                                            .font(.subheadline.bold().monospacedDigit())
+                                        Text("Rate: \(RateFormat.edit(conversion.rate))")
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
+                                    .frame(minHeight: 44)
+                                }
+                                .disabled(locked)
+                                .accessibilityIdentifier("fx.converted.button")
                             }
                         }
 
@@ -628,13 +447,18 @@ private struct ExpenseForm: View {
                     activeField: field,
                     purchase: $purchase,
                     calculator: $calculator,
+                    conversion: $conversion,
+                    selectedCurrency: selectedCurrency,
+                    targetCurrency: targetCurrency,
+                    defaultRate: defaultRate,
+                    onCurrency: selectCurrency,
                     canStepPrevious: canStepTray(-1),
                     canStepNext: canStepTray(1),
                     onPrevious: { stepTray(-1) },
                     onNext: { stepTray(1) },
                     onClose: {
                         activeTrayField = nil
-                        focus = nil
+                        noteFocused = false
                     },
                     onSelectAccount: handleTrayAccountSelection,
                     onAddAccount: {
@@ -692,7 +516,7 @@ private struct ExpenseForm: View {
         return Button {
             guard !disabled else { return }
             TrayHaptics.shared.selection()
-            focus = nil
+            noteFocused = false
             withAnimation(.snappy(duration: 0.2)) {
                 activeTrayField = field
             }
@@ -720,7 +544,7 @@ private struct ExpenseForm: View {
     }
 
     private var trayNoteRow: some View {
-        let isActive = activeTrayField == .note || focus == .trayNote
+        let isActive = activeTrayField == .note || noteFocused
         return VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Text("Note")
@@ -732,10 +556,10 @@ private struct ExpenseForm: View {
                     .font(.system(size: styleDebug.fieldValueSize, weight: .medium))
                     .submitLabel(.done)
                     .onSubmit {
-                        focus = nil
+                        noteFocused = false
                         activeTrayField = nil
                     }
-                    .focused($focus, equals: .trayNote)
+                    .focused($noteFocused)
                     .accessibilityIdentifier("tray.field.note")
             }
             .frame(minHeight: styleDebug.formRowHeight)
@@ -748,7 +572,7 @@ private struct ExpenseForm: View {
     private func traySplitCard(candidate: Purchase?, preview: Result<Purchase, any Error>?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Button {
-                focus = nil
+                noteFocused = false
                 activeTrayField = nil
                 showingSplit = true
             } label: {
@@ -797,57 +621,9 @@ private struct ExpenseForm: View {
 
     // MARK: - State Transitions
 
-    private var transferFromBinding: Binding<UUID> {
-        Binding(
-            get: { purchase.accountID },
-            set: { newFrom in
-                if newFrom == purchase.destinationAccountID {
-                    purchase.destinationAccountID = purchase.accountID
-                }
-                purchase.accountID = newFrom
-            }
-        )
-    }
-
-    private var transferToBinding: Binding<UUID> {
-        Binding(
-            get: { purchase.destinationAccountID ?? purchase.accountID },
-            set: { newTo in
-                if newTo == purchase.accountID {
-                    purchase.accountID = purchase.destinationAccountID ?? purchase.accountID
-                }
-                purchase.destinationAccountID = newTo
-            }
-        )
-    }
-
-    private func switchEntryMode(to newMode: TransactionEntryMode) {
-        guard newMode != entryMode else { return }
-        switch newMode {
-        case .tray:
-            calculator = CalculatorEngine(initialCents: MoneyInput.parse(amount))
-            focus = nil
-            storedEntryMode = newMode.rawValue
-            if !locked {
-                activeTrayField = initialTrayField
-            }
-        case .native:
-            if let cents = calculator.evaluatedCents {
-                amount = MoneyInput.edit(cents)
-            } else if calculator.isEmpty {
-                amount = ""
-            }
-            activeTrayField = nil
-            focus = nil
-            storedEntryMode = newMode.rawValue
-            if !locked && amount.isEmpty {
-                focus = .amount
-            }
-        }
-    }
-
     private func switchKind(to newKind: Purchase.Kind) {
         guard !locked, newKind != purchase.kind else { return }
+        let changesTransfer = purchase.kind == .transfer || newKind == .transfer
         purchase.kind = newKind
 
         // Ensure category belongs to the new kind
@@ -876,8 +652,14 @@ private struct ExpenseForm: View {
             purchase.destinationAccountID = nil
         }
 
+        if changesTransfer {
+            foreignCurrency = nil
+            conversion.setRate(defaultRate)
+            if activeTrayField == .conversion { activeTrayField = .amount }
+        }
+
         // Remap active tray field if it doesn't apply to the new kind
-        if let current = activeTrayField {
+        if let current = activeTrayField, current != .conversion {
             let valid = TransactionTrayField.sequence(for: newKind, locked: locked)
             if !valid.contains(current) {
                 switch (current, newKind) {
@@ -891,6 +673,8 @@ private struct ExpenseForm: View {
     }
 
     private func handleTrayAccountSelection(_ accountID: UUID) {
+        let priorSource = accountCurrency
+        let priorTarget = targetCurrency
         switch activeTrayField {
         case .account:
             purchase.accountID = accountID
@@ -910,6 +694,10 @@ private struct ExpenseForm: View {
         default:
             break
         }
+        if priorSource != accountCurrency || priorTarget != targetCurrency {
+            if foreignCurrency == accountCurrency { foreignCurrency = nil }
+            conversion.setRate(defaultRate)
+        }
     }
 
     private func selectNewlyAddedAccountIfNeeded() {
@@ -921,7 +709,7 @@ private struct ExpenseForm: View {
     private func canStepTray(_ delta: Int) -> Bool {
         let seq = traySequence
         guard let current = activeTrayField,
-              let index = seq.firstIndex(of: current) else { return false }
+              let index = seq.firstIndex(of: current == .conversion ? .amount : current) else { return false }
         let target = index + delta
         return seq.indices.contains(target)
     }
@@ -929,15 +717,15 @@ private struct ExpenseForm: View {
     private func stepTray(_ delta: Int) {
         let seq = traySequence
         guard let current = activeTrayField,
-              let index = seq.firstIndex(of: current) else { return }
+              let index = seq.firstIndex(of: current == .conversion ? .amount : current) else { return }
         let targetIndex = index + delta
         guard seq.indices.contains(targetIndex) else { return }
         let target = seq[targetIndex]
         if target == .note {
             activeTrayField = .note
-            focus = .trayNote
+            noteFocused = true
         } else {
-            focus = nil
+            noteFocused = false
             withAnimation(.snappy(duration: 0.2)) {
                 activeTrayField = target
             }
@@ -969,9 +757,9 @@ struct SplitTotals: View {
     let prefix: String
 
     var body: some View {
-        LabeledContent("Your share", value: model.money(purchase.personalShare))
+        LabeledContent("Your share", value: model.money(purchase.personalShare, currency: model.accountCurrency(purchase.accountID)))
             .accessibilityIdentifier("\(prefix).personal")
-        LabeledContent("Owed to you", value: model.money(purchase.outstanding))
+        LabeledContent("Owed to you", value: model.money(purchase.outstanding, currency: model.accountCurrency(purchase.accountID)))
             .accessibilityIdentifier("\(prefix).owed")
     }
 }

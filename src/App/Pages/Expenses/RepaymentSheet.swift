@@ -35,6 +35,7 @@ struct RepaymentSheet: View {
 
 private struct RepaymentForm: View {
     let purchase: Purchase
+    private var currency: String { model.accountCurrency(purchase.accountID) }
     let share: Share
 
     @Environment(AppModel.self) private var model
@@ -65,7 +66,7 @@ private struct RepaymentForm: View {
                 TransactionRow(
                     title: Text(share.name),
                     subtitle: Text("\(purchase.title) · \(purchase.date, style: .date)"),
-                    amount: Text(model.money(remaining)),
+                    amount: Text(model.money(remaining, currency: currency)),
                     systemImage: "person"
                 )
             } header: {
@@ -75,20 +76,20 @@ private struct RepaymentForm: View {
 
             Section {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(model.currencyCode)
+                    Text(currency)
                         .font(.headline)
                         .foregroundStyle(.secondary)
                     TextField("0", text: $amount)
                         .keyboardType(.decimalPad)
                         .font(.largeTitle.bold().monospacedDigit())
                         .focused($focused)
-                        .accessibilityLabel("Amount received in \(model.currencyCode)")
+                        .accessibilityLabel("Amount received in \(currency)")
                         .accessibilityIdentifier("repayment.amount")
                     if focused { KeyboardDismissButton { focused = false } }
                 }
                 .padding(.vertical, 8)
                 if let cents, cents > 0, cents < remaining {
-                    Toggle("Settle remaining (\(model.money(remaining - cents)))", isOn: $settleRemaining)
+                    Toggle("Settle remaining (\(model.money(remaining - cents, currency: currency)))", isOn: $settleRemaining)
                         .tint(Color.financeAccent)
                         .accessibilityIdentifier("repayment.settleRemaining")
                 }
@@ -106,7 +107,7 @@ private struct RepaymentForm: View {
                         Text("Enter an amount above zero with up to two decimal places.")
                     }
                 } else if let cents, cents > remaining {
-                    Text("Includes \(model.money(cents - remaining)) extra (reduces your cost on this bill).")
+                    Text("Includes \(model.money(cents - remaining, currency: currency)) extra (reduces your cost on this bill).")
                         .foregroundStyle(Color.financeAccent)
                 }
             }

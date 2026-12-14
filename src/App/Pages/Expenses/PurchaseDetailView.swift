@@ -16,6 +16,7 @@ struct PurchaseDetailView: View {
 
     var body: some View {
         if let purchase = model.ledger.purchases.first(where: { $0.id == purchaseID }) {
+            let currency = model.accountCurrency(purchase.accountID)
             List {
                 Section {
                     switch purchase.kind {
@@ -23,18 +24,18 @@ struct PurchaseDetailView: View {
                         TransactionRow(
                             title: Text(purchase.category),
                             subtitle: Text(purchase.date, style: .date),
-                            amount: Text(model.money(purchase.total)),
+                            amount: Text(model.money(purchase.total, currency: currency)),
                             systemImage: CategoryCatalog.icon(for: purchase.category)
                         )
                         LabeledContent("Paid with", value: model.accountName(purchase.accountID))
-                        LabeledContent("Your share", value: model.money(purchase.personalShare))
-                        LabeledContent("Owed to you", value: model.money(purchase.outstanding))
+                        LabeledContent("Your share", value: model.money(purchase.personalShare, currency: currency))
+                        LabeledContent("Owed to you", value: model.money(purchase.outstanding, currency: currency))
                             .foregroundStyle(Color.financeAccent)
                     case .income:
                         TransactionRow(
                             title: Text(purchase.category),
                             subtitle: Text(purchase.date, style: .date),
-                            amount: Text("+\(model.money(purchase.total))"),
+                            amount: Text("+\(model.money(purchase.total, currency: currency))"),
                             systemImage: CategoryCatalog.icon(for: purchase.category)
                         )
                         .registryTone(.positive)
@@ -44,11 +45,23 @@ struct PurchaseDetailView: View {
                         TransactionRow(
                             title: Text("Transfer"),
                             subtitle: Text(purchase.date, style: .date),
-                            amount: Text(model.money(purchase.total)),
+                            amount: Text(model.money(purchase.total, currency: currency)),
                             systemImage: "arrow.left.arrow.right"
                         )
                         LabeledContent("From", value: model.accountName(purchase.accountID))
                         LabeledContent("To", value: purchase.destinationAccountID.map(model.accountName) ?? "Unknown")
+                        if let destination = purchase.destinationAccountID,
+                           let received = purchase.destinationTotal,
+                           model.accountCurrency(destination) != currency {
+                            LabeledContent("Sent", value: model.money(purchase.total, currency: currency))
+                            LabeledContent("Received", value: model.money(received, currency: model.accountCurrency(destination)))
+                        }
+                    }
+                    if let original = purchase.originalTotal, let code = purchase.originalCurrency {
+                        LabeledContent("Original amount", value: model.money(original, currency: code))
+                    }
+                    if let rate = purchase.exchangeRate {
+                        LabeledContent("Exchange rate", value: RateFormat.edit(rate))
                     }
                 } header: {
                     Text(sectionTitle(for: purchase.kind))
@@ -61,7 +74,7 @@ struct PurchaseDetailView: View {
                             let repaid = purchase.repaid(for: share.id)
                             let remaining = purchase.remaining(for: share.id)
                             let overpaid = purchase.overpaid(for: share.id)
-                            friendRow(share: share, index: index, repaid: repaid, remaining: remaining, overpaid: overpaid)
+                            friendRow(currency: currency, share: share, index: index, repaid: repaid, remaining: remaining, overpaid: overpaid)
                                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                     if remaining > 0 {
                                         Button("Settle", systemImage: "checkmark.circle") {
@@ -95,7 +108,7 @@ struct PurchaseDetailView: View {
                         ForEach(purchase.repayments.enumerated(), id: \.element.id) { index, payment in
                             let name = purchase.shares.first { $0.id == payment.shareID }?.name ?? "Friend"
                             let account = model.accountName(payment.accountID)
-                            repaymentRow(payment: payment, name: name, account: account, index: index)
+                            repaymentRow(currency: currency, payment: payment, name: name, account: account, index: index)
                                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                     Button("Undo", systemImage: "arrow.uturn.backward", role: .destructive) {
                                         pendingUndo = payment
@@ -161,7 +174,7 @@ struct PurchaseDetailView: View {
                 Button("Cancel", role: .cancel) {}
             } message: { payment in
                 let name = purchase.shares.first { $0.id == payment.shareID }?.name ?? "Friend"
-                Text("This removes the \(model.money(payment.amount)) credit to \(model.accountName(payment.accountID)) on \(payment.date, style: .date). \(name) will owe that amount again.")
+                Text("This removes the \(model.money(payment.amount, currency: currency)) credit to \(model.accountName(payment.accountID)) on \(payment.date, style: .date). \(name) will owe that amount again.")
             }
             .alert("Couldn’t update transaction", isPresented: Binding(
                 get: { errorMessage != nil },
@@ -177,16 +190,16 @@ struct PurchaseDetailView: View {
     }
 
     @ViewBuilder
-    private func friendRow(share: Share, index: Int, repaid: Int64, remaining: Int64, overpaid: Int64) -> some View {
+    private func friendRow(currency: String, share: Share, index: Int, repaid: Int64, remaining: Int64, overpaid: Int64) -> some View {
         let isPaid = remaining == 0
         let left = HStack(spacing: 8) {
             Text(share.name)
                 .font(.body.weight(.semibold))
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-            friendStatusPill(share: share, repaid: repaid, remaining: remaining, overpaid: overpaid)
+            friendStatusPill(currency: currency, share: share, repaid: repaid, remaining: remaining, overpaid: overpaid)
         }
         let right = HStack(spacing: 10) {
-            Text(model.money(share.amount))
+            Text(model.money(share.amount, currency: currency))
                 .font(.body.weight(.semibold))
                 .monospacedDigit()
                 .foregroundStyle(isPaid ? Color.secondary : Color.primary)
@@ -228,15 +241,15 @@ struct PurchaseDetailView: View {
     }
 
     @ViewBuilder
-    private func friendStatusPill(share: Share, repaid: Int64, remaining: Int64, overpaid: Int64) -> some View {
+    private func friendStatusPill(currency: String, share: Share, repaid: Int64, remaining: Int64, overpaid: Int64) -> some View {
         if overpaid > 0 {
             HStack(spacing: 3) {
                 Image(systemName: "checkmark")
                     .font(.caption2.weight(.bold))
                     .accessibilityHidden(true)
-                Text("Paid +\(model.money(overpaid))")
+                Text("Paid +\(model.money(overpaid, currency: currency))")
                     .font(.caption.weight(.semibold))
-                    .accessibilityLabel("Paid in full, \(model.money(overpaid)) extra")
+                    .accessibilityLabel("Paid in full, \(model.money(overpaid, currency: currency)) extra")
             }
             .foregroundStyle(Color.financeAccent)
             .padding(.horizontal, 8)
@@ -273,7 +286,7 @@ struct PurchaseDetailView: View {
             .fixedSize()
         } else {
             let isPartial = remaining < share.amount
-            Text(isPartial ? "\(model.money(remaining)) left" : "Unpaid")
+            Text(isPartial ? "\(model.money(remaining, currency: currency)) left" : "Unpaid")
                 .font(.caption.weight(.medium))
                 .foregroundStyle(isPartial ? Color.orange : Color.secondary)
                 .padding(.horizontal, 8)
@@ -287,7 +300,7 @@ struct PurchaseDetailView: View {
     }
 
     @ViewBuilder
-    private func repaymentRow(payment: Repayment, name: String, account: String, index: Int) -> some View {
+    private func repaymentRow(currency: String, payment: Repayment, name: String, account: String, index: Int) -> some View {
         let icon = Image(systemName: "arrow.down.left")
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Color.financeAccent)
@@ -307,7 +320,7 @@ struct PurchaseDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
 
         let trailing = HStack(spacing: 10) {
-            Text("+\(model.money(payment.amount))")
+            Text("+\(model.money(payment.amount, currency: currency))")
                 .font(.body.weight(.semibold))
                 .monospacedDigit()
                 .foregroundStyle(Color.financeAccent)
@@ -358,13 +371,14 @@ struct PurchaseDetailView: View {
     }
 
     private func deleteMessage(for purchase: Purchase) -> String {
-        switch purchase.kind {
+        let currency = model.accountCurrency(purchase.accountID)
+        return switch purchase.kind {
         case .expense:
-            "This removes the \(model.money(purchase.total)) charge from \(model.accountName(purchase.accountID)) and any unpaid shares."
+            "This removes the \(model.money(purchase.total, currency: currency)) charge from \(model.accountName(purchase.accountID)) and any unpaid shares."
         case .income:
-            "This removes the \(model.money(purchase.total)) income from \(model.accountName(purchase.accountID))."
+            "This removes the \(model.money(purchase.total, currency: currency)) income from \(model.accountName(purchase.accountID))."
         case .transfer:
-            "This removes the \(model.money(purchase.total)) transfer from \(model.accountName(purchase.accountID)) to \(purchase.destinationAccountID.map(model.accountName) ?? "Unknown")."
+            "This removes the \(model.money(purchase.total, currency: currency)) transfer from \(model.accountName(purchase.accountID)) to \(purchase.destinationAccountID.map(model.accountName) ?? "Unknown")."
         }
     }
 }

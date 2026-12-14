@@ -126,7 +126,7 @@ struct HomeView: View {
                     OwedRow(share: share)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(share.name), \(share.title), \(share.date, style: .date), \(model.money(share.remaining)) left")
+                .accessibilityLabel("\(share.name), \(share.title), \(share.date, style: .date), \(model.money(share.remaining, currency: share.currencyCode)) left")
                 .accessibilityHint("Record a repayment")
                 .accessibilityIdentifier("home.repay.\(index)")
             }
@@ -210,31 +210,35 @@ struct HomeView: View {
     private func deleteMessage(for purchase: Purchase) -> String {
         switch purchase.kind {
         case .expense:
-            "This removes the \(model.money(purchase.total)) charge from \(model.accountName(purchase.accountID)) and any unpaid shares."
+            "This removes the \(model.money(purchase.total, currency: model.accountCurrency(purchase.accountID))) charge from \(model.accountName(purchase.accountID)) and any unpaid shares."
         case .income:
-            "This removes the \(model.money(purchase.total)) income from \(model.accountName(purchase.accountID))."
+            "This removes the \(model.money(purchase.total, currency: model.accountCurrency(purchase.accountID))) income from \(model.accountName(purchase.accountID))."
         case .transfer:
-            "This removes the \(model.money(purchase.total)) transfer from \(model.accountName(purchase.accountID)) to \(purchase.destinationAccountID.map(model.accountName) ?? "Unknown")."
+            "This removes the \(model.money(purchase.total, currency: model.accountCurrency(purchase.accountID))) transfer from \(model.accountName(purchase.accountID)) to \(purchase.destinationAccountID.map(model.accountName) ?? "Unknown")."
         }
     }
 
     @ViewBuilder
     private func transactionRow(for item: Purchase) -> some View {
         let date = item.date.formatted(.dateTime.month(.abbreviated).day())
+        let currency = model.accountCurrency(item.accountID)
+        let amount = item.kind == .expense ? item.netCost : item.total
+        let formatted = model.money(amount, currency: currency)
+        let suffix = currencyDetails(for: item, amount: amount, currency: currency)
         switch item.kind {
         case .expense:
-            let detail = item.shares.isEmpty ? model.accountName(item.accountID) : "\(model.money(item.total)) split"
+            let detail = item.shares.isEmpty ? model.accountName(item.accountID) : "\(model.money(item.total, currency: currency)) split"
             TransactionRow(
                 title: Text(item.title),
-                subtitle: Text("\(date) · \(detail)"),
-                amount: Text(model.money(item.netCost)),
+                subtitle: Text("\(date) · \(detail)\(suffix)"),
+                amount: Text(formatted),
                 systemImage: CategoryCatalog.icon(for: item.category)
             )
         case .income:
             TransactionRow(
                 title: Text(item.title),
-                subtitle: Text("\(date) · \(model.accountName(item.accountID))"),
-                amount: Text("+\(model.money(item.total))"),
+                subtitle: Text("\(date) · \(model.accountName(item.accountID))\(suffix)"),
+                amount: Text("+\(formatted)"),
                 systemImage: CategoryCatalog.icon(for: item.category)
             )
             .registryTone(.positive)
@@ -242,11 +246,23 @@ struct HomeView: View {
             let destination = item.destinationAccountID.map(model.accountName) ?? "Unknown"
             TransactionRow(
                 title: Text(item.title),
-                subtitle: Text("\(date) · \(model.accountName(item.accountID)) → \(destination)"),
-                amount: Text(model.money(item.total)),
+                subtitle: Text("\(date) · \(model.accountName(item.accountID)) → \(destination)\(suffix)"),
+                amount: Text(formatted),
                 systemImage: "arrow.left.arrow.right"
             )
         }
+    }
+
+    private func currencyDetails(for item: Purchase, amount: Int64, currency: String) -> String {
+        var details = ""
+        if let code = item.originalCurrency, let total = item.originalTotal {
+            details += " · \(model.money(total, currency: code))"
+        }
+        if currency != model.currencyCode {
+            let base = model.ledger.convert(amount, from: currency, to: model.currencyCode)
+            details += " · ≈ \(model.money(base))"
+        }
+        return details
     }
 
     private var emptyMonth: some View {
@@ -300,7 +316,7 @@ private struct OwedRow: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text(model.money(share.remaining)).font(.body.weight(.semibold)).monospacedDigit()
+                Text(model.money(share.remaining, currency: share.currencyCode)).font(.body.weight(.semibold)).monospacedDigit()
             }
             Image(systemName: "arrow.down.left.circle.fill")
                 .font(.title2)

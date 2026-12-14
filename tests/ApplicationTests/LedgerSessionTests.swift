@@ -769,6 +769,9 @@ private struct Fixture {
         total: 2_000, date: jan15, shares: [friend]
     )
     try session.savePurchase(sgdMeal)
+    #expect(session.ledger.outstanding == 3_500)
+    #expect(session.ledger.outstandingShares.first?.remaining == 1_000)
+    #expect(session.ledger.outstandingShares.first?.currencyCode == "SGD")
     try session.record(Repayment(shareID: friend.id, accountID: sgdCard.id, amount: 2_500, date: jan15), for: sgdMeal.id)
 
     // SGD income: S$100.00 (= RM 350.00)

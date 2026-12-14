@@ -39,6 +39,7 @@ enum TransactionTrayField: Hashable, Sendable {
     case to
     case category
     case amount
+    case conversion
     case note
 
     var title: String {
@@ -49,6 +50,7 @@ enum TransactionTrayField: Hashable, Sendable {
         case .to: "To"
         case .category: "Category"
         case .amount: "Amount"
+        case .conversion: "FX Conversion"
         case .note: "Note"
         }
     }
@@ -75,6 +77,11 @@ struct TransactionInputTray: View {
     let activeField: TransactionTrayField
     @Binding var purchase: Purchase
     @Binding var calculator: CalculatorEngine
+    @Binding var conversion: FXConversion
+    let selectedCurrency: String
+    let targetCurrency: String
+    let defaultRate: Double
+    let onCurrency: (String) -> Void
     let canStepPrevious: Bool
     let canStepNext: Bool
     let onPrevious: () -> Void
@@ -130,10 +137,45 @@ struct TransactionInputTray: View {
         case .category:
             categoryTray
         case .amount:
-            CalculatorKeypadView(calculator: $calculator, onConfirm: onAmountConfirmed)
+            VStack(spacing: 0) {
+                if purchase.kind != .transfer { currencyStrip }
+                CalculatorKeypadView(calculator: $calculator, onConfirm: onAmountConfirmed)
+            }
+        case .conversion:
+            FXEditor(conversion: $conversion, source: calculator.evaluatedCents ?? 0,
+                     currency: targetCurrency, defaultRate: defaultRate, onConfirm: onClose)
         case .note:
             EmptyView()
         }
+    }
+
+    private var currencyStrip: some View {
+        let preferred = [targetCurrency, "SGD", "USD", "EUR", "GBP", "CNY", "JPY", "AUD", "THB"]
+        let codes = (preferred + Ledger.supportedCurrencies).reduce(into: [String]()) {
+            if !$0.contains($1) { $0.append($1) }
+        }
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(codes, id: \.self) { code in
+                    let selected = code == selectedCurrency
+                    Button {
+                        TrayHaptics.shared.selection()
+                        onCurrency(code)
+                    } label: {
+                        Text(code).font(.subheadline.bold())
+                            .foregroundStyle(selected ? theme.onAccent : Color.primary)
+                            .padding(.horizontal, 12).frame(height: 32)
+                            .background(selected ? Color.financeAccent : Color.financePaper, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("fx.currency.\(code)")
+                }
+            }
+            .padding(.horizontal, 10)
+        }
+        .padding(.top, 6)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: - Date Tray
@@ -545,12 +587,94 @@ struct CalculatorTrayView: View {
     }
 }
 
+private struct FXEditor: View {
+    @Binding var conversion: FXConversion
+    let source: Int64
+    let currency: String
+    let defaultRate: Double
+    let onConfirm: () -> Void
+
+    @State private var editingRate = false
+    @State private var amount = CalculatorEngine()
+    @State private var rateInput = FXRateInput()
+
+    private var converted: Int64 { conversion.converted(source) ?? 0 }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                VStack(spacing: 0) {
+                    field("Converted Amount", value: "\(currency) \(MoneyInput.edit(converted))", rate: false)
+                    field("Exchange Rate", value: rateInput.text ?? RateFormat.edit(conversion.rate), rate: true)
+                }
+                Button {
+                    TrayHaptics.shared.selection()
+                    conversion.setRate(defaultRate)
+                    prepareInput()
+                } label: {
+                    Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Reset rate")
+                .accessibilityIdentifier("fx.rate.reset")
+            }
+            .padding(.horizontal, 10)
+            CalculatorKeypadView(calculator: $amount, onConfirm: onConfirm, fxKey: press)
+        }
+        .onAppear { prepareInput() }
+    }
+
+    private func field(_ title: String, value: String, rate: Bool) -> some View {
+        Button {
+            TrayHaptics.shared.selection()
+            editingRate = rate
+            prepareInput()
+        } label: {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(value).bold().monospacedDigit()
+            }
+            .font(.subheadline)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, 10)
+            .frame(height: 36)
+            .background(editingRate == rate ? Color.financeAccent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(editingRate == rate ? .isSelected : [])
+        .accessibilityIdentifier(rate ? "fx.field.rate" : "fx.field.converted")
+    }
+
+    private func prepareInput() {
+        amount = CalculatorEngine(initialCents: converted)
+        rateInput = FXRateInput()
+    }
+
+    private func press(_ key: CalculatorEngine.Key) {
+        if editingRate {
+            let rate = rateInput.press(key, currentRate: conversion.rate)
+            conversion.setRate(rate)
+        } else if source > 0, key != .decimal {
+            amount.press(key)
+            conversion.setConverted(amount.evaluatedCents ?? 0, for: source)
+        }
+    }
+}
+
 struct CalculatorKeypadView: View {
     @Environment(StyleDebugStore.self) private var styleDebug
     @Environment(\.registryTheme) private var theme
 
     @Binding var calculator: CalculatorEngine
     let onConfirm: () -> Void
+
+    var fxKey: ((CalculatorEngine.Key) -> Void)?
+
+    private func press(_ key: CalculatorEngine.Key) {
+        if let fxKey { fxKey(key) } else { calculator.press(key) }
+    }
 
     private enum KeyStyle {
         case digit
@@ -560,52 +684,56 @@ struct CalculatorKeypadView: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            HStack(spacing: 6) {
-                calcButton("+", label: "Add", id: "calc.key.plus", style: .secondary) {
-                    calculator.press(.op(.add))
-                }
-                calcButton("-", label: "Subtract", id: "calc.key.minus", style: .secondary) {
-                    calculator.press(.op(.subtract))
-                }
-                calcButton("×", label: "Multiply", id: "calc.key.mul", style: .secondary) {
-                    calculator.press(.op(.multiply))
-                }
-                calcButton("÷", label: "Divide", id: "calc.key.div", style: .secondary) {
-                    calculator.press(.op(.divide))
-                }
-            }
-            HStack(spacing: 6) {
-                calcButton("7", id: "calc.key.7", style: .digit) { calculator.press(.digit(7)) }
-                calcButton("8", id: "calc.key.8", style: .digit) { calculator.press(.digit(8)) }
-                calcButton("9", id: "calc.key.9", style: .digit) { calculator.press(.digit(9)) }
-                calcButton("=", label: "Equals", id: "calc.key.eq", style: .secondary) {
-                    calculator.press(.equals)
+            if fxKey == nil {
+                HStack(spacing: 6) {
+                    calcButton("+", label: "Add", id: "calc.key.plus", style: .secondary) {
+                        press(.op(.add))
+                    }
+                    calcButton("-", label: "Subtract", id: "calc.key.minus", style: .secondary) {
+                        press(.op(.subtract))
+                    }
+                    calcButton("×", label: "Multiply", id: "calc.key.mul", style: .secondary) {
+                        press(.op(.multiply))
+                    }
+                    calcButton("÷", label: "Divide", id: "calc.key.div", style: .secondary) {
+                        press(.op(.divide))
+                    }
                 }
             }
             HStack(spacing: 6) {
-                calcButton("4", id: "calc.key.4", style: .digit) { calculator.press(.digit(4)) }
-                calcButton("5", id: "calc.key.5", style: .digit) { calculator.press(.digit(5)) }
-                calcButton("6", id: "calc.key.6", style: .digit) { calculator.press(.digit(6)) }
+                calcButton("7", id: "calc.key.7", style: .digit) { press(.digit(7)) }
+                calcButton("8", id: "calc.key.8", style: .digit) { press(.digit(8)) }
+                calcButton("9", id: "calc.key.9", style: .digit) { press(.digit(9)) }
+                if fxKey != nil {
+                    calcButton("C", label: "Clear", id: "calc.key.clear", style: .secondary) { press(.clear) }
+                } else {
+                    calcButton("=", label: "Equals", id: "calc.key.eq", style: .secondary) { press(.equals) }
+                }
+            }
+            HStack(spacing: 6) {
+                calcButton("4", id: "calc.key.4", style: .digit) { press(.digit(4)) }
+                calcButton("5", id: "calc.key.5", style: .digit) { press(.digit(5)) }
+                calcButton("6", id: "calc.key.6", style: .digit) { press(.digit(6)) }
                 calcButton(".", label: "Decimal", id: "calc.key.dot", style: .secondary) {
-                    calculator.press(.decimal)
+                    press(.decimal)
                 }
             }
             HStack(spacing: 6) {
-                calcButton("1", id: "calc.key.1", style: .digit) { calculator.press(.digit(1)) }
-                calcButton("2", id: "calc.key.2", style: .digit) { calculator.press(.digit(2)) }
-                calcButton("3", id: "calc.key.3", style: .digit) { calculator.press(.digit(3)) }
+                calcButton("1", id: "calc.key.1", style: .digit) { press(.digit(1)) }
+                calcButton("2", id: "calc.key.2", style: .digit) { press(.digit(2)) }
+                calcButton("3", id: "calc.key.3", style: .digit) { press(.digit(3)) }
                 calcButton("⌫", label: "Backspace", id: "calc.key.back", style: .secondary) {
-                    calculator.press(.backspace)
+                    press(.backspace)
                 }
             }
             HStack(spacing: 6) {
-                calcButton("C", label: "Clear", id: "calc.key.clear", style: .secondary) {
-                    calculator.press(.clear)
+                if fxKey == nil {
+                    calcButton("C", label: "Clear", id: "calc.key.clear", style: .secondary) { press(.clear) }
                 }
-                calcButton("0", id: "calc.key.0", style: .digit) { calculator.press(.digit(0)) }
-                calcButton("00", id: "calc.key.00", style: .digit) { calculator.press(.doubleZero) }
+                calcButton("0", id: "calc.key.0", style: .digit) { press(.digit(0)) }
+                calcButton("00", id: "calc.key.00", style: .digit) { press(.doubleZero) }
                 calcButton("OK", label: "OK", id: "calc.key.ok", style: .accent) {
-                    calculator.press(.equals)
+                    if fxKey == nil { press(.equals) }
                     onConfirm()
                 }
             }

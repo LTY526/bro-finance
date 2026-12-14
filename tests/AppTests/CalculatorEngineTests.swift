@@ -421,3 +421,47 @@ import Testing
     for _ in 0..<10 { calc.press(.digit(9)) }
     #expect(calc.evaluatedCents == nil)
 }
+
+@Test func bidirectionalFXConversion() {
+    var fx = FXConversion(rate: 3.5432)
+    #expect(fx.converted(100_00) == 354_32)
+    fx.setConverted(300_00, for: 100_00)
+    #expect(fx.rate == 3)
+    fx.setRate(3.25)
+    #expect(fx.converted(100_00) == 325_00)
+    #expect(fx.converted(200_00) == 650_00)
+    fx.setRate(3.5432)
+    #expect(fx.converted(100_00) == 354_32)
+}
+
+@Test func fxGuardsAndStoredCredit() {
+    var fx = FXConversion(rate: 1.005, original: 100, credited: 100)
+    #expect(fx.converted(100) == 100)
+    fx.setConverted(100, for: 0)
+    #expect(fx.rate == 1.005)
+    #expect(fx.converted(0) == nil)
+    fx.setRate(1.005)
+    #expect(fx.converted(100) == 101)
+    fx.setRate(1.125)
+    #expect(fx.converted(100) == 113)
+    for rate in [0, -1, Double.infinity, Double.nan, 1e30] {
+        fx.setRate(rate)
+        #expect(fx.converted(100) == nil)
+    }
+}
+
+@Test func fxRateKeypadReplacesAndLimitsPrecision() {
+    var input = FXRateInput()
+    var rate = 3.5432
+    for key in [CalculatorEngine.Key.digit(3), .decimal, .digit(2), .decimal, .digit(5)] {
+        rate = input.press(key, currentRate: rate)
+    }
+    #expect(rate == 3.25)
+    for key in [CalculatorEngine.Key.doubleZero, .doubleZero, .digit(9)] {
+        rate = input.press(key, currentRate: rate)
+    }
+    #expect(input.text == "3.250000")
+    #expect(input.press(.clear, currentRate: rate) == 0)
+    #expect(input.press(.decimal, currentRate: 0) == 0)
+    #expect(input.press(.digit(5), currentRate: 0) == 0.5)
+}

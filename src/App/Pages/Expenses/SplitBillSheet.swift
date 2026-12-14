@@ -13,6 +13,7 @@ struct SplitBillSheet: View {
     @State private var calculator = CalculatorEngine()
     @FocusState private var focus: Field?
     let purchase: Purchase
+    private var currency: String { model.accountCurrency(purchase.accountID) }
 
     private enum Field: Hashable {
         case name
@@ -51,7 +52,7 @@ struct SplitBillSheet: View {
             VStack(spacing: 0) {
                 Form {
                     Section {
-                        LabeledContent("Bill total", value: model.money(purchase.total))
+                        LabeledContent("Bill total", value: model.money(purchase.total, currency: currency))
                             .font(.headline)
                         Picker("Split method", selection: Binding(
                             get: { draft.mode },
@@ -94,7 +95,7 @@ struct SplitBillSheet: View {
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
-                        LabeledContent("You", value: bill.map { model.money($0.personalShare) } ?? "—")
+                        LabeledContent("You", value: bill.map { model.money($0.personalShare, currency: currency) } ?? "—")
                             .accessibilityIdentifier("split.me")
                         ForEach(Array(draft.friends.enumerated()), id: \.element.id) { index, friend in
                             let friendID = friend.id
@@ -103,7 +104,7 @@ struct SplitBillSheet: View {
                                 if draft.mode == .custom {
                                     customFriendRow(friend: friend, index: index)
                                 } else if let bill, bill.shares.indices.contains(index) {
-                                    LabeledContent(friend.name, value: model.money(bill.shares[index].amount))
+                                    LabeledContent(friend.name, value: model.money(bill.shares[index].amount, currency: currency))
                                 } else {
                                     LabeledContent(friend.name, value: "—")
                                 }
@@ -217,7 +218,7 @@ struct SplitBillSheet: View {
                         Spacer(minLength: 8)
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(model.currencyCode)
+                        Text(currency)
                             .font(.system(size: max(12, styleDebug.fieldLabelSize - 2), weight: .semibold))
                             .foregroundStyle(.secondary)
                         Text(displayAmount)
@@ -239,7 +240,7 @@ struct SplitBillSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(friend.name)’s share in \(model.currencyCode)")
+        .accessibilityLabel("\(friend.name)’s share in \(currency)")
         .accessibilityValue(displayAmount)
         .accessibilityIdentifier("split.amount.\(index)")
     }

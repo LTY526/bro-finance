@@ -18,6 +18,8 @@ final class FinanceUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["home.income"].label, "$0.00")
         XCTAssertEqual(app.staticTexts["home.balance"].label, "$0.00")
         app.buttons["home.add"].tap()
+        XCTAssertTrue(app.navigationBars["Add transaction"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["tray.account.Bank"].waitForExistence(timeout: 3))
         app.buttons["expense.cancel"].tap()
         app.tabBars.buttons["Accounts"].tap()
         XCTAssertTrue(app.buttons["accounts.Card"].waitForExistence(timeout: 3))
@@ -130,11 +132,26 @@ extension FinanceUITests {
         add(image)
     }
 
-    private func startDinner() {
+    private func enterDigits(_ digits: String) {
+        for digit in digits {
+            app.buttons["calc.key.\(digit)"].tap()
+        }
+    }
+
+    private func enterAmount(_ cents: Int, note: String? = nil) {
+        app.buttons["tray.field.amount"].tap()
+        enterDigits(String(cents))
+        if let note {
+            app.buttons["tray.next"].tap()
+            field("tray.field.note", note)
+            app.buttons["keyboard.done"].tap()
+        }
+    }
+
+    private func startDinner(cents: Int = 100_00) {
         app.buttons["home.add"].tap()
-        field("expense.amount", "100")
-        field("expense.title", "Dinner")
-        choose("expense.account", "Card")
+        app.buttons["tray.account.Card"].tap()
+        enterAmount(cents, note: "Dinner")
     }
 
     private func splitDinner(friends: [String] = ["A", "B", "C"]) {
@@ -233,7 +250,8 @@ extension FinanceUITests {
         app.launch()
         app.buttons["home.expense.0"].tap()
         app.buttons["detail.edit"].tap()
-        field("expense.title", "Supper", replacing: true)
+        field("tray.field.note", "Supper", replacing: true)
+        app.buttons["keyboard.done"].tap()
         app.buttons["expense.split"].tap()
         field("split.name", "Kay")
         app.buttons["split.add"].tap()
@@ -333,9 +351,9 @@ extension FinanceUITests {
         XCTAssertTrue(app.buttons["home.expense.0"].label.contains("$80.00"))
         app.buttons["home.expense.0"].tap()
         app.buttons["detail.edit"].tap()
-        XCTAssertFalse(app.textFields["expense.amount"].isEnabled)
+        XCTAssertFalse(app.buttons["tray.field.amount"].isEnabled)
         XCTAssertTrue(app.buttons["expense.split"].isEnabled)
-        XCTAssertTrue(app.textFields["expense.title"].isEnabled)
+        XCTAssertTrue(app.textFields["tray.field.note"].isEnabled)
     }
 
     func testPartialSettleReopenAndOverpayment() {
@@ -343,10 +361,7 @@ extension FinanceUITests {
         XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 6))
 
         // Create a $90 expense split equally among You, A, and B ($30 each)
-        app.buttons["home.add"].tap()
-        field("expense.amount", "90")
-        field("expense.title", "Dinner")
-        choose("expense.account", "Card")
+        startDinner(cents: 90_00)
         splitDinner(friends: ["A", "B"])
 
         XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 3))
@@ -438,7 +453,7 @@ extension FinanceUITests {
         app.launch()
         app.buttons["home.expense.0"].tap()
         app.buttons["detail.edit"].tap()
-        field("expense.amount", "120", replacing: true)
+        enterAmount(120_00)
         app.buttons["expense.save"].tap()
         app.buttons["detail.repay.0"].tap()
         XCTAssertEqual(app.textFields["repayment.amount"].value as? String, "50.00")
@@ -496,11 +511,6 @@ extension FinanceUITests {
         XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 6))
         app.buttons["home.add"].tap()
 
-        let modeToggle = app.segmentedControls["expense.inputMode"]
-        XCTAssertTrue(modeToggle.waitForExistence(timeout: 3))
-        modeToggle.buttons["Tray"].tap()
-
-        // Switching to Tray mode opens directly on the Account selector
         XCTAssertTrue(app.buttons["tray.account.Wallet"].waitForExistence(timeout: 3))
 
         // Re-opening a new transaction in Tray mode also starts on the Account selector
@@ -556,17 +566,54 @@ extension FinanceUITests {
         XCTAssertTrue(app.buttons["detail.delete"].waitForExistence(timeout: 3))
     }
 
+    func testForeignCurrencyBiDirectionalFX() {
+        launch()
+        app.buttons["home.add"].tap()
+        app.buttons["tray.account.Card"].tap()
+        app.buttons["tray.field.amount"].tap()
+        app.buttons["fx.currency.SGD"].tap()
+        enterDigits("10000")
+        app.buttons["fx.converted.button"].tap()
+        enterDigits("30000")
+        let rate = app.buttons["fx.field.rate"]
+        XCTAssertTrue(rate.label.hasSuffix("3"))
+        rate.tap()
+        enterDigits("3")
+        app.buttons["calc.key.dot"].tap()
+        enterDigits("25")
+        let converted = app.buttons["fx.field.converted"]
+        XCTAssertTrue(converted.label.contains("USD 325.00"))
+        converted.tap()
+        enterDigits("30000")
+        XCTAssertTrue(rate.label.hasSuffix("3"))
+        app.buttons["expense.save"].tap()
+
+        let row = app.buttons["home.expense.0"]
+        XCTAssertTrue(row.waitForExistence(timeout: 3))
+        XCTAssertTrue(row.label.contains("$300.00"))
+        XCTAssertTrue(row.label.contains("SGD"))
+        XCTAssertTrue(row.label.contains("100.00"))
+        row.tap()
+        for text in ["$300.00", "Original amount", "SGD", "100.00", "Exchange rate"] {
+            let match = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text))
+            XCTAssertTrue(match.firstMatch.waitForExistence(timeout: 3), text)
+        }
+        app.buttons["detail.edit"].tap()
+        XCTAssertTrue(app.buttons["tray.field.amount"].label.contains("SGD 100.00"))
+        XCTAssertTrue(app.buttons["fx.converted.button"].label.contains("USD 300.00"))
+    }
+
     func testIncomeAndTransferFlows() {
         launch()
         XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 6))
 
         // Record $500.00 Income into Bank
         app.buttons["home.add"].tap()
-        let kindPicker = app.segmentedControls["expense.kind"]
+        let kindPicker = app.descendants(matching: .any)["expense.kind"]
         XCTAssertTrue(kindPicker.waitForExistence(timeout: 3))
         kindPicker.buttons["Income"].tap()
-        field("expense.amount", "500")
-        field("expense.title", "Paycheck")
+        app.buttons["tray.account.Bank"].tap()
+        enterAmount(500_00, note: "Paycheck")
         app.buttons["expense.save"].tap()
 
         XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 3))
@@ -582,8 +629,9 @@ extension FinanceUITests {
         app.buttons["home.add"].tap()
         XCTAssertTrue(kindPicker.waitForExistence(timeout: 3))
         kindPicker.buttons["Transfer"].tap()
-        field("expense.amount", "120")
-        field("expense.title", "ATM withdrawal")
+        app.buttons["tray.account.Bank"].tap()
+        app.buttons["tray.account.Wallet"].tap()
+        enterAmount(120_00, note: "ATM withdrawal")
         app.buttons["expense.save"].tap()
 
         XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 3))
