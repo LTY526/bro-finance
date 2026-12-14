@@ -50,6 +50,8 @@ private struct ExpenseForm: View {
     @State private var saveError: String?
     @State private var saved = false
     @State private var didInitializeFocus = false
+    @State private var tagInput = ""
+    @FocusState private var tagsFocused: Bool
     @FocusState private var noteFocused: Bool
 
     let editing: Bool
@@ -98,6 +100,7 @@ private struct ExpenseForm: View {
 
     private var entry: Purchase? {
         var copy = purchase
+        copy.tags = Purchase.normalizeTags(copy.tags + [tagInput])
         if !locked {
             guard let total = calculator.evaluatedCents, (1...Self.maxAmountCents).contains(total) else { return nil }
             copy.total = total
@@ -416,6 +419,8 @@ private struct ExpenseForm: View {
                         trayDivider(isActive: activeTrayField == .amount || activeTrayField == .conversion)
 
                         trayNoteRow
+                        trayDivider(isActive: tagsFocused)
+                        tagsRow
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 6)
@@ -549,6 +554,67 @@ private struct ExpenseForm: View {
         Rectangle()
             .fill(isActive ? Color.financeAccent : Color.primary.opacity(0.1))
             .frame(height: isActive ? 2 : 1)
+    }
+
+    private var tagsRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 12) {
+                Text("Tags")
+                    .font(.system(size: styleDebug.fieldLabelSize, weight: .medium))
+                    .foregroundStyle(tagsFocused ? Color.financeAccent : .secondary)
+                    .frame(width: trayLabelWidth, alignment: .leading)
+                TextField("Add tags", text: $tagInput)
+                    .font(.system(size: styleDebug.fieldValueSize, weight: .medium))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($tagsFocused)
+                    .accessibilityIdentifier("expense.tags.input")
+                    .onChange(of: tagsFocused) { _, focused in
+                        if focused { activeTrayField = nil } else { commitTags() }
+                    }
+                    .onChange(of: tagInput) { _, input in
+                        guard let separator = input.lastIndex(where: { $0 == "," || $0.isWhitespace }) else { return }
+                        let tokens = input[...separator].split { $0 == "," || $0.isWhitespace }.map(String.init)
+                        purchase.tags = Purchase.normalizeTags(purchase.tags + tokens)
+                        tagInput = String(input[input.index(after: separator)...])
+                    }
+                    .onSubmit { commitTags() }
+                if tagsFocused {
+                    Button("Done") { tagsFocused = false }.font(.subheadline.bold())
+                }
+            }
+            .frame(minHeight: 38)
+            if tagsFocused || !purchase.tags.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack {
+                        ForEach(purchase.tags, id: \.self) { tag in
+                            Button("#" + tag, systemImage: "xmark") { purchase.tags.removeAll { $0 == tag } }
+                                .accessibilityLabel("Remove tag " + tag)
+                        }
+                        if tagsFocused {
+                            ForEach(model.ledger.allTags, id: \.self) { tag in
+                                if !purchase.tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) {
+                                    Button(tag, systemImage: "plus") { purchase.tags.append(tag) }
+                                        .tint(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                }
+                .scrollIndicators(.hidden)
+            }
+        }
+        .onChange(of: activeTrayField) { _, field in
+            if field != nil { tagsFocused = false }
+        }
+    }
+
+    private func commitTags() {
+        purchase.tags = Purchase.normalizeTags(purchase.tags + [tagInput])
+        tagInput = ""
     }
 
     private var trayNoteRow: some View {
@@ -754,7 +820,7 @@ private struct ExpenseForm: View {
         let names = purchase.shares.filter { share in
             purchase.repayments.contains { $0.shareID == share.id }
         }.map(\.name).formatted()
-        return "Undo repayments from \(names) to change the amount, account or date. You can still edit the title, category or split."
+        return "Undo repayments from \(names) to change the amount, account or date. You can still edit the title, category, tags or split."
     }
 }
 

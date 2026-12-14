@@ -20,15 +20,53 @@ public struct MonthSummary: Sendable {
 }
 
 public extension Ledger {
-    func summary(in month: Date, calendar: Calendar) -> MonthSummary {
-        guard let interval = calendar.dateInterval(of: .month, for: month) else {
-            return MonthSummary(purchases: [], paid: 0, spent: 0, income: 0)
+    /// The end is exclusive, including when a transaction lands exactly at midnight.
+    func monthInterval(containing date: Date, calendar: Calendar = .current) -> DateInterval {
+        guard let month = calendar.dateInterval(of: .month, for: date) else {
+            return DateInterval(start: date, duration: 0)
         }
+        guard monthStartDay != 1 else { return month }
+        let offset = calendar.component(.day, from: date) < monthStartDay ? -1 : 0
+        guard let first = calendar.date(byAdding: .month, value: offset, to: month.start),
+              let next = calendar.date(byAdding: .month, value: 1, to: first),
+              let start = calendar.date(byAdding: .day, value: monthStartDay - 1, to: first),
+              let end = calendar.date(byAdding: .day, value: monthStartDay - 1, to: next) else { return month }
+        return DateInterval(start: calendar.startOfDay(for: start), end: calendar.startOfDay(for: end))
+    }
+
+    func shiftedMonth(from date: Date, by delta: Int, calendar: Calendar = .current) -> Date {
+        let start = monthInterval(containing: date, calendar: calendar).start
+        return calendar.date(byAdding: .month, value: delta, to: start) ?? start
+    }
+
+    func monthLabel(containing date: Date, calendar: Calendar = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = calendar.locale ?? .current
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        let cycle = monthInterval(containing: date, calendar: calendar)
+        if monthStartDay == 1 {
+            formatter.setLocalizedDateFormatFromTemplate("MMMM yyyy")
+            return formatter.string(from: date)
+        }
+        let last = calendar.date(byAdding: .day, value: -1, to: cycle.end) ?? cycle.start
+        formatter.dateFormat = calendar.isDate(cycle.start, equalTo: last, toGranularity: .year)
+            ? "d MMM" : "d MMM yyyy"
+        let firstLabel = formatter.string(from: cycle.start)
+        formatter.dateFormat = "d MMM yyyy"
+        return firstLabel + " – " + formatter.string(from: last)
+    }
+
+    func summary(in month: Date, calendar: Calendar) -> MonthSummary {
+        let interval = monthInterval(containing: month, calendar: calendar)
+        return transactionSummary(purchases.reversed().filter { $0.date >= interval.start && $0.date < interval.end })
+    }
+
+    func transactionSummary(_ purchases: [Purchase]) -> MonthSummary {
         var paid: Int128 = 0
         var spent: Int128 = 0
         var income: Int128 = 0
-        var entries = [Purchase]()
-        for purchase in purchases.reversed() where purchase.date >= interval.start && purchase.date < interval.end {
+        for purchase in purchases {
             let sourceCurrency = currency(for: purchase.accountID)
             switch purchase.kind {
             case .expense:
@@ -42,11 +80,9 @@ public extension Ledger {
             case .transfer:
                 break
             }
-            entries.append(purchase)
         }
-        entries.sort { $0.date > $1.date }
         return MonthSummary(
-            purchases: entries,
+            purchases: purchases.sorted { $0.date > $1.date },
             paid: Int64(clamping: paid),
             spent: Int64(clamping: spent),
             income: Int64(clamping: income)

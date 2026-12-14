@@ -55,6 +55,7 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
     public var kind: Kind
     public var title: String
     public var category: String
+    public var tags: [String]
     public var accountID: UUID
     public var destinationAccountID: UUID?
     public var total: Int64
@@ -72,11 +73,12 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
                 accountID: UUID, destinationAccountID: UUID? = nil, total: Int64, date: Date,
                 shares: [Share] = [], splitMethod: SplitMethod? = nil, repayments: [Repayment] = [],
                 originalCurrency: String? = nil, originalTotal: Int64? = nil,
-                exchangeRate: Double? = nil, destinationTotal: Int64? = nil) {
+                exchangeRate: Double? = nil, destinationTotal: Int64? = nil, tags: [String] = []) {
         self.id = id
         self.kind = kind
         self.title = title
         self.category = category
+        self.tags = Self.normalizeTags(tags)
         self.accountID = accountID
         self.destinationAccountID = destinationAccountID
         self.total = total
@@ -88,6 +90,18 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
         self.originalTotal = originalTotal
         self.exchangeRate = exchangeRate
         self.destinationTotal = destinationTotal
+    }
+
+    public static func normalizeTags(_ tags: [String]) -> [String] {
+        var seen = Set<String>()
+        return tags.compactMap { raw in
+            let content = raw.drop { $0 == "#" || $0.isWhitespace }
+            let tag = String(content.prefix(32)).trimmed
+            guard !tag.isEmpty, seen.insert(tag.folding(options: .caseInsensitive, locale: nil)).inserted else {
+                return nil
+            }
+            return tag
+        }
     }
 
     public static func equalAmounts(total: Int64, count: Int) throws -> [Int64] {
@@ -158,6 +172,9 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
         }
         guard !title.trimmed.isEmpty, !category.trimmed.isEmpty, date.timeIntervalSinceReferenceDate.isFinite else {
             throw LedgerError.invalid("Enter a title, category and valid purchase date.")
+        }
+        guard tags == Self.normalizeTags(tags) else {
+            throw LedgerError.invalid("Use distinct, nonempty tags of up to 32 characters without a leading #.")
         }
         guard (1...moneyLimit).contains(total), friendsTotal <= total else {
             throw LedgerError.invalid("Enter a positive total that covers all shares and fits the amount limit.")

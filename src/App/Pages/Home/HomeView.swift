@@ -7,6 +7,8 @@ struct HomeView: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var selectedMonth: Date?
+    @State private var showingCalendar = false
+    @State private var selectedDay: Date?
     @State private var adding = false
     @State private var editingPurchase: Purchase?
     @State private var deletingPurchase: Purchase?
@@ -26,11 +28,31 @@ struct HomeView: View {
                     .listRowSeparator(.hidden)
             }
 
-            if !outstanding.isEmpty {
+            Picker("View", selection: $showingCalendar) {
+                Text("List").tag(false)
+                Text("Calendar").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("home.viewMode")
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+
+            if showingCalendar {
+                CalendarMonthView(month: month, purchases: summary.purchases, selectedDay: $selectedDay)
+                    .listRowInsets(EdgeInsets(top: 10, leading: 6, bottom: 10, trailing: 6))
+                    .listRowBackground(Color.financeCard)
+            } else if !outstanding.isEmpty {
                 collections(outstanding)
             }
 
-            if summary.purchases.isEmpty {
+            if showingCalendar, let selectedDay {
+                let items = summary.purchases.filter { calendar.isDate($0.date, inSameDayAs: selectedDay) }
+                if items.isEmpty {
+                    Text("No transactions on this day").foregroundStyle(.secondary)
+                } else {
+                    transactions(items)
+                }
+            } else if summary.purchases.isEmpty {
                 Section {
                     emptyMonth
                         .listRowInsets(EdgeInsets())
@@ -41,6 +63,8 @@ struct HomeView: View {
                 transactions(summary.purchases)
             }
         }
+        .onChange(of: model.ledger.monthInterval(containing: month, calendar: calendar)) { selectedDay = nil }
+        .onChange(of: showingCalendar) { selectedDay = nil }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .contentMargins(.bottom, 88, for: .scrollContent)
@@ -54,6 +78,14 @@ struct HomeView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink {
+                    TransactionSearchView()
+                } label: {
+                    Label("Search", systemImage: "magnifyingglass")
+                }
+                .accessibilityIdentifier("home.search")
+            }
             ToolbarItem(placement: .topBarLeading) {
                 HStack(spacing: 8) {
                     Image(systemName: "chart.pie.fill")
@@ -71,13 +103,13 @@ struct HomeView: View {
             .sharedBackgroundVisibility(.hidden)
         }
         .sheet(isPresented: $adding) {
-            ExpenseView(purchase: nil, initialDate: month) { date in
-                selectedMonth = calendar.isDate(date, equalTo: .now, toGranularity: .month) ? nil : date
+            ExpenseView(purchase: nil, initialDate: selectedDay ?? month) { date in
+                showMonth(containing: date)
             }
         }
         .sheet(item: $editingPurchase) { purchase in
             ExpenseView(purchase: purchase) { date in
-                selectedMonth = calendar.isDate(date, equalTo: .now, toGranularity: .month) ? nil : date
+                showMonth(containing: date)
             }
         }
         .sheet(item: $collecting) { share in
@@ -114,6 +146,12 @@ struct HomeView: View {
         } message: {
             Text(errorMessage ?? "")
         }
+    }
+
+    private func showMonth(containing date: Date) {
+        let current = model.ledger.monthInterval(containing: .now, calendar: calendar)
+        selectedMonth = (current.start..<current.end).contains(date) ? nil : date
+        if selectedDay != nil { selectedDay = calendar.startOfDay(for: date) }
     }
 
     private func collections(_ shares: [OutstandingShare]) -> some View {
@@ -168,7 +206,7 @@ struct HomeView: View {
                 NavigationLink {
                     PurchaseDetailView(purchaseID: item.id)
                 } label: {
-                    transactionRow(for: item)
+                    PurchaseRow(item: item)
                         .padding(.vertical, 4)
                 }
                 .accessibilityIdentifier("home.expense.\(index)")
@@ -215,40 +253,6 @@ struct HomeView: View {
             "This removes the \(model.money(purchase.total, currency: model.accountCurrency(purchase.accountID))) income from \(model.accountName(purchase.accountID))."
         case .transfer:
             "This removes the \(model.money(purchase.total, currency: model.accountCurrency(purchase.accountID))) transfer from \(model.accountName(purchase.accountID)) to \(purchase.destinationAccountID.map(model.accountName) ?? "Unknown")."
-        }
-    }
-
-    @ViewBuilder
-    private func transactionRow(for item: Purchase) -> some View {
-        let date = item.date.formatted(.dateTime.month(.abbreviated).day())
-        let currency = model.accountCurrency(item.accountID)
-        let amount = item.kind == .expense ? item.netCost : item.total
-        let formatted = model.money(amount, currency: currency)
-        switch item.kind {
-        case .expense:
-            let detail = item.shares.isEmpty ? model.accountName(item.accountID) : "\(model.money(item.total, currency: currency)) split"
-            TransactionRow(
-                title: Text(item.title),
-                subtitle: Text("\(date) · \(detail)"),
-                amount: Text(formatted),
-                systemImage: CategoryCatalog.icon(for: item.category, in: model.ledger, kind: item.kind)
-            )
-        case .income:
-            TransactionRow(
-                title: Text(item.title),
-                subtitle: Text("\(date) · \(model.accountName(item.accountID))"),
-                amount: Text("+\(formatted)"),
-                systemImage: CategoryCatalog.icon(for: item.category, in: model.ledger, kind: item.kind)
-            )
-            .registryTone(.positive)
-        case .transfer:
-            let destination = item.destinationAccountID.map(model.accountName) ?? "Unknown"
-            TransactionRow(
-                title: Text(item.title),
-                subtitle: Text("\(date) · \(model.accountName(item.accountID)) → \(destination)"),
-                amount: Text(formatted),
-                systemImage: "arrow.left.arrow.right"
-            )
         }
     }
 
@@ -311,5 +315,43 @@ private struct OwedRow: View {
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
+    }
+}
+
+struct PurchaseRow: View {
+    @Environment(AppModel.self) private var model
+    let item: Purchase
+
+    var body: some View {
+        let date = item.date.formatted(.dateTime.month(.abbreviated).day())
+        let currency = model.accountCurrency(item.accountID)
+        let amount = item.kind == .expense ? item.netCost : item.total
+        let formatted = model.money(amount, currency: currency)
+        switch item.kind {
+        case .expense:
+            let detail = item.shares.isEmpty ? model.accountName(item.accountID) : "\(model.money(item.total, currency: currency)) split"
+            TransactionRow(
+                title: Text(item.title),
+                subtitle: Text("\(date) · \(detail)"),
+                amount: Text(formatted),
+                systemImage: CategoryCatalog.icon(for: item.category, in: model.ledger, kind: item.kind)
+            )
+        case .income:
+            TransactionRow(
+                title: Text(item.title),
+                subtitle: Text("\(date) · \(model.accountName(item.accountID))"),
+                amount: Text("+\(formatted)"),
+                systemImage: CategoryCatalog.icon(for: item.category, in: model.ledger, kind: item.kind)
+            )
+            .registryTone(.positive)
+        case .transfer:
+            let destination = item.destinationAccountID.map(model.accountName) ?? "Unknown"
+            TransactionRow(
+                title: Text(item.title),
+                subtitle: Text("\(date) · \(model.accountName(item.accountID)) → \(destination)"),
+                amount: Text(formatted),
+                systemImage: "arrow.left.arrow.right"
+            )
+        }
     }
 }

@@ -19,6 +19,10 @@ public final class LedgerSession {
         }
     }
 
+    public func setMonthStartDay(_ day: Int) throws {
+        try commit { try $0.setMonthStartDay(day) }
+    }
+
     func commit<Result>(_ change: (inout Ledger) throws -> Result) throws -> Result {
         var next = ledger
         let result = try change(&next)

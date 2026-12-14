@@ -1108,3 +1108,125 @@ private struct Fixture {
     }
     #expect(session.ledger.accounts.first?.institution == "DBS")
 }
+
+@Test func tagValidationAndRepaidEdits() throws {
+    let f = try Fixture()
+    try f.session.record(f.payment(700), for: f.bill.id)
+    var bill = f.session.ledger.purchases[0]
+    #expect(bill.tags.isEmpty)
+    for invalid in [[""], [" "], [" work"], ["trip "], ["#Work"], ["a", "A"], [String(repeating: "x", count: 33)]] {
+        bill.tags = invalid
+        #expect(throws: LedgerError.self) { try f.session.savePurchase(bill) }
+    }
+    bill.tags = ["Trip"]
+    try f.session.savePurchase(bill)
+    let saved = try LedgerSession(store: f.store).ledger.purchases[0]
+    #expect(saved.tags == ["Trip"])
+    #expect(saved.repaidTotal == 700)
+}
+
+@Test func monthStartDayValidationAndPersistence() throws {
+    let store = MemoryStore()
+    let session = try LedgerSession(store: store)
+    #expect(session.ledger.monthStartDay == 1)
+    for day in 1...28 {
+        try session.setMonthStartDay(day)
+        #expect(session.ledger.monthStartDay == day)
+    }
+    for day in [0, 29] {
+        #expect(throws: LedgerError.self) { try session.setMonthStartDay(day) }
+        #expect(throws: LedgerError.self) { try LedgerSession(store: MemoryStore(), initial: Ledger(monthStartDay: day)) }
+    }
+    #expect(try LedgerSession(store: store).ledger.monthStartDay == 28)
+}
+
+private let cycleCalendar: Calendar = {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.locale = Locale(identifier: "en_US")
+    calendar.timeZone = TimeZone(identifier: "Asia/Kuala_Lumpur")!
+    return calendar
+}()
+
+private func midnight(_ year: Int, _ month: Int, _ day: Int) -> Date {
+    cycleCalendar.date(from: DateComponents(year: year, month: month, day: day))!
+}
+
+@Test func financialMonthBoundariesAndLabels() {
+    let calendar = cycleCalendar
+    let december = midnight(2026, 12, 25)
+    let january = midnight(2027, 1, 25)
+    let regular = Ledger()
+    #expect(regular.monthInterval(containing: december, calendar: calendar) ==
+            DateInterval(start: midnight(2026, 12, 1), end: midnight(2027, 1, 1)))
+    #expect(regular.monthLabel(containing: december, calendar: calendar) == "December 2026")
+    #expect(regular.shiftedMonth(from: december, by: 1, calendar: calendar) == midnight(2027, 1, 1))
+    let bank = Account(name: "Bank", kind: .bank)
+    let dates = [december.addingTimeInterval(-1), december, january.addingTimeInterval(-0.1), january]
+    let entries = dates.map { Purchase(title: "Ride", category: "Bus", accountID: bank.id, total: 100, date: $0) }
+    let ledger = Ledger(accounts: [bank], purchases: entries, monthStartDay: 25)
+    #expect(ledger.monthInterval(containing: december, calendar: calendar) == DateInterval(start: december, end: january))
+    #expect(ledger.summary(in: dates[2], calendar: calendar).purchases == [entries[2], entries[1]])
+    #expect(ledger.shiftedMonth(from: dates[2], by: 1, calendar: calendar) == january)
+    #expect(ledger.shiftedMonth(from: january, by: -1, calendar: calendar) == december)
+    #expect(ledger.monthLabel(containing: dates[0], calendar: calendar) == "25 Nov – 24 Dec 2026")
+    #expect(ledger.monthLabel(containing: december, calendar: calendar) == "25 Dec 2026 – 24 Jan 2027")
+    let february = Ledger(monthStartDay: 28)
+    for year in [2024, 2025] {
+        let start = midnight(year, 2, 28)
+        let end = midnight(year, 3, 28)
+        #expect(february.monthInterval(containing: start, calendar: calendar) == DateInterval(start: start, end: end))
+        #expect(february.shiftedMonth(from: end, by: -1, calendar: calendar) == start)
+    }
+    #expect(february.monthInterval(containing: midnight(2024, 2, 29), calendar: calendar).start == midnight(2024, 2, 28))
+}
+
+@Test func globalSearchCombinesFiltersAndUsesGrossBoundsWithNetTotals() {
+    let bank = Account(name: "Checking", kind: .bank)
+    let wallet = Account(name: "Purse", kind: .wallet, currencyCode: "SGD")
+    let savings = Account(name: "Reserve", kind: .savings)
+    let friend = Share(name: "Riley", amount: 80)
+    let day = midnight(2026, 12, 25)
+    let ride = Purchase(title: "Airport", category: "Transportation/Bus", accountID: wallet.id, total: 200,
+                        date: day.addingTimeInterval(86399), shares: [friend],
+                        repayments: [Repayment(shareID: friend.id, accountID: bank.id, amount: 50, date: day, creditedAmount: 100)],
+                        tags: ["Trip", "Work"])
+    let other = Share(name: "Jamie", amount: 100)
+    let taxi = Purchase(title: "Cab", category: "Transportation/Taxi", accountID: bank.id, total: 100,
+                        date: day, shares: [other],
+                        repayments: [Repayment(shareID: other.id, accountID: bank.id, amount: 125, date: day)], tags: ["trip"])
+    let pay = Purchase(kind: .income, title: "Pay", category: "Salary", accountID: wallet.id, total: 300,
+                       date: day.addingTimeInterval(86400), tags: ["Annual"])
+    let move = Purchase(kind: .transfer, title: "Deposit", category: "Transfer", accountID: bank.id,
+                        destinationAccountID: savings.id, total: 1000, date: day.addingTimeInterval(-1))
+    let ledger = Ledger(accounts: [bank, wallet, savings], purchases: [ride, taxi, pay, move], exchangeRates: ["SGD": 2])
+    func search(_ filter: TransactionFilter) -> TransactionSearchResult {
+        ledger.searchTransactions(filter, calendar: cycleCalendar)
+    }
+    let all = search(.init())
+    #expect(all.purchases == [pay, ride, taxi, move])
+    #expect(all.totalSpent == 300)
+    #expect(all.totalIncome == 625)
+    #expect(ledger.allTags == ["Annual", "Trip", "Work"])
+    for query in ["airport", "BUS", "transportation bus", "#work", "RilEY"] {
+        #expect(search(.init(query: query)).purchases == [ride])
+    }
+    #expect(search(.init(query: "Purse")).purchases == [pay, ride])
+    #expect(search(.init(query: "Reserve")).purchases == [move])
+    #expect(search(.init(query: "income")).purchases == [pay])
+    #expect(search(.init(accountIDs: [bank.id])).purchases == [ride, taxi, move])
+    #expect(search(.init(accountIDs: [savings.id])).purchases == [move])
+    #expect(search(.init(kinds: [.income, .transfer])).purchases == [pay, move])
+    #expect(search(.init(category: "Transportation")).purchases == [ride, taxi])
+    #expect(search(.init(category: "Transportation/Taxi")).purchases == [taxi])
+    #expect(search(.init(category: "Transport")).purchases.isEmpty)
+    #expect(search(.init(tag: "TRIP")).purchases == [ride, taxi])
+    #expect(search(.init(tag: "tri")).purchases.isEmpty)
+    #expect(search(.init(startDate: ride.date, endDate: day)).purchases == [ride, taxi])
+    #expect(search(.init(minAmount: 401)).purchases == [pay, move])
+    #expect(search(.init(maxAmount: 399)).purchases == [taxi])
+    let combined = search(.init(query: "Riley", kinds: [.expense], accountIDs: [bank.id], category: "Transportation",
+                                tag: "trip", startDate: day, endDate: day, minAmount: 400, maxAmount: 400))
+    #expect(combined.purchases == [ride])
+    #expect(combined.totalSpent == 300)
+    #expect(combined.totalIncome == 0)
+}

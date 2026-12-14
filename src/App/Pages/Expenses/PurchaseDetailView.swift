@@ -59,6 +59,11 @@ struct PurchaseDetailView: View {
                             LabeledContent("Received", value: model.money(received, currency: model.accountCurrency(destination)))
                         }
                     }
+                    if !purchase.tags.isEmpty {
+                        LabeledContent("Tags", value: purchase.tags.map { "#" + $0 }.joined(separator: "  "))
+                            .foregroundStyle(Color.financeAccent)
+                            .accessibilityIdentifier("detail.tags")
+                    }
                     if let original = purchase.originalTotal, let code = purchase.originalCurrency {
                         LabeledContent("Original amount", value: model.money(original, currency: code))
                     }
