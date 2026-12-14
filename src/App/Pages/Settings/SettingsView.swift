@@ -10,6 +10,7 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
 
     @State private var errorMessage: String?
+    @State private var backup = BackupController()
 
     var body: some View {
         List {
@@ -60,8 +61,9 @@ struct SettingsView: View {
             }
             .listRowBackground(Color.financeCard)
 
-            BackupSection()
+            BackupSection(backup: backup)
         }
+        .modifier(BackupPresentations(backup: backup))
         .alert("Couldn’t update settings", isPresented: Binding(
             get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
         )) {
@@ -353,38 +355,87 @@ private struct ExportDocument: FileDocument {
     }
 }
 
+@MainActor
+@Observable
+private final class BackupController {
+    var document: ExportDocument?
+    var exporting = false
+    var exportType: UTType = .json
+    var filename = ""
+    var importing = false
+    var pending: Ledger?
+    var clearing = false
+    var resetting = false
+    var confirmingReset = false
+    var statusMessage: String?
+    var errorMessage: String?
+
+    func export(_ data: Data, type: UTType, name: String) {
+        document = ExportDocument(data: data)
+        exportType = type
+        filename = name
+        exporting = true
+    }
+
+    func perform(_ action: () throws -> Void) {
+        do { try action() }
+        catch { errorMessage = error.localizedDescription }
+    }
+
+    func handleImport(_ result: Result<URL, any Error>) {
+        Task { @MainActor in
+            // Let UIDocumentPickerViewController finish dismissing before presenting an alert.
+            try? await Task.sleep(for: .milliseconds(350))
+            do {
+                let url = try result.get()
+                let data = try await Self.readCoordinatedData(from: url)
+                pending = try LedgerBackup.parseJSON(data)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private nonisolated static func readCoordinatedData(from url: URL) async throws -> Data {
+        try await Task.detached(priority: .userInitiated) {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            var coordinatorError: NSError?
+            var readResult: Result<Data, any Error>?
+            NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &coordinatorError) { coordinatedURL in
+                readResult = Result { try Data(contentsOf: coordinatedURL) }
+            }
+            if let coordinatorError { throw coordinatorError }
+            guard let readResult else { throw LedgerBackupError.unreadable }
+            return try readResult.get()
+        }.value
+    }
+}
+
 private struct BackupSection: View {
     @Environment(AppModel.self) private var model
-    @State private var document: ExportDocument?
-    @State private var exporting = false
-    @State private var exportType: UTType = .json
-    @State private var filename = ""
-    @State private var importing = false
-    @State private var pending: Ledger?
-    @State private var clearing = false
-    @State private var resetting = false
-    @State private var confirmingReset = false
-    @State private var errorMessage: String?
+    let backup: BackupController
 
     var body: some View {
         Section {
             Button("Export Backup (JSON)") {
-                perform {
+                backup.perform {
                     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
                     let data = try LedgerBackup.exportJSON(model.ledger, appVersion: version)
-                    export(data, type: .json, name: LedgerBackup.backupFilename())
+                    backup.export(data, type: .json, name: LedgerBackup.backupFilename())
                 }
             }
             .accessibilityIdentifier("settings.exportBackup")
             Button("Export Transactions (CSV)") {
-                export(Data(LedgerBackup.exportCSV(model.ledger).utf8), type: .commaSeparatedText, name: LedgerBackup.csvFilename())
+                backup.export(Data(LedgerBackup.exportCSV(model.ledger).utf8),
+                              type: .commaSeparatedText, name: LedgerBackup.csvFilename())
             }
             .accessibilityIdentifier("settings.exportCSV")
-            Button("Restore Backup") { importing = true }
+            Button("Restore Backup") { backup.importing = true }
                 .accessibilityIdentifier("settings.restoreBackup")
-            Button("Clear transactions", role: .destructive) { clearing = true }
+            Button("Clear transactions", role: .destructive) { backup.clearing = true }
                 .accessibilityIdentifier("settings.clearTransactions")
-            Button("Reset all data", role: .destructive) { resetting = true }
+            Button("Reset all data", role: .destructive) { backup.resetting = true }
                 .accessibilityIdentifier("settings.resetAllData")
         } header: {
             Text("Data & Backup")
@@ -392,65 +443,80 @@ private struct BackupSection: View {
             Text("Exports include unmasked amounts. Keep these files private. Only JSON backups can be restored.")
         }
         .listRowBackground(Color.financeCard)
-        .fileExporter(isPresented: $exporting, document: document, contentType: exportType, defaultFilename: filename) { result in
-            document = nil
-            if case .failure(let error) = result { errorMessage = error.localizedDescription }
-        }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
-            perform {
-                let url = try result.get()
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                pending = try LedgerBackup.parseJSON(Data(contentsOf: url))
-            }
-        }
-        .alert("Replace current ledger?", isPresented: Binding(
-            get: { pending != nil }, set: { if !$0 { pending = nil } }
-        ), presenting: pending) { ledger in
-            Button("Restore", role: .destructive) { perform { try model.replaceLedger(ledger) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { ledger in
-            Text("The backup contains \(ledger.accounts.count) accounts, \(ledger.purchases.count) transactions and \(ledger.schedules.count) schedules. It will replace all current ledger data.")
-        }
-        .alert("Clear transactions?", isPresented: $clearing) {
-            Button("Clear transactions", role: .destructive) { perform { try model.clearTransactions() } }
-                .accessibilityIdentifier("settings.clearTransactionsConfirm")
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Delete all transactions, splits and repayments. Accounts, opening balances, schedules, categories and settings will stay.")
-        }
-        .alert("Reset all data?", isPresented: $resetting) {
-            Button("Continue", role: .destructive) { confirmingReset = true }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This will delete all accounts, transactions, schedules, categories and exchange rates. Export a backup first if you want to keep them.")
-        }
-        .alert("Permanently delete all ledger data?", isPresented: $confirmingReset) {
-            Button("Reset all data", role: .destructive) {
-                perform { try model.replaceLedger(AppModel.freshLedger(currency: model.currencyCode)) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Start over with four default accounts in \(model.currencyCode), default categories and month start day 1. This cannot be undone.")
-        }
-        .alert("Couldn’t complete data operation", isPresented: Binding(
-            get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(errorMessage ?? "")
-        }
     }
+}
 
-    private func export(_ data: Data, type: UTType, name: String) {
-        document = ExportDocument(data: data)
-        exportType = type
-        filename = name
-        exporting = true
-    }
+private struct BackupPresentations: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Bindable var backup: BackupController
 
-    private func perform(_ action: () throws -> Void) {
-        do { try action() }
-        catch { errorMessage = error.localizedDescription }
+    func body(content: Content) -> some View {
+        content
+            .fileExporter(isPresented: $backup.exporting, document: backup.document,
+                          contentType: backup.exportType, defaultFilename: backup.filename) { result in
+                backup.document = nil
+                if case .failure(let error) = result {
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(350))
+                        backup.errorMessage = error.localizedDescription
+                    }
+                }
+            }
+            .fileImporter(isPresented: $backup.importing, allowedContentTypes: [.json, .plainText, .data]) { result in
+                backup.handleImport(result)
+            }
+            .alert("Replace current ledger?", isPresented: Binding(
+                get: { backup.pending != nil }, set: { if !$0 { backup.pending = nil } }
+            ), presenting: backup.pending) { ledger in
+                Button("Restore", role: .destructive) {
+                    backup.perform {
+                        try model.replaceLedger(ledger)
+                        backup.statusMessage = "Restored \(ledger.accounts.count) accounts, \(ledger.purchases.count) transactions, \(ledger.budgets.count) budgets and \(ledger.schedules.count) schedules."
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { ledger in
+                Text("The backup contains \(ledger.accounts.count) accounts, \(ledger.purchases.count) transactions, \(ledger.budgets.count) budgets and \(ledger.schedules.count) schedules. It will replace all current ledger data.")
+            }
+            .alert("Backup restored", isPresented: Binding(
+                get: { backup.statusMessage != nil }, set: { if !$0 { backup.statusMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(backup.statusMessage ?? "")
+            }
+            .alert("Clear transactions?", isPresented: $backup.clearing) {
+                Button("Clear transactions", role: .destructive) { backup.perform { try model.clearTransactions() } }
+                    .accessibilityIdentifier("settings.clearTransactionsConfirm")
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Delete all transactions, splits and repayments. Accounts, opening balances, schedules, categories and settings will stay.")
+            }
+            .alert("Reset all data?", isPresented: $backup.resetting) {
+                Button("Continue", role: .destructive) {
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(250))
+                        backup.confirmingReset = true
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This will delete all accounts, transactions, schedules, categories and exchange rates. Export a backup first if you want to keep them.")
+            }
+            .alert("Permanently delete all ledger data?", isPresented: $backup.confirmingReset) {
+                Button("Reset all data", role: .destructive) {
+                    backup.perform { try model.replaceLedger(AppModel.freshLedger(currency: model.currencyCode)) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Start over with four default accounts in \(model.currencyCode), default categories and month start day 1. This cannot be undone.")
+            }
+            .alert("Couldn’t complete data operation", isPresented: Binding(
+                get: { backup.errorMessage != nil }, set: { if !$0 { backup.errorMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(backup.errorMessage ?? "")
+            }
     }
 }
