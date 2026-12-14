@@ -1,56 +1,10 @@
 import Domain
 import Foundation
 
-struct CategoryGroup: Identifiable, Hashable, Sendable {
-    let name: String
-    let icon: String
-    let subcategories: [String]
-
-    var id: String { name }
-}
-
 enum CategoryCatalog {
-    static let expenseGroups: [CategoryGroup] = [
-        CategoryGroup(name: "Food", icon: "fork.knife", subcategories: [
-            "Breakfast", "Lunch", "Dinner", "Coffee", "Snacks", "Groceries"
-        ]),
-        CategoryGroup(name: "Transportation", icon: "car.fill", subcategories: [
-            "Bus", "Subway", "Taxi", "Car", "Plane", "Parking"
-        ]),
-        CategoryGroup(name: "Apparel", icon: "tshirt.fill", subcategories: [
-            "Clothing", "Shoes", "Accessories"
-        ]),
-        CategoryGroup(name: "Health", icon: "heart.fill", subcategories: [
-            "Doctor", "Pharmacy", "Fitness"
-        ]),
-        CategoryGroup(name: "Home", icon: "house.fill", subcategories: [
-            "Rent", "Utilities", "Supplies"
-        ]),
-        CategoryGroup(name: "Bills", icon: "doc.text.fill", subcategories: [
-            "Phone", "Internet", "Insurance"
-        ]),
-        CategoryGroup(name: "Entertainment", icon: "ticket.fill", subcategories: [
-            "Movies", "Games", "Music"
-        ]),
-        CategoryGroup(name: "Software", icon: "laptopcomputer", subcategories: [
-            "Apps", "Cloud", "AI"
-        ]),
-        CategoryGroup(name: "Gift", icon: "gift.fill", subcategories: []),
-        CategoryGroup(name: "Other", icon: "square.grid.2x2.fill", subcategories: [])
-    ]
-
-    static let incomeGroups: [CategoryGroup] = [
-        CategoryGroup(name: "Salary", icon: "banknote.fill", subcategories: []),
-        CategoryGroup(name: "Bonus", icon: "star.circle.fill", subcategories: []),
-        CategoryGroup(name: "Allowance", icon: "dollarsign.circle.fill", subcategories: []),
-        CategoryGroup(name: "Dividend", icon: "chart.line.uptrend.xyaxis", subcategories: []),
-        CategoryGroup(name: "Refund", icon: "arrow.uturn.backward.circle.fill", subcategories: []),
-        CategoryGroup(name: "Other", icon: "square.grid.2x2.fill", subcategories: [])
-    ]
-
-    static let transferGroups: [CategoryGroup] = [
-        CategoryGroup(name: "Transfer", icon: "arrow.left.arrow.right", subcategories: [])
-    ]
+    private static let transfer = CategoryGroupDefinition(
+        kind: .transfer, name: "Transfer", icon: "arrow.left.arrow.right"
+    )
 
     private static let parentIcons: [String: String] = {
         var map: [String: String] = [
@@ -59,7 +13,7 @@ enum CategoryCatalog {
             "shopping": "bag.fill",
             "travel": "airplane"
         ]
-        for group in expenseGroups + incomeGroups + transferGroups {
+        for group in CategoryGroupDefinition.defaultGroups + [transfer] {
             map[group.name.lowercased()] = group.icon
         }
         return map
@@ -106,12 +60,8 @@ enum CategoryCatalog {
         "ai": "sparkles"
     ]
 
-    static func groups(for kind: Purchase.Kind) -> [CategoryGroup] {
-        switch kind {
-        case .expense: expenseGroups
-        case .income: incomeGroups
-        case .transfer: transferGroups
-        }
+    static func groups(for kind: Purchase.Kind, in ledger: Ledger = Ledger()) -> [CategoryGroupDefinition] {
+        kind == .transfer ? [transfer] : ledger.categories.filter { $0.kind == kind }
     }
 
     static func format(parent: String, sub: String?) -> String {
@@ -130,11 +80,15 @@ enum CategoryCatalog {
         return (parent, sub.isEmpty ? nil : sub)
     }
 
-    static func icon(for category: String) -> String {
+    static func icon(for category: String, in ledger: Ledger = Ledger(), kind: Purchase.Kind? = nil) -> String {
         let parsed = parse(category)
+        let group = ledger.categories.first {
+            (kind == nil || $0.kind == kind) && $0.name.caseInsensitiveCompare(parsed.parent) == .orderedSame
+        }
         if let sub = parsed.sub, let icon = subcategoryIcons[sub.lowercased()] {
             return icon
         }
+        if let group { return group.icon }
         if let icon = parentIcons[parsed.parent.lowercased()] {
             return icon
         }

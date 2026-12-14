@@ -25,7 +25,7 @@ struct PurchaseDetailView: View {
                             title: Text(purchase.category),
                             subtitle: Text(purchase.date, style: .date),
                             amount: Text(model.money(purchase.total, currency: currency)),
-                            systemImage: CategoryCatalog.icon(for: purchase.category)
+                            systemImage: CategoryCatalog.icon(for: purchase.category, in: model.ledger, kind: purchase.kind)
                         )
                         LabeledContent("Paid with", value: model.accountName(purchase.accountID))
                         if !purchase.shares.isEmpty {
@@ -38,7 +38,7 @@ struct PurchaseDetailView: View {
                             title: Text(purchase.category),
                             subtitle: Text(purchase.date, style: .date),
                             amount: Text("+\(model.money(purchase.total, currency: currency))"),
-                            systemImage: CategoryCatalog.icon(for: purchase.category)
+                            systemImage: CategoryCatalog.icon(for: purchase.category, in: model.ledger, kind: purchase.kind)
                         )
                         .registryTone(.positive)
                         LabeledContent("Received in", value: model.accountName(purchase.accountID))

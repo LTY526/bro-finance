@@ -924,3 +924,125 @@ private struct Fixture {
     #expect(session.ledger.activeAccounts.count == 2)
     #expect(session.ledger.canDeleteAccount(id: bank.id) == true)
 }
+
+@Test func invalidCategoriesAreRejectedAtomically() throws {
+    let session = try LedgerSession(store: MemoryStore())
+    let start = session.ledger
+    let food = start.categories[0]
+    let invalid: [CategoryGroupDefinition] = [
+        .init(kind: .expense, name: " fOoD ", icon: "tag"),
+        .init(kind: .expense, name: " ", icon: "tag"),
+        .init(kind: .expense, name: "X/Y", icon: "tag"),
+        .init(kind: .expense, name: "X", icon: " "),
+        .init(kind: .transfer, name: "X", icon: "tag"),
+        .init(kind: .income, name: "X", icon: "tag", subcategories: ["a", " A"]),
+        .init(id: food.id, kind: .income, name: "X", icon: "tag")
+    ]
+    for group in invalid {
+        #expect(throws: LedgerError.self) { try session.addCategoryGroup(group) }
+    }
+    for child in [" lunch ", "A/B", " "] {
+        #expect(throws: LedgerError.self) { try session.addSubcategory(child, toGroupID: food.id) }
+    }
+    #expect(throws: LedgerError.self) { try session.renameSubcategory(from: "Lunch", to: "COFFEE", inGroupID: food.id) }
+    #expect(throws: LedgerError.self) { try session.updateCategoryGroup(id: food.id, name: "Bills", icon: "tag") }
+    #expect(session.ledger == start)
+    for groups in [[], [food], start.categories.filter { $0.kind == .income }] {
+        #expect(throws: LedgerError.self) { try LedgerSession(store: MemoryStore(), initial: Ledger(categories: groups)) }
+    }
+}
+
+@Test func categoryRenamesCascadeAndProtectDrafts() throws {
+    let f = try Fixture()
+    let session = f.session
+    let group = try #require(session.ledger.categories.first { $0.name == "Transportation" })
+    let trip = Purchase(title: "Trip", category: "Transportation/Subway", accountID: f.card.id, total: 200, date: .now)
+    try session.savePurchase(trip)
+    try session.savePurchase(Purchase(title: group.name, category: group.name, accountID: f.card.id, total: 100, date: .now))
+    try session.savePurchase(Purchase(kind: .income, title: "Refund", category: trip.category, accountID: f.card.id, total: 100, date: .now))
+    let before = session.ledger
+    var draft = trip
+    draft.total = 300
+    let change = try session.renameSubcategory(from: "Subway", to: "MRT", inGroupID: group.id)
+    change.syncDraft(&draft)
+    #expect(draft.category == "Transportation/MRT")
+    #expect(session.ledger.purchases[1].category == draft.category)
+    #expect(session.ledger.purchases[2] == before.purchases[2])
+    #expect(throws: LedgerError.staleEdit) { try session.savePurchase(trip) }
+    try session.savePurchase(draft)
+    let current = session.ledger
+    let rename = try session.updateCategoryGroup(id: group.id, name: "Transit", icon: "bus.fill")
+    rename.syncDraft(&draft)
+    #expect(throws: LedgerError.staleEdit) { try session.savePurchase(draft) }
+    #expect(session.ledger.purchases.map(\.category) == ["Food", "Transit/MRT", "Transit", trip.category])
+    #expect(session.ledger.purchases[1].title == "Trip")
+    #expect(session.ledger.purchases[2].title == "Transit")
+    #expect(session.ledger.purchases[3] == before.purchases[3])
+    #expect(throws: LedgerError.staleEdit) { try session.savePurchase(current.purchases[2]) }
+}
+
+@Test func categoryDeletionReassignsOnlyAffectedTransactions() throws {
+    let f = try Fixture()
+    let session = f.session
+    let food = session.ledger.categories[0]
+    try session.record(f.payment(100), for: f.bill.id)
+    let lunch = Purchase(title: "Meal", category: "Food/Lunch", accountID: f.card.id, total: 200, date: .now)
+    try session.savePurchase(lunch)
+    try session.savePurchase(Purchase(title: "Meal", category: "Food/Dinner", accountID: f.card.id, total: 200, date: .now))
+    for invalid in ["", "Food/Lunch", "Salary", "Food/Missing"] {
+        #expect(throws: LedgerError.self) { try session.deleteSubcategory("Lunch", inGroupID: food.id, replacement: invalid) }
+    }
+    try session.deleteSubcategory("Lunch", inGroupID: food.id)
+    #expect(session.ledger.purchases.map(\.category) == ["Food", "Food", "Food/Dinner"])
+    #expect(throws: LedgerError.staleEdit) { try session.savePurchase(lunch) }
+    let before = session.ledger
+    for invalid in [nil, "", "Food", "Food/Dinner", "Salary", "Home/Missing"] {
+        #expect(throws: LedgerError.self) { try session.deleteCategoryGroup(id: food.id, replacement: invalid) }
+    }
+    f.store.fail = true
+    #expect(throws: MemoryStore.Failure.save) { try session.deleteCategoryGroup(id: food.id, replacement: "Home/Rent") }
+    #expect(session.ledger == before)
+    f.store.fail = false
+    try session.deleteCategoryGroup(id: food.id, replacement: "Home/Rent")
+    #expect(session.ledger.purchases.allSatisfy { $0.category == "Home/Rent" })
+    #expect(session.ledger.purchases[0].repayments == before.purchases[0].repayments)
+    #expect(throws: LedgerError.staleEdit) { try session.savePurchase(before.purchases[2]) }
+    #expect(try LedgerSession(store: f.store).ledger == session.ledger)
+}
+
+@Test func customCategoriesReorderAndLastGroupProtection() throws {
+    let expense = CategoryGroupDefinition(kind: .expense, name: "Other", icon: "tag")
+    let income = CategoryGroupDefinition(kind: .income, name: "Other", icon: "star")
+    let session = try LedgerSession(store: MemoryStore(), initial: Ledger(categories: [expense, income]))
+    let custom = CategoryGroupDefinition(kind: .expense, name: "Projects", icon: "book")
+    try session.addCategoryGroup(custom)
+    try session.addSubcategory("Dev", toGroupID: custom.id)
+    #expect(session.ledger.categories.last?.paths == ["Projects", "Projects/Dev"])
+    for ids in [[expense.id], [expense.id, expense.id], [income.id, expense.id]] {
+        #expect(throws: LedgerError.self) { try session.reorderCategoryGroups(kind: .expense, ids: ids) }
+    }
+    try session.reorderCategoryGroups(kind: .expense, ids: [custom.id, expense.id])
+    #expect(session.ledger.categories.map(\.id) == [custom.id, income.id, expense.id])
+    try session.deleteCategoryGroup(id: custom.id)
+    for group in [expense, income] {
+        #expect(throws: LedgerError.self) { try session.deleteCategoryGroup(id: group.id) }
+    }
+}
+
+@Test func categoryChangesFollowUnsavedDraftsAndExplicitReplacements() throws {
+    let f = try Fixture()
+    let session = f.session
+    let food = session.ledger.categories[0]
+    var draft = Purchase(title: "Cafe", category: "Food/Coffee", accountID: f.card.id, total: 500, date: .now)
+    let remove = try session.deleteSubcategory("Coffee", inGroupID: food.id, replacement: "Food/Lunch")
+    remove.syncDraft(&draft)
+    #expect(draft.category == "Food/Lunch")
+    try session.savePurchase(draft)
+    let move = try session.deleteSubcategory("Lunch", inGroupID: food.id, replacement: "Home/Rent")
+    move.syncDraft(&draft)
+    #expect(draft.category == "Home/Rent")
+    #expect(session.ledger.purchases.last?.category == draft.category)
+    let rename = try session.updateCategoryGroup(id: food.id, name: "Dining", icon: "fork.knife")
+    rename.syncDraft(&draft)
+    #expect(draft.category == "Home/Rent")
+}

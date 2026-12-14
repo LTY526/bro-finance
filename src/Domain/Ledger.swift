@@ -7,10 +7,6 @@ extension String {
 }
 
 public struct Ledger: Codable, Sendable, Equatable {
-    private enum CodingKeys: String, CodingKey {
-        case currencyCode, accounts, purchases, exchangeRates, retiredIDs
-    }
-
     private static let chargeLimitAllowingForOpeningBalance = Int128(Int64.max - moneyLimit)
     public static let supportedCurrencies = [
         "MYR", "USD", "SGD", "AUD", "CAD", "EUR", "GBP", "HKD", "THB", "INR", "CNY", "NZD", "PHP", "JPY", "IDR"
@@ -37,27 +33,21 @@ public struct Ledger: Codable, Sendable, Equatable {
     public private(set) var accounts: [Account]
     public private(set) var purchases: [Purchase]
     public private(set) var exchangeRates: [String: Double]
+    public private(set) var categories: [CategoryGroupDefinition]
     private var retiredIDs: Set<UUID> = []
 
     public init(
         accounts: [Account] = [],
         purchases: [Purchase] = [],
         currencyCode: String = "USD",
-        exchangeRates: [String: Double] = [:]
+        exchangeRates: [String: Double] = [:],
+        categories: [CategoryGroupDefinition] = CategoryGroupDefinition.defaultGroups
     ) {
         self.currencyCode = currencyCode
         self.accounts = accounts
         self.purchases = purchases
         self.exchangeRates = exchangeRates
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        currencyCode = try container.decode(String.self, forKey: .currencyCode)
-        accounts = try container.decode([Account].self, forKey: .accounts)
-        purchases = try container.decode([Purchase].self, forKey: .purchases)
-        exchangeRates = try container.decodeIfPresent([String: Double].self, forKey: .exchangeRates) ?? [:]
-        retiredIDs = try container.decodeIfPresent(Set<UUID>.self, forKey: .retiredIDs) ?? []
+        self.categories = categories
     }
 
     public var canChangeCurrency: Bool { true }
@@ -172,6 +162,7 @@ public struct Ledger: Codable, Sendable, Equatable {
     }
 
     package func validate() throws {
+        try CategoryGroupDefinition.validate(categories)
         guard Self.supportedCurrencies.contains(currencyCode) else { throw LedgerError.invalid("Choose a supported currency.") }
         for (code, rate) in exchangeRates {
             guard Self.supportedCurrencies.contains(code), rate.isFinite, rate > 0 else {
@@ -340,5 +331,111 @@ private extension Purchase {
     var paymentBlock: LedgerError {
         let repaidShareIDs = Set(repayments.map(\.shareID))
         return .linkedPayments(friends: shares.filter { repaidShareIDs.contains($0.id) }.map(\.name))
+    }
+}
+
+extension Ledger {
+    public func purchaseCount(usingCategoryPrefix parent: String, kind: Purchase.Kind) -> Int {
+        purchases.count { $0.kind == kind && ($0.category == parent || $0.category.hasPrefix(parent + "/")) }
+    }
+
+    public func purchaseCount(usingExactCategory path: String, kind: Purchase.Kind) -> Int {
+        purchases.count { $0.kind == kind && $0.category == path }
+    }
+
+    private func groupIndex(_ id: UUID) throws -> Int {
+        guard let index = categories.firstIndex(where: { $0.id == id }) else { throw LedgerError.staleEdit }
+        return index
+    }
+
+    private mutating func setGroups(_ groups: [CategoryGroupDefinition]) throws {
+        try CategoryGroupDefinition.validate(groups)
+        categories = groups
+    }
+
+    private mutating func cascade(_ change: CategoryChange) -> CategoryChange {
+        guard change.source != change.destination else { return change }
+        var change = change
+        for index in purchases.indices where purchases[index].kind == change.kind {
+            let old = purchases[index].category
+            change.apply(to: &purchases[index])
+            if purchases[index].category != old {
+                let revision = UUID()
+                change.revisions[purchases[index].id] = (purchases[index].revision, revision)
+                purchases[index].revision = revision
+            }
+        }
+        return change
+    }
+
+    package mutating func addCategoryGroup(_ group: CategoryGroupDefinition) throws {
+        try setGroups(categories + [group])
+    }
+
+    package mutating func updateCategoryGroup(id: UUID, name: String, icon: String) throws -> CategoryChange {
+        let index = try groupIndex(id)
+        let group = categories[index]
+        var groups = categories
+        groups[index].name = name.trimmed
+        groups[index].icon = icon.trimmed
+        try setGroups(groups)
+        return cascade(CategoryChange(kind: group.kind, source: group.name, destination: name.trimmed, preserveChildren: true))
+    }
+
+    package mutating func addSubcategory(_ name: String, toGroupID id: UUID) throws {
+        var groups = categories
+        groups[try groupIndex(id)].subcategories.append(name.trimmed)
+        try setGroups(groups)
+    }
+
+    package mutating func renameSubcategory(from old: String, to name: String, inGroupID id: UUID) throws -> CategoryChange {
+        let index = try groupIndex(id)
+        let group = categories[index]
+        guard let child = group.subcategories.firstIndex(of: old) else { throw LedgerError.staleEdit }
+        var groups = categories
+        groups[index].subcategories[child] = name.trimmed
+        try setGroups(groups)
+        return cascade(CategoryChange(kind: group.kind, source: group.name + "/" + old,
+                                      destination: group.name + "/" + name.trimmed))
+    }
+
+    package mutating func deleteSubcategory(_ name: String, inGroupID id: UUID, replacement: String? = nil) throws -> CategoryChange {
+        let index = try groupIndex(id)
+        let group = categories[index]
+        guard let child = group.subcategories.firstIndex(of: name) else { throw LedgerError.staleEdit }
+        var groups = categories
+        groups[index].subcategories.remove(at: child)
+        return try removePath(group.name + "/" + name, kind: group.kind, remaining: groups,
+                              replacement: replacement ?? group.name)
+    }
+
+    package mutating func deleteCategoryGroup(id: UUID, replacement: String? = nil) throws -> CategoryChange {
+        var groups = categories
+        let group = groups.remove(at: try groupIndex(id))
+        return try removePath(group.name, kind: group.kind, remaining: groups, replacement: replacement)
+    }
+
+    private mutating func removePath(_ path: String, kind: Purchase.Kind, remaining: [CategoryGroupDefinition],
+                                     replacement: String?) throws -> CategoryChange {
+        let choices = remaining.filter { $0.kind == kind }.flatMap(\.paths)
+        guard let first = choices.first else { throw LedgerError.invalid("Keep at least one category of this kind.") }
+        let destination = replacement?.trimmed ?? first
+        guard choices.contains(destination),
+              replacement != nil || purchaseCount(usingCategoryPrefix: path, kind: kind) == 0 else {
+            throw LedgerError.invalid("Choose another category for the affected transactions.")
+        }
+        try setGroups(remaining)
+        return cascade(CategoryChange(kind: kind, source: path, destination: destination))
+    }
+
+    package mutating func reorderCategoryGroups(kind: Purchase.Kind, ids: [UUID]) throws {
+        let indices = categories.indices.filter { categories[$0].kind == kind }
+        let groups = Dictionary(uniqueKeysWithValues: indices.map { (categories[$0].id, categories[$0]) })
+        guard kind != .transfer, ids.count == indices.count, Set(ids) == Set(groups.keys) else {
+            throw LedgerError.invalid("Include each category exactly once.")
+        }
+        for (index, group) in zip(indices, ids.compactMap({ groups[$0] })) {
+            categories[index] = group
+        }
     }
 }

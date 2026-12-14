@@ -93,6 +93,7 @@ struct TransactionInputTray: View {
     let onAmountConfirmed: () -> Void
 
     @State private var expandedGroup: String?
+    @State private var managingCategories = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -104,7 +105,8 @@ struct TransactionInputTray: View {
                 identifierPrefix: "tray",
                 onPrevious: onPrevious,
                 onNext: onNext,
-                onClose: onClose
+                onClose: onClose,
+                onEditCategories: activeField == .category ? { managingCategories = true } : nil
             )
             Divider()
             trayBody
@@ -113,6 +115,23 @@ struct TransactionInputTray: View {
         .background {
             Color.financeCard
                 .ignoresSafeArea(edges: .bottom)
+        }
+        .sheet(isPresented: $managingCategories, onDismiss: {
+            expandedGroup = nil
+            syncExpandedGroup()
+        }) {
+            NavigationStack {
+                CategoryManagerView(kind: purchase.kind) { change in
+                    change.syncDraft(&purchase)
+                }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { managingCategories = false }
+                            .accessibilityIdentifier("categories.done")
+                    }
+                }
+            }
+            .interactiveDismissDisabled()
         }
         .onAppear {
             TrayHaptics.shared.prepare()
@@ -332,7 +351,7 @@ struct TransactionInputTray: View {
     // MARK: - Category Tray
 
     private var categoryTray: some View {
-        let groups = CategoryCatalog.groups(for: purchase.kind)
+        let groups = CategoryCatalog.groups(for: purchase.kind, in: model.ledger)
         let parsed = CategoryCatalog.parse(purchase.category)
         let rows = stride(from: 0, to: groups.count, by: 3).map {
             Array(groups[$0..<min($0 + 3, groups.count)])
@@ -364,7 +383,7 @@ struct TransactionInputTray: View {
         }
     }
 
-    private func categoryParentTile(_ group: CategoryGroup, parsed: (parent: String, sub: String?)) -> some View {
+    private func categoryParentTile(_ group: CategoryGroupDefinition, parsed: (parent: String, sub: String?)) -> some View {
         let isSelected = parsed.parent.caseInsensitiveCompare(group.name) == .orderedSame
         let isExpanded = expandedGroup == group.name
         let hasSubs = !group.subcategories.isEmpty
@@ -415,7 +434,7 @@ struct TransactionInputTray: View {
         .accessibilityIdentifier("tray.category.\(group.name)")
     }
 
-    private func subcategoryGrid(for group: CategoryGroup, parsed: (parent: String, sub: String?)) -> some View {
+    private func subcategoryGrid(for group: CategoryGroupDefinition, parsed: (parent: String, sub: String?)) -> some View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 3)
         return LazyVGrid(columns: columns, spacing: 6) {
             ForEach(group.subcategories, id: \.self) { sub in
@@ -431,7 +450,7 @@ struct TransactionInputTray: View {
                     onCategoryCommitted()
                 } label: {
                     VStack(spacing: 3) {
-                        Image(systemName: CategoryCatalog.icon(for: fullValue))
+                        Image(systemName: CategoryCatalog.icon(for: fullValue, in: model.ledger, kind: purchase.kind))
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(isSelected ? Color.financeAccent : Color.secondary)
                         Text(sub)
@@ -471,7 +490,7 @@ struct TransactionInputTray: View {
         guard activeField == .category else { return }
         let parsed = CategoryCatalog.parse(purchase.category)
         if parsed.sub != nil,
-           let group = CategoryCatalog.groups(for: purchase.kind)
+           let group = CategoryCatalog.groups(for: purchase.kind, in: model.ledger)
                .first(where: { $0.name.caseInsensitiveCompare(parsed.parent) == .orderedSame }),
            !group.subcategories.isEmpty {
             expandedGroup = group.name
@@ -487,6 +506,7 @@ struct TrayHeaderBar: View {
     let onPrevious: () -> Void
     let onNext: () -> Void
     let onClose: () -> Void
+    var onEditCategories: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 6) {
@@ -495,6 +515,14 @@ struct TrayHeaderBar: View {
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .padding(.leading, 4)
+
+            if let onEditCategories {
+                Button(action: onEditCategories) {
+                    Image(systemName: "pencil").frame(width: 34, height: 34)
+                }
+                .accessibilityLabel("Edit categories")
+                .accessibilityIdentifier("tray.category.edit")
+            }
 
             Spacer()
 

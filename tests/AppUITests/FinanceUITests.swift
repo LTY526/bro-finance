@@ -518,6 +518,46 @@ extension FinanceUITests {
         XCTAssertFalse(app.buttons["accounts.Travel"].exists)
     }
 
+    func testCustomCategorySubcategoryAndRename() {
+        launch()
+        XCTAssertTrue(app.buttons["home.add"].waitForExistence(timeout: 6))
+        app.buttons["home.add"].tap()
+        app.buttons["tray.account.Wallet"].tap()
+        app.buttons["tray.category.edit"].tap()
+        app.buttons["categories.group.Transportation"].tap()
+        app.buttons["categories.addChild"].tap()
+        field("categories.name", "Grab")
+        app.buttons["categories.save"].tap()
+        XCTAssertTrue(app.buttons["categories.child.Grab"].waitForExistence(timeout: 3))
+        app.navigationBars["Transportation"].buttons.element(boundBy: 0).tap()
+        app.buttons["categories.done"].tap()
+
+        app.buttons["tray.category.Transportation"].tap()
+        let grab = app.buttons["tray.subcategory.Grab"]
+        XCTAssertTrue(grab.waitForExistence(timeout: 3))
+        grab.tap()
+        XCTAssertTrue(app.buttons["tray.field.category"].label.contains("Transportation/Grab"))
+        enterDigits("1250")
+        app.buttons["expense.save"].tap()
+        let row = app.buttons["home.expense.0"]
+        XCTAssertTrue(row.waitForExistence(timeout: 3))
+        XCTAssertTrue(row.label.contains("Transportation/Grab"))
+
+        app.tabBars.buttons["Settings"].tap()
+        app.buttons["settings.categories"].tap()
+        app.buttons["categories.group.Transportation"].tap()
+        app.buttons["categories.child.Grab"].tap()
+        field("categories.name", "Rideshare", replacing: true)
+        app.buttons["categories.save"].tap()
+        XCTAssertTrue(app.buttons["categories.child.Rideshare"].waitForExistence(timeout: 3))
+        app.tabBars.buttons["Home"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 3))
+        XCTAssertTrue(row.label.contains("Transportation/Rideshare"))
+        row.tap()
+        let renamed = NSPredicate(format: "label CONTAINS %@", "Transportation/Rideshare")
+        XCTAssertTrue(app.staticTexts.matching(renamed).firstMatch.waitForExistence(timeout: 3))
+    }
+
     func testTrayModeTransportationBusAndCalculator() {
         launch()
         XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 6))

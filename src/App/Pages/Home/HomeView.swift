@@ -231,14 +231,14 @@ struct HomeView: View {
                 title: Text(item.title),
                 subtitle: Text("\(date) · \(detail)"),
                 amount: Text(formatted),
-                systemImage: CategoryCatalog.icon(for: item.category)
+                systemImage: CategoryCatalog.icon(for: item.category, in: model.ledger, kind: item.kind)
             )
         case .income:
             TransactionRow(
                 title: Text(item.title),
                 subtitle: Text("\(date) · \(model.accountName(item.accountID))"),
                 amount: Text("+\(formatted)"),
-                systemImage: CategoryCatalog.icon(for: item.category)
+                systemImage: CategoryCatalog.icon(for: item.category, in: model.ledger, kind: item.kind)
             )
             .registryTone(.positive)
         case .transfer:

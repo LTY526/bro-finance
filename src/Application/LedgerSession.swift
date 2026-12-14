@@ -19,12 +19,13 @@ public final class LedgerSession {
         }
     }
 
-    func commit(_ change: (inout Ledger) throws -> Void) throws {
+    func commit<Result>(_ change: (inout Ledger) throws -> Result) throws -> Result {
         var next = ledger
-        try change(&next)
-        guard next != ledger else { return }
+        let result = try change(&next)
+        guard next != ledger else { return result }
         try next.validate()
         try store.save(next)
         ledger = next
+        return result
     }
 }
