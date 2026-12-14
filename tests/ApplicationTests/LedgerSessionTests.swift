@@ -1265,3 +1265,186 @@ private func midnight(_ year: Int, _ month: Int, _ day: Int) -> Date {
     #expect(f.store.data == replacement)
     #expect(f.session.ledger == replacement)
 }
+
+@Test func budgetValidationRejectsInvalidLimitsScopesAndDuplicateIDsAtomically() throws {
+    let f = try Fixture()
+    let overall = Budget(limit: 1_000_00)
+    let food = Budget(category: "Food", limit: 200_00)
+    try f.session.saveBudget(overall)
+    try f.session.saveBudget(food)
+    let before = f.session.ledger
+    let invalid = [
+        Budget(category: "Home", limit: 0), Budget(category: "Home", limit: -1),
+        Budget(category: "Home", limit: 1_000_000_000_001), Budget(limit: 1),
+        Budget(category: "fOoD", limit: 1), Budget(category: "Food/Coffee", limit: 1),
+        Budget(category: "", limit: 1), Budget(category: " Home ", limit: 1),
+        Budget(category: "Salary", limit: 1), Budget(category: "Missing", limit: 1),
+        Budget(id: f.bill.id, category: "Bills", limit: 1)
+    ]
+    for draft in invalid {
+        #expect(throws: LedgerError.self) { try f.session.saveBudget(draft) }
+    }
+    let duplicate = Budget(id: overall.id, category: "Home", limit: 1)
+    #expect(throws: LedgerError.self) { try f.session.replaceLedger(Ledger(budgets: [overall, duplicate])) }
+    #expect(f.session.ledger == before)
+    #expect(f.store.data == before)
+
+    var updated = food
+    updated.limit = 300_00
+    try f.session.saveBudget(updated)
+    #expect(throws: LedgerError.staleEdit) { try f.session.saveBudget(food) }
+    f.store.fail = true
+    #expect(throws: MemoryStore.Failure.save) { try f.session.deleteBudget(id: overall.id) }
+    #expect(f.session.ledger.budgets.map(\.limit) == [1_000_00, 300_00])
+    f.store.fail = false
+    try f.session.deleteBudget(id: overall.id)
+    let reopened = try LedgerSession(store: f.store)
+    #expect(throws: LedgerError.staleEdit) { try reopened.saveBudget(overall) }
+    #expect(reopened.ledger.budgets.map(\.id) == [food.id])
+}
+
+@Test func budgetsFollowExpenseParentsAndRetireOnRemoval() throws {
+    let f = try Fixture()
+    let session = f.session
+    let food = try #require(session.ledger.categories.first { $0.name == "Food" })
+    let income = CategoryGroupDefinition(kind: .income, name: "Food", icon: "banknote")
+    try session.addCategoryGroup(income)
+    let budget = Budget(category: "food", limit: 500_00)
+    let overall = Budget(limit: 1_500_00)
+    try session.saveBudget(budget)
+    try session.saveBudget(overall)
+    try session.updateCategoryGroup(id: income.id, name: "Dining", icon: income.icon)
+    try session.deleteSubcategory("Lunch", inGroupID: food.id)
+    #expect(session.ledger.budgets == [budget, overall])
+    try session.updateCategoryGroup(id: food.id, name: " Dining ", icon: food.icon)
+    try session.deleteCategoryGroup(id: income.id)
+    let renamed = try #require(session.ledger.budgets.first)
+    #expect(renamed.category == "Dining")
+    #expect(renamed.id == budget.id)
+    #expect(throws: LedgerError.staleEdit) { try session.saveBudget(budget) }
+    #expect(throws: LedgerError.self) { try session.deleteCategoryGroup(id: food.id) }
+    #expect(session.ledger.budgets == [renamed, overall])
+    try session.deleteCategoryGroup(id: food.id, replacement: "Home")
+    #expect(session.ledger.purchases.first?.category == "Home")
+    #expect(session.ledger.budgets == [overall])
+    #expect(throws: LedgerError.staleEdit) { try session.saveBudget(renamed) }
+}
+
+@Test func budgetsConvertWithTheBaseCurrencyAndInvalidateOldDrafts() throws {
+    let budget = Budget(limit: 350_00)
+    let ledger = Ledger(currencyCode: "MYR", exchangeRates: ["SGD": 3.5], budgets: [budget])
+    let session = try LedgerSession(store: MemoryStore(), initial: ledger)
+    try session.changeCurrency("SGD")
+    #expect(session.ledger.budgets.first?.limit == 100_00)
+    #expect(throws: LedgerError.staleEdit) { try session.saveBudget(budget) }
+}
+
+@Test func budgetPaceIncludesTodayAndClampsToTheFinancialMonth() throws {
+    let start = midnight(2026, 12, 25)
+    let end = midnight(2027, 1, 25)
+    let ledger = Ledger(monthStartDay: 25, budgets: [Budget(limit: 500_00)])
+    func progress(_ today: Date) throws -> BudgetProgress {
+        try #require(ledger.budgetProgress(in: start, asOf: today, calendar: cycleCalendar).first)
+    }
+    #expect(try progress(start.addingTimeInterval(-1)).remainingDaysIncludingToday == 31)
+    let midday = try progress(midnight(2027, 1, 2).addingTimeInterval(43_200))
+    #expect(midday.remainingDaysIncludingToday == 23)
+    #expect(midday.dailyAllowance == 21_74)
+    #expect(try progress(end.addingTimeInterval(-1)).dailyAllowance == 500_00)
+    #expect(try progress(end).remainingDaysIncludingToday == 0)
+    #expect(try progress(end).dailyAllowance == 0)
+    let penny = Ledger(monthStartDay: 25, budgets: [Budget(limit: 1)])
+    #expect(penny.budgetProgress(in: start, asOf: midnight(2027, 1, 23), calendar: cycleCalendar).first?.dailyAllowance == 1)
+}
+
+@Test func budgetAlertsStartAtExactThresholds() throws {
+    let bank = Account(name: "Bank", kind: .bank)
+    let date = midnight(2026, 7, 11)
+    let cases: [(Int64, BudgetAlertLevel)] = [
+        (69_99, .onTrack), (70_00, .warning70), (89_99, .warning70),
+        (90_00, .nearLimit90), (99_99, .nearLimit90), (100_00, .overBudget100), (120_00, .overBudget100)
+    ]
+    for (cost, level) in cases {
+        let item = Purchase(title: "Coffee", category: "Food/Coffee", accountID: bank.id, total: cost, date: date)
+        let ledger = Ledger(accounts: [bank], purchases: [item], budgets: [Budget(category: "Food", limit: 100_00)])
+        let progress = try #require(ledger.budgetProgress(in: date, asOf: date, calendar: cycleCalendar).first)
+        #expect(progress.alertLevel == level)
+        #expect(progress.remaining == 100_00 - cost)
+        if cost >= 100_00 { #expect(progress.dailyAllowance == 0) }
+    }
+}
+
+@Test func insightsRollUpNetCostsByParentAndUseFinancialMonthsForCashFlow() throws {
+    let bank = Account(name: "Bank", kind: .bank, currencyCode: "MYR")
+    let card = Account(name: "Card", kind: .creditCard, currencyCode: "SGD")
+    let start = midnight(2026, 12, 25)
+    let end = midnight(2027, 1, 25)
+    let friend = Share(name: "Sam", amount: 400)
+    let ride = Purchase(title: "Airport", category: "Transportation/Taxi", accountID: card.id, total: 1_000,
+                        date: start, shares: [friend], repayments: [
+                            Repayment(shareID: friend.id, accountID: bank.id, amount: 400, date: end, creditedAmount: 1_200)
+                        ])
+    let bus = Purchase(title: "Commute", category: "Transportation/Bus", accountID: bank.id, total: 900,
+                       date: end.addingTimeInterval(-1))
+    let meal = Purchase(title: "Dinner", category: "Food", accountID: bank.id, total: 900, date: start)
+    let other = Share(name: "Lee", amount: 100)
+    let covered = Purchase(title: "Lunch", category: "Food/Lunch", accountID: card.id, total: 200, date: start,
+                           shares: [other], repayments: [
+                               Repayment(shareID: other.id, accountID: card.id, amount: 250, date: end)
+                           ])
+    let salary = Purchase(kind: .income, title: "Pay", category: "Salary", accountID: card.id, total: 2_000, date: start)
+    let transfer = Purchase(kind: .transfer, title: "Deposit", category: "Transfer", accountID: bank.id,
+                            destinationAccountID: card.id, total: 6_000, date: start, destinationTotal: 2_000)
+    let prior = Purchase(title: "Earlier", category: "Food", accountID: bank.id, total: 50, date: start.addingTimeInterval(-1))
+    let later = Purchase(title: "Later", category: "Food", accountID: bank.id, total: 60, date: end)
+    let ledger = Ledger(accounts: [bank, card], purchases: [ride, bus, meal, covered, salary, transfer, prior, later],
+                        currencyCode: "MYR", exchangeRates: ["SGD": 3], monthStartDay: 25,
+                        budgets: [Budget(category: "Transportation", limit: 5_400), Budget(limit: 10_000),
+                                  Budget(category: "food", limit: 1_000)])
+    let month = midnight(2027, 1, 1)
+    let budgets = ledger.budgetProgress(in: month, asOf: month, calendar: cycleCalendar)
+    #expect(budgets.map(\.budget.category) == [nil, "food", "Transportation"])
+    #expect(budgets.map(\.spent) == [3_600, 900, 2_700])
+    #expect(budgets.map(\.fractionUsed) == [0.36, 0.9, 0.5])
+    let categories = ledger.categoryBreakdown(in: month, calendar: cycleCalendar)
+    #expect(categories.map(\.parent) == ["Transportation", "Food"])
+    #expect(categories.map(\.spent) == [2_700, 900])
+    #expect(categories.map(\.shareOfTotal) == [0.75, 0.25])
+    let transit = try #require(categories.first)
+    #expect(transit.transactionCount == 2)
+    #expect(transit.purchases == [bus, ride])
+    #expect(transit.subcategories.map(\.name) == ["Taxi", "Bus"])
+    #expect(transit.subcategories.map(\.spent) == [1_800, 900])
+    #expect(transit.subcategories.first?.shareOfParent == 2.0 / 3.0)
+    #expect(transit.subcategories.first?.purchases == [ride])
+    #expect(categories.last?.purchases == [meal])
+
+    let trend = ledger.cashFlowTrend(endingIn: month, calendar: cycleCalendar)
+    #expect(trend.map(\.label) == ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"])
+    #expect(trend.map(\.spent) == [0, 0, 0, 0, 50, 3_600])
+    #expect(trend.last?.monthStart == start)
+    #expect(trend.last?.income == 6_150)
+    #expect(trend.last?.net == 2_550)
+    let year = ledger.cashFlowTrend(endingIn: end, months: 12, calendar: cycleCalendar)
+    #expect(year.count == 12)
+    #expect(year.first?.monthStart == midnight(2026, 2, 25))
+    #expect(year.last?.spent == 60)
+    #expect(Array(year.dropLast().suffix(6)) == trend)
+}
+
+@Test func breakdownSeparatesDirectExpensesAndNormalizesLargeConvertedTotals() throws {
+    let card = Account(name: "Card", kind: .creditCard, currencyCode: "SGD")
+    let date = midnight(2026, 7, 11)
+    let items = ["Food", "Food/Coffee", "Home", "Home/Rent"].map {
+        Purchase(title: $0, category: $0, accountID: card.id, total: 1_000, date: date)
+    }
+    let ledger = Ledger(accounts: [card], purchases: items, exchangeRates: ["SGD": 1e17])
+    let groups = ledger.categoryBreakdown(in: date, calendar: cycleCalendar)
+    #expect(groups.map(\.shareOfTotal) == [0.5, 0.5])
+    let food = try #require(groups.first { $0.parent == "Food" })
+    #expect(food.spent == .max)
+    #expect(food.subcategories.map(\.fullCategory) == ["Food", "Food/Coffee"])
+    #expect(food.subcategories.map(\.shareOfParent) == [0.5, 0.5])
+    #expect(food.subcategories.first?.purchases == [items[0]])
+    #expect(ledger.categoryBreakdown(in: midnight(2026, 8, 1), calendar: cycleCalendar).isEmpty)
+}

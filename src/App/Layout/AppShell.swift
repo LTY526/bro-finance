@@ -8,6 +8,11 @@ struct AppShell: View {
                     HomeView()
                 }
             }
+            Tab("Insights", systemImage: "chart.bar.xaxis") {
+                NavigationStack {
+                    InsightsView()
+                }
+            }
             Tab("Accounts", systemImage: "wallet.bifold.fill") {
                 NavigationStack {
                     AccountsView()
