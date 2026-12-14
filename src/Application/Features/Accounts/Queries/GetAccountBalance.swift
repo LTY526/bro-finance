@@ -10,7 +10,7 @@ public extension Ledger {
             case .expense:
                 if purchase.accountID == accountID { balance -= Int128(purchase.total) }
                 for payment in purchase.repayments where payment.accountID == accountID {
-                    balance += Int128(payment.amount)
+                    balance += Int128(payment.creditedAmount ?? payment.amount)
                 }
             case .income:
                 if purchase.accountID == accountID { balance += Int128(purchase.total) }

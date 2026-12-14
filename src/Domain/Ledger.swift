@@ -61,6 +61,11 @@ public struct Ledger: Codable, Sendable, Equatable {
     }
 
     public var canChangeCurrency: Bool { true }
+    public var activeAccounts: [Account] { accounts.filter { !$0.isDeleted } }
+
+    public func canDeleteAccount(id: UUID) -> Bool {
+        accounts.contains(where: { $0.id == id && !$0.isDeleted }) && activeAccounts.count > 1
+    }
 
     public static func defaultRate(from source: String, to target: String) -> Double {
         guard source != target else { return 1.0 }
@@ -105,11 +110,18 @@ public struct Ledger: Codable, Sendable, Equatable {
 
     public func convert(_ cents: Int64, from source: String, to target: String) -> Int64 {
         guard source != target, cents != 0 else { return cents }
-        let converted = (Double(cents) * rate(from: source, to: target)).rounded(.toNearestOrAwayFromZero)
-        guard converted.isFinite else { return cents >= 0 ? .max : .min }
-        if converted >= Double(Int64.max) { return .max }
-        if converted <= Double(Int64.min) { return .min }
-        return Int64(converted)
+        let fxRate = rate(from: source, to: target)
+        guard fxRate.isFinite, fxRate > 0,
+              let decimalRate = Decimal(string: String(fxRate), locale: Locale(identifier: "en_US_POSIX")) else {
+            return cents >= 0 ? .max : .min
+        }
+        var amount = Decimal(cents) * decimalRate
+        guard !amount.isNaN else { return cents >= 0 ? .max : .min }
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &amount, 0, .plain)
+        if rounded >= Decimal(Int64.max) { return .max }
+        if rounded <= Decimal(Int64.min) { return .min }
+        return NSDecimalNumber(decimal: rounded).int64Value
     }
 
     package mutating func changeCurrency(_ code: String) throws {
@@ -174,8 +186,10 @@ public struct Ledger: Codable, Sendable, Equatable {
         var names = Set<String>()
         var ids = retiredIDs
         for account in accounts {
-            guard names.insert(account.name.trimmed.lowercased()).inserted else {
-                throw LedgerError.invalid("Choose a different name for this account.")
+            if !account.isDeleted {
+                guard names.insert(account.name.trimmed.lowercased()).inserted else {
+                    throw LedgerError.invalid("Choose a different name for this account.")
+                }
             }
             guard ids.insert(account.id).inserted, !account.name.trimmed.isEmpty,
                   (-moneyLimit...moneyLimit).contains(account.openingBalance) else {
@@ -186,9 +200,23 @@ public struct Ledger: Codable, Sendable, Equatable {
             }
         }
         let accountIDs = Set(accounts.map(\.id))
+        let accountCurrencies = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.currencyCode) })
         var charges: Int128 = 0
         for purchase in purchases {
             try purchase.validate(accounts: accountIDs, ids: &ids)
+            let purchaseCurrency = accountCurrencies[purchase.accountID]
+            if purchase.kind == .transfer,
+               let destID = purchase.destinationAccountID,
+               purchaseCurrency != accountCurrencies[destID] {
+                guard purchase.destinationTotal != nil else {
+                    throw LedgerError.invalid("Enter the destination amount for a cross-currency transfer.")
+                }
+            }
+            for payment in purchase.repayments where accountCurrencies[payment.accountID] != purchaseCurrency {
+                guard payment.creditedAmount != nil else {
+                    throw LedgerError.invalid("Enter the credited amount for a cross-currency repayment.")
+                }
+            }
             charges += Int128(max(purchase.total, purchase.destinationTotal ?? 0))
         }
         guard charges <= Self.chargeLimitAllowingForOpeningBalance else {
@@ -201,12 +229,24 @@ public struct Ledger: Codable, Sendable, Equatable {
             accounts.append(account)
             return
         }
+        guard !accounts[index].isDeleted else { throw LedgerError.unknownAccount }
         guard accounts[index] != account else { return }
         guard accounts[index].revision == account.revision else { throw LedgerError.staleEdit }
         if accounts[index].currencyCode != account.currencyCode, hasActivity(for: account.id) {
             throw LedgerError.invalid("Account currency cannot be changed after transactions or repayments are recorded on it.")
         }
         accounts[index] = account
+        accounts[index].revision = UUID()
+    }
+
+    package mutating func deleteAccount(id: UUID) throws {
+        guard let index = accounts.firstIndex(where: { $0.id == id && !$0.isDeleted }) else {
+            throw LedgerError.unknownAccount
+        }
+        guard activeAccounts.count > 1 else {
+            throw LedgerError.invalid("Keep at least one active account.")
+        }
+        accounts[index].isDeleted = true
         accounts[index].revision = UUID()
     }
 

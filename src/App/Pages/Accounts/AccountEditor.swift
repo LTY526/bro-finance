@@ -28,14 +28,18 @@ struct AccountEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft: AccountDraft
     @State private var didApplyModelCurrency = false
+    @State private var confirmingDelete = false
+    @State private var errorTitle = "Couldn’t save account"
     @State private var errorMessage: String?
     @FocusState private var typingAmount: Bool
     private let isNew: Bool
     private let hasExplicitDefaultCurrency: Bool
+    private let onDelete: (() -> Void)?
 
-    init(account: Account?, defaultCurrency: String? = nil) {
+    init(account: Account?, defaultCurrency: String? = nil, onDelete: (() -> Void)? = nil) {
         isNew = account == nil
         hasExplicitDefaultCurrency = defaultCurrency != nil
+        self.onDelete = onDelete
         _draft = State(initialValue: AccountDraft(account, defaultCurrency: defaultCurrency ?? "USD"))
     }
 
@@ -95,6 +99,24 @@ struct AccountEditor: View {
                     }
                 }
                 .listRowBackground(Color.financeCard)
+
+                if !isNew {
+                    let canDelete = model.ledger.canDeleteAccount(id: draft.account.id)
+                    Section {
+                        Button("Delete account", role: .destructive) {
+                            confirmingDelete = true
+                        }
+                        .disabled(!canDelete)
+                        .accessibilityIdentifier("account.delete")
+                    } footer: {
+                        if canDelete {
+                            Text("Past transactions using this account will remain in your history.")
+                        } else {
+                            Text("Keep at least one active account.")
+                        }
+                    }
+                    .listRowBackground(Color.financeCard)
+                }
             }
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.interactively)
@@ -119,6 +141,7 @@ struct AccountEditor: View {
                             try model.saveAccount(account)
                             dismiss()
                         } catch {
+                            errorTitle = "Couldn’t save account"
                             errorMessage = error.localizedDescription
                         }
                     }
@@ -126,7 +149,23 @@ struct AccountEditor: View {
                     .accessibilityIdentifier("account.save")
                 }
             }
-            .alert("Couldn’t save account", isPresented: Binding(
+            .alert("Delete account?", isPresented: $confirmingDelete) {
+                Button("Delete", role: .destructive) {
+                    do {
+                        try model.deleteAccount(id: draft.account.id)
+                        dismiss()
+                        onDelete?()
+                    } catch {
+                        errorTitle = "Couldn’t delete account"
+                        errorMessage = error.localizedDescription
+                    }
+                }
+                .accessibilityIdentifier("account.deleteConfirm")
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This removes \(draft.account.name) from your accounts list. Past transactions using this account will remain in your history.")
+            }
+            .alert(errorTitle, isPresented: Binding(
                 get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
             )) {
                 Button("OK", role: .cancel) {}

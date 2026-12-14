@@ -190,3 +190,45 @@ import Testing
     #expect(RateFormat.display(3.54, locale: us) == "3.54")
     #expect(RateFormat.display(3573.25, locale: us) == "3573.25")
 }
+
+@Test func crossCurrencyRepaymentActivityUsesCreditedAmountAndSummaryExcludesSoftDeletedAccounts() {
+    let sgdCard = Account(name: "SGD Card", kind: .creditCard, currencyCode: "SGD", isDeleted: true)
+    let myrBank = Account(name: "MYR Bank", kind: .bank, openingBalance: 10_000, currencyCode: "MYR")
+    let date = Date(timeIntervalSince1970: 1_700_000_000)
+
+    let friend = Share(name: "Jun", amount: 2_000) // S$20.00
+    let receipt = Repayment(
+        shareID: friend.id, accountID: myrBank.id, amount: 2_000,
+        date: date.addingTimeInterval(60), creditedAmount: 7_000, exchangeRate: 3.50
+    )
+    let dinner = Purchase(
+        title: "Ramen", category: "Food", accountID: sgdCard.id,
+        total: 4_000, date: date, shares: [friend], repayments: [receipt]
+    )
+    let transfer = Purchase(
+        kind: .transfer, title: "Pay old card", category: "Transfer",
+        accountID: myrBank.id, destinationAccountID: sgdCard.id,
+        total: 3_500, date: date.addingTimeInterval(120), exchangeRate: 3.50, destinationTotal: 1_000
+    )
+    let ledger = Ledger(
+        accounts: [sgdCard, myrBank],
+        purchases: [dinner, transfer],
+        currencyCode: "MYR",
+        exchangeRates: ["SGD": 3.50]
+    )
+
+    // Active summary excludes soft-deleted SGD Card from balances, net, and debt
+    let summary = AccountSummary(ledger)
+    #expect(summary.balances.map(\.id) == [myrBank.id])
+    #expect(summary.net == 13_500) // 10_000 + 7_000 repayment - 3_500 transfer
+    #expect(summary.debt == 0)
+
+    // Activity on MYR Bank uses creditedAmount (7_000 MYR) and resolves deleted account's name on transfer
+    let history = AccountActivity.history(for: myrBank.id, in: ledger)
+    #expect(history.count == 2)
+    #expect(history[0].id == .transferOut(transfer.id))
+    #expect(history[0].description == "Transfer to SGD Card")
+    #expect(history[1].id == .repayment(receipt.id))
+    #expect(history[1].amount == 7_000)
+    #expect(history[1].currencyCode == "MYR")
+}

@@ -6,9 +6,20 @@ struct AccountPicker: View {
     let title: String
     @Binding var selection: UUID
 
+    private var options: [Account] {
+        let active = model.ledger.activeAccounts
+        if active.contains(where: { $0.id == selection }) {
+            return active
+        }
+        if let current = model.ledger.accounts.first(where: { $0.id == selection }) {
+            return [current] + active
+        }
+        return active
+    }
+
     var body: some View {
         Picker(title, selection: $selection) {
-            ForEach(model.ledger.accounts) { account in
+            ForEach(options) { account in
                 Label(account.name, systemImage: account.kind.icon).tag(account.id)
             }
         }
