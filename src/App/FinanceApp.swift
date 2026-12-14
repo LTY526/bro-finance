@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct FinanceApp: App {
     @State private var launch: Result<AppModel, Error> = Result { try AppModel.open() }
+    @State private var styleDebug = StyleDebugStore.shared
 
     var body: some Scene {
         WindowGroup {
@@ -23,7 +24,9 @@ struct FinanceApp: App {
                     .padding()
                 }
             }
-            .registryTheme(.finance)
+            .environment(styleDebug)
+            .registryTheme(.finance(using: styleDebug))
+            .tint(styleDebug.accentColor)
         }
     }
 }
