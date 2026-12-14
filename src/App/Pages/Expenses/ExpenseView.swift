@@ -115,6 +115,10 @@ private struct ExpenseForm: View {
         TransactionTrayField.sequence(for: purchase.kind, locked: locked)
     }
 
+    private var initialTrayField: TransactionTrayField {
+        purchase.kind == .transfer ? .from : .account
+    }
+
     private var entry: Purchase? {
         var copy = purchase
         if !locked {
@@ -227,7 +231,7 @@ private struct ExpenseForm: View {
                 case .native:
                     focus = .amount
                 case .tray:
-                    activeTrayField = .amount
+                    activeTrayField = initialTrayField
                 }
             }
             .onChange(of: focus) { _, newFocus in
@@ -295,6 +299,7 @@ private struct ExpenseForm: View {
             .accessibilityIdentifier("keyboard.done")
         } else {
             Button {
+                TrayHaptics.shared.selection()
                 stepTray(-1)
             } label: {
                 Image(systemName: "chevron.left")
@@ -304,6 +309,7 @@ private struct ExpenseForm: View {
             .accessibilityIdentifier("keyboard.prev")
 
             Button {
+                TrayHaptics.shared.selection()
                 stepTray(1)
             } label: {
                 Image(systemName: "chevron.right")
@@ -315,6 +321,7 @@ private struct ExpenseForm: View {
             Spacer()
 
             Button("Done") {
+                TrayHaptics.shared.selection()
                 focus = nil
                 activeTrayField = nil
             }
@@ -660,6 +667,7 @@ private struct ExpenseForm: View {
         let isActive = activeTrayField == field
         return Button {
             guard !disabled else { return }
+            TrayHaptics.shared.selection()
             focus = nil
             withAnimation(.snappy(duration: 0.2)) {
                 activeTrayField = field
@@ -795,7 +803,7 @@ private struct ExpenseForm: View {
             focus = nil
             storedEntryMode = newMode.rawValue
             if !locked {
-                activeTrayField = .amount
+                activeTrayField = initialTrayField
             }
         case .native:
             if let cents = calculator.evaluatedCents {

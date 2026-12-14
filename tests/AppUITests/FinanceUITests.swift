@@ -243,10 +243,25 @@ extension FinanceUITests {
         field("split.name", "Lee")
         app.buttons["split.add"].tap()
         app.segmentedControls["split.mode"].buttons["Custom"].tap()
-        field("split.amount.0", "101", replacing: true)
+
+        let leeAmount = app.buttons["split.amount.0"]
+        XCTAssertTrue(leeAmount.waitForExistence(timeout: 3))
+        leeAmount.tap()
+        XCTAssertTrue(app.buttons["calc.key.1"].waitForExistence(timeout: 3))
+
+        for key in ["calc.key.1", "calc.key.0", "calc.key.1"] {
+            app.buttons[key].tap()
+        }
         XCTAssertFalse(app.buttons["split.done"].isEnabled)
-        field("split.amount.0", "36.75", replacing: true)
-        if app.buttons["keyboard.hide"].exists { app.buttons["keyboard.hide"].tap() }
+
+        for key in [
+            "calc.key.clear",
+            "calc.key.3", "calc.key.6", "calc.key.dot", "calc.key.7", "calc.key.5",
+            "calc.key.ok"
+        ] {
+            app.buttons[key].tap()
+        }
+        XCTAssertTrue(app.buttons["split.tray.close"].waitForNonExistence(timeout: 3))
         XCTAssertTrue(app.buttons["split.done"].isEnabled)
         attach("Custom split")
         app.buttons["split.done"].tap()
@@ -364,6 +379,26 @@ extension FinanceUITests {
         XCTAssertTrue(modeToggle.waitForExistence(timeout: 3))
         modeToggle.buttons["Tray"].tap()
 
+        // Switching to Tray mode opens directly on the Account selector
+        XCTAssertTrue(app.buttons["tray.account.Wallet"].waitForExistence(timeout: 3))
+
+        // Re-opening a new transaction in Tray mode also starts on the Account selector
+        app.buttons["expense.cancel"].tap()
+        XCTAssertTrue(app.buttons["home.add"].waitForExistence(timeout: 3))
+        app.buttons["home.add"].tap()
+        XCTAssertTrue(app.buttons["tray.account.Wallet"].waitForExistence(timeout: 3))
+
+        // Pick Wallet (auto-advances to Category)
+        app.buttons["tray.account.Wallet"].tap()
+        XCTAssertTrue(app.buttons["tray.category.Transportation"].waitForExistence(timeout: 3))
+
+        // Expand Transportation inline sub-grid and select Bus -> Transportation/Bus (auto-advances to Amount)
+        app.buttons["tray.category.Transportation"].tap()
+        let bus = app.buttons["tray.subcategory.Bus"]
+        XCTAssertTrue(bus.waitForExistence(timeout: 3))
+        bus.tap()
+        XCTAssertTrue(app.buttons["tray.field.category"].label.contains("Transportation/Bus"))
+
         // Use calculator keypad: 12 + 3.50 = 15.50
         XCTAssertTrue(app.buttons["calc.key.1"].waitForExistence(timeout: 3))
         for key in [
@@ -374,23 +409,6 @@ extension FinanceUITests {
             app.buttons[key].tap()
         }
         XCTAssertTrue(app.buttons["tray.field.amount"].label.contains("15.50"))
-
-        // Step backward from Amount -> Category -> Account using tray.prev
-        app.buttons["tray.prev"].tap()
-        XCTAssertTrue(app.buttons["tray.category.Transportation"].waitForExistence(timeout: 3))
-        app.buttons["tray.prev"].tap()
-        XCTAssertTrue(app.buttons["tray.account.Wallet"].waitForExistence(timeout: 3))
-
-        // Pick Wallet (auto-advances to Category)
-        app.buttons["tray.account.Wallet"].tap()
-        XCTAssertTrue(app.buttons["tray.category.Transportation"].waitForExistence(timeout: 3))
-
-        // Expand Transportation inline sub-grid and select Bus -> Transportation/Bus
-        app.buttons["tray.category.Transportation"].tap()
-        let bus = app.buttons["tray.subcategory.Bus"]
-        XCTAssertTrue(bus.waitForExistence(timeout: 3))
-        bus.tap()
-        XCTAssertTrue(app.buttons["tray.field.category"].label.contains("Transportation/Bus"))
 
         // Step forward from Amount -> Note using tray.next and type note
         XCTAssertTrue(app.buttons["tray.next"].waitForExistence(timeout: 3))
