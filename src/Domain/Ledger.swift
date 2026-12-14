@@ -36,6 +36,7 @@ public struct Ledger: Codable, Sendable, Equatable {
     public private(set) var exchangeRates: [String: Double]
     public private(set) var categories: [CategoryGroupDefinition]
     public private(set) var monthStartDay: Int
+    public private(set) var budgets: [Budget]
     private var retiredIDs: Set<UUID> = []
 
     public init(
@@ -45,7 +46,8 @@ public struct Ledger: Codable, Sendable, Equatable {
         currencyCode: String = "USD",
         exchangeRates: [String: Double] = [:],
         categories: [CategoryGroupDefinition] = CategoryGroupDefinition.defaultGroups,
-        monthStartDay: Int = 1
+        monthStartDay: Int = 1,
+        budgets: [Budget] = []
     ) {
         self.currencyCode = currencyCode
         self.accounts = accounts
@@ -54,6 +56,7 @@ public struct Ledger: Codable, Sendable, Equatable {
         self.exchangeRates = exchangeRates
         self.categories = categories
         self.monthStartDay = monthStartDay
+        self.budgets = budgets
     }
 
     public var canChangeCurrency: Bool { true }
@@ -151,6 +154,16 @@ public struct Ledger: Codable, Sendable, Equatable {
                 }
             }
         }
+        // Convert while the old base and its custom rates are still in effect.
+        budgets = try budgets.map { budget in
+            var updated = budget
+            updated.limit = convert(budget.limit, from: oldBase, to: code)
+            guard Budget.allowedLimits.contains(updated.limit) else {
+                throw LedgerError.invalid("A budget would fall outside the supported range in \(code). Adjust its limit first.")
+            }
+            updated.revision = UUID()
+            return updated
+        }
         currencyCode = code
         exchangeRates = rebased
     }
@@ -206,6 +219,7 @@ public struct Ledger: Codable, Sendable, Equatable {
         }
         var names = Set<String>()
         var ids = retiredIDs
+        try Budget.validate(budgets, categories: categories, ids: &ids)
         for account in accounts {
             if let suffix = account.last4, !(1...4).contains(suffix.count) || !suffix.allSatisfy({ $0.isLetter || $0.isNumber }) {
                 throw LedgerError.invalid("Enter up to four letters or digits for the account ending.")
@@ -251,6 +265,24 @@ public struct Ledger: Codable, Sendable, Equatable {
         guard charges <= Self.chargeLimitAllowingForOpeningBalance else {
             throw LedgerError.invalid("The ledger is too large to calculate balances safely.")
         }
+    }
+
+    package mutating func saveBudget(_ budget: Budget) throws {
+        guard let index = budgets.firstIndex(where: { $0.id == budget.id }) else {
+            guard !retiredIDs.contains(budget.id) else { throw LedgerError.staleEdit }
+            budgets.append(budget)
+            return
+        }
+        guard budgets[index] != budget else { return }
+        guard budgets[index].revision == budget.revision else { throw LedgerError.staleEdit }
+        budgets[index] = budget
+        budgets[index].revision = UUID()
+    }
+
+    package mutating func deleteBudget(id: UUID) throws {
+        guard let index = budgets.firstIndex(where: { $0.id == id }) else { throw LedgerError.staleEdit }
+        budgets.remove(at: index)
+        retiredIDs.insert(id)
     }
 
     package mutating func save(_ account: Account) throws {
@@ -412,6 +444,10 @@ extension Ledger {
         purchases.count { $0.kind == kind && $0.category == path }
     }
 
+    public func scheduleCount(usingCategoryPrefix parent: String, kind: Purchase.Kind) -> Int {
+        schedules.count { $0.kind == kind && ($0.category == parent || $0.category.hasPrefix(parent + "/")) }
+    }
+
     private func groupIndex(_ id: UUID) throws -> Int {
         guard let index = categories.firstIndex(where: { $0.id == id }) else { throw LedgerError.staleEdit }
         return index
@@ -455,6 +491,11 @@ extension Ledger {
         groups[index].name = name.trimmed
         groups[index].icon = icon.trimmed
         try setGroups(groups)
+        if group.kind == .expense, group.name != groups[index].name,
+           let budget = budgets.firstIndex(where: { $0.category?.lowercased() == group.name.lowercased() }) {
+            budgets[budget].category = groups[index].name
+            budgets[budget].revision = UUID()
+        }
         return cascade(CategoryChange(kind: group.kind, source: group.name, destination: name.trimmed, preserveChildren: true))
     }
 
@@ -488,7 +529,12 @@ extension Ledger {
     package mutating func deleteCategoryGroup(id: UUID, replacement: String? = nil) throws -> CategoryChange {
         var groups = categories
         let group = groups.remove(at: try groupIndex(id))
-        return try removePath(group.name, kind: group.kind, remaining: groups, replacement: replacement)
+        let change = try removePath(group.name, kind: group.kind, remaining: groups, replacement: replacement)
+        if group.kind == .expense,
+           let budget = budgets.first(where: { $0.category?.lowercased() == group.name.lowercased() }) {
+            try deleteBudget(id: budget.id)
+        }
+        return change
     }
 
     private mutating func removePath(_ path: String, kind: Purchase.Kind, remaining: [CategoryGroupDefinition],
@@ -497,8 +543,9 @@ extension Ledger {
         guard let first = choices.first else { throw LedgerError.invalid("Keep at least one category of this kind.") }
         let destination = replacement?.trimmed ?? first
         guard choices.contains(destination),
-              replacement != nil || purchaseCount(usingCategoryPrefix: path, kind: kind) == 0 else {
-            throw LedgerError.invalid("Choose another category for the affected transactions.")
+              replacement != nil || (purchaseCount(usingCategoryPrefix: path, kind: kind) == 0 &&
+                                     scheduleCount(usingCategoryPrefix: path, kind: kind) == 0) else {
+            throw LedgerError.invalid("Choose another category for the affected transactions or schedules.")
         }
         try setGroups(remaining)
         return cascade(CategoryChange(kind: kind, source: path, destination: destination))

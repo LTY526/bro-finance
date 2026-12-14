@@ -44,6 +44,53 @@ final class FinanceUITests: XCTestCase {
         XCTAssertTrue(app.buttons["accounts.Card"].label.contains("$0.00"))
     }
 
+    func testBudgetsAndCategoryInsightsDrillDown() {
+        launch()
+        let insights = app.tabBars.buttons["Insights"]
+        XCTAssertTrue(insights.waitForExistence(timeout: 6))
+        insights.tap()
+        app.buttons["insights.addBudget"].tap()
+        choose("budget.scope", "Food")
+        field("budget.limit", "100")
+        app.buttons["budget.save"].tap()
+        let budget = app.buttons["insights.budget.Food"]
+        XCTAssertTrue(budget.waitForExistence(timeout: 3))
+        XCTAssertTrue(budget.label.contains("$0.00"))
+
+        app.tabBars.buttons["Home"].tap()
+        app.buttons["home.add"].tap()
+        app.buttons["tray.account.Card"].tap()
+        app.buttons["tray.category.Food"].tap()
+        app.buttons["tray.subcategory.Dinner"].tap()
+        enterDigits("7500")
+        app.buttons["expense.save"].tap()
+        XCTAssertTrue(app.buttons["home.expense.0"].waitForExistence(timeout: 3))
+        insights.tap()
+        XCTAssertTrue(budget.waitForExistence(timeout: 3))
+        for text in ["$75.00", "$100.00", "70%+"] {
+            XCTAssertTrue(budget.label.contains(text), budget.label)
+        }
+        let privacy = app.buttons["insights.privacyToggle"]
+        privacy.tap()
+        XCTAssertTrue(budget.label.contains("Hidden amount"))
+        XCTAssertFalse(budget.label.contains("$"))
+        privacy.tap()
+
+        let food = app.buttons["insights.category.Food"]
+        for _ in 0..<3 where !food.isHittable { app.swipeUp() }
+        XCTAssertTrue(food.label.contains("$75.00"))
+        food.tap()
+        let dinner = app.buttons["insights.subcategory.Food/Dinner"]
+        XCTAssertTrue(dinner.waitForExistence(timeout: 3))
+        if !dinner.isHittable { app.swipeUp() }
+        dinner.tap()
+        let purchase = app.buttons["insights.purchase.0"]
+        XCTAssertTrue(purchase.waitForExistence(timeout: 3))
+        XCTAssertTrue(purchase.label.contains("Dinner"))
+        purchase.tap()
+        XCTAssertTrue(app.buttons["detail.edit"].waitForExistence(timeout: 3))
+    }
+
     func testGlobalSearchTagsAndCalendarView() {
         launch()
         startDinner()
