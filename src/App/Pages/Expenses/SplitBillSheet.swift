@@ -184,6 +184,7 @@ struct SplitBillSheet: View {
                 }
             }
         }
+        .interactiveDismissDisabled()
     }
 
     private func customFriendRow(friend: SplitDraft.Friend, index: Int) -> some View {

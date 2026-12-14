@@ -29,6 +29,7 @@ struct RepaymentSheet: View {
                 }
             }
         }
+        .interactiveDismissDisabled()
     }
 }
 

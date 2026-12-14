@@ -107,6 +107,7 @@ struct AccountEditor: View {
             }
         }
         .tint(Color.financeAccent)
+        .interactiveDismissDisabled()
     }
 
     private var openingLabel: String {

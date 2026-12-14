@@ -255,6 +255,7 @@ private struct ExpenseForm: View {
                 Text(saveError ?? "")
             }
         }
+        .interactiveDismissDisabled()
     }
 
     // MARK: - Shared Controls
@@ -272,61 +273,52 @@ private struct ExpenseForm: View {
 
     @ViewBuilder
     private var keyboardToolbarButtons: some View {
-        if entryMode == .native {
+        let isNative = entryMode == .native
+        HStack(spacing: 12) {
             Button {
-                focus = .amount
+                if isNative {
+                    focus = .amount
+                } else {
+                    TrayHaptics.shared.selection()
+                    stepTray(-1)
+                }
             } label: {
                 Image(systemName: "chevron.left")
+                    .frame(minWidth: 36, minHeight: 32)
+                    .contentShape(Rectangle())
             }
-            .disabled(focus != .title || locked)
+            .disabled(isNative ? (focus != .title || locked) : !canStepTray(-1))
             .accessibilityLabel("Previous field")
             .accessibilityIdentifier("keyboard.prev")
 
             Button {
-                focus = .title
+                if isNative {
+                    focus = .title
+                } else {
+                    TrayHaptics.shared.selection()
+                    stepTray(1)
+                }
             } label: {
                 Image(systemName: "chevron.right")
+                    .frame(minWidth: 36, minHeight: 32)
+                    .contentShape(Rectangle())
             }
-            .disabled(focus != .amount)
+            .disabled(isNative ? (focus != .amount) : !canStepTray(1))
             .accessibilityLabel("Next field")
             .accessibilityIdentifier("keyboard.next")
+        }
+        .fixedSize()
 
-            Spacer()
+        Spacer()
 
-            Button("Done") {
-                focus = nil
-            }
-            .accessibilityIdentifier("keyboard.done")
-        } else {
-            Button {
+        Button("Done") {
+            if !isNative {
                 TrayHaptics.shared.selection()
-                stepTray(-1)
-            } label: {
-                Image(systemName: "chevron.left")
-            }
-            .disabled(!canStepTray(-1))
-            .accessibilityLabel("Previous field")
-            .accessibilityIdentifier("keyboard.prev")
-
-            Button {
-                TrayHaptics.shared.selection()
-                stepTray(1)
-            } label: {
-                Image(systemName: "chevron.right")
-            }
-            .disabled(!canStepTray(1))
-            .accessibilityLabel("Next field")
-            .accessibilityIdentifier("keyboard.next")
-
-            Spacer()
-
-            Button("Done") {
-                TrayHaptics.shared.selection()
-                focus = nil
                 activeTrayField = nil
             }
-            .accessibilityIdentifier("keyboard.done")
+            focus = nil
         }
+        .accessibilityIdentifier("keyboard.done")
     }
 
     // MARK: - Mode A: Native Form
