@@ -7,7 +7,7 @@ import json, re, sys
 devices = json.load(sys.stdin)["devices"]
 requested = sys.argv[1]
 eligible = [
-    (d["state"] == "Booted", version, d["udid"])
+    (d["name"] == "iPhone 18 Pro", d["state"] == "Booted", version, d["udid"])
     for runtime, phones in devices.items()
     if (match := re.search(r"\.iOS-(\d+)-(\d+)", runtime))
     and (version := tuple(map(int, match.groups()))) >= (26, 0)
@@ -16,7 +16,7 @@ eligible = [
 ]
 if not eligible:
     sys.exit("Choose an available iPhone simulator with iOS 26 or newer.")
-print(max(eligible)[2])
+print(max(eligible)[3])
 ' "${SIMULATOR_ID:-}")
 
 xcodebuild test -project bro-finance.xcodeproj -scheme bro-finance \
