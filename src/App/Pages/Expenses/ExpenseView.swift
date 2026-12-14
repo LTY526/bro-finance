@@ -410,6 +410,7 @@ private struct ExpenseForm: View {
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.tertiary)
                         }
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .disabled(locked || candidate == nil)
