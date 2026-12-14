@@ -22,6 +22,16 @@ The iPhone app targets iOS 26+ and uses Swift 6. [FinanceApp.swift](../../src/Ap
 
 [Account balances](../../src/Application/Features/Accounts/Queries/GetAccountBalance.swift) start with the opening balance. Expenses debit the full charge and income credits the account. A transfer debits `total` from the source and credits `destinationTotal` for a cross-currency transfer or the same amount for a same-currency transfer. Transfers do not affect monthly spending or income.
 
+## Schedule a transaction
+
+[RecurringSchedule](../../src/Domain/Schedules/RecurringSchedule.swift) stores a transaction template and its next due day. The original anchor day survives shorter months. **Rep/Inst.** turns a new draft into a schedule without posting a separate transaction. A schedule based on an existing transaction starts one interval later by default.
+
+[Due Queue](../../src/Application/Features/Schedules/Queries/GetDueQueue.swift) groups active schedules by local calendar day. Home shows only overdue and due-today items. Settings opens the full manager. Monthly committed spend averages active expense amounts over a year in the ledger’s base currency.
+
+[Schedule commands](../../src/Application/Features/Schedules/Commands/SaveSchedule.swift) commit the posted purchase and schedule advancement together. The original due day identifies the occurrence even when the user adjusts the amount, destination credit or transaction date. A skip advances the date without consuming an installment. Deleting a plan leaves posted purchases intact.
+
+Auto-post is opt-in per schedule. The unlocked app processes due items on activation, day changes and when an automatic schedule becomes due. [Local reminders](../../src/App/Shared/ScheduleReminderService.swift) target the next occurrence at 9 AM local time on the selected day. They omit amounts when balances are hidden and are disabled for test ledgers.
+
 ## Trace a split and repayment
 
 1. **Split this bill** opens [SplitBillSheet](../../src/App/Pages/Expenses/SplitBillSheet.swift) within expense entry. [SplitDraft](../../src/App/Pages/Expenses/SplitDraft.swift) applies equal or custom shares to the expense. After repayment, the title, category and split remain editable. Friends with payments must stay in the split. The ledger locks the transaction kind, accounts, date, amounts and FX details while repayments exist.

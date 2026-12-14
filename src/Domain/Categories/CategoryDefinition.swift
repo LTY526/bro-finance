@@ -89,11 +89,15 @@ public struct CategoryChange: Sendable {
     var preserveChildren = false
     var revisions: [UUID: (old: UUID?, new: UUID)] = [:]
 
+    func replacement(for path: String) -> String? {
+        guard path == source || (!source.contains("/") && path.hasPrefix(source + "/")) else { return nil }
+        return preserveChildren ? destination + path.dropFirst(source.count) : destination
+    }
+
     func apply(to purchase: inout Purchase) {
-        guard purchase.kind == kind else { return }
         let path = purchase.category
-        guard path == source || (!source.contains("/") && path.hasPrefix(source + "/")) else { return }
-        purchase.category = preserveChildren ? destination + path.dropFirst(source.count) : destination
+        guard purchase.kind == kind, let updated = replacement(for: path) else { return }
+        purchase.category = updated
         if purchase.title == path { purchase.title = purchase.category }
     }
 

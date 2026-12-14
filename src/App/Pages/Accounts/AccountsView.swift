@@ -152,7 +152,7 @@ struct AccountsView: View {
     }
 }
 
-private struct AccountHeroCard<Footer: View>: View {
+struct AccountHeroCard<Footer: View>: View {
     @Environment(PrivacyLock.self) private var privacy
     @Environment(StyleDebugStore.self) private var styleDebug
     let title: String

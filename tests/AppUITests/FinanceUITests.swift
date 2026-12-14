@@ -791,3 +791,37 @@ extension FinanceUITests {
         XCTAssertTrue(app.buttons["accounts.Wallet"].label.contains("$120.00"))
     }
 }
+
+extension FinanceUITests {
+    func testRecurringInstallmentDueQueueConfirm() {
+        launch()
+        startDinner(cents: 45_00)
+        app.buttons["expense.repInst"].tap()
+        let type = app.segmentedControls["schedule.type"]
+        XCTAssertTrue(type.waitForExistence(timeout: 4))
+        type.buttons["Installment"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["schedule.installments"].waitForExistence(timeout: 3))
+        app.buttons["schedule.save"].tap()
+
+        let confirm = app.buttons["dueQueue.confirm.0"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$0.00")
+        XCTAssertFalse(app.buttons["home.expense.0"].exists)
+        confirm.tap()
+        let post = app.buttons["dueQueue.post"]
+        XCTAssertTrue(post.waitForExistence(timeout: 3))
+        post.tap()
+
+        let row = app.buttons["home.expense.0"]
+        XCTAssertTrue(row.waitForExistence(timeout: 4))
+        XCTAssertTrue(row.label.contains("Dinner"))
+        XCTAssertTrue(row.label.contains("$45.00"))
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$45.00")
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 3))
+        app.tabBars.buttons["Settings"].tap()
+        app.buttons["settings.schedules"].tap()
+        let plan = app.buttons["schedules.row.Dinner"]
+        XCTAssertTrue(plan.waitForExistence(timeout: 4))
+        XCTAssertTrue(plan.label.contains("1/3 · 2 left"), plan.label)
+    }
+}

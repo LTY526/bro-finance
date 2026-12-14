@@ -6,6 +6,7 @@ struct HomeView: View {
     @Environment(PrivacyLock.self) private var privacy
     @Environment(AppModel.self) private var model
     @Environment(\.calendar) private var calendar
+    @Environment(\.scheduleToday) private var today
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var selectedMonth: Date?
     @State private var showingCalendar = false
@@ -16,17 +17,28 @@ struct HomeView: View {
     @State private var errorMessage: String?
     @State private var collecting: OutstandingShare?
     @State private var showingAllShares = false
+    @State private var managingSchedules = false
 
     var body: some View {
         let month = selectedMonth ?? .now
         let summary = model.ledger.summary(in: month, calendar: calendar)
         let outstanding = model.ledger.outstandingShares
+        let due = model.ledger.dueQueue(asOf: today, upcomingWindowDays: 0, calendar: calendar).dueNow
         List {
             Section {
                 SpendingCard(summary: summary, selectedMonth: $selectedMonth, month: month)
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
+            }
+
+            if !due.isEmpty {
+                Section {
+                    DueQueueBanner(items: due, manage: { managingSchedules = true }, onPosted: showMonth)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
             }
 
             Picker("View", selection: $showingCalendar) {
@@ -78,6 +90,7 @@ struct HomeView: View {
             .padding(.bottom, 16)
         }
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(isPresented: $managingSchedules) { SchedulesView() }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
