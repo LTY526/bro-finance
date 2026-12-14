@@ -7,6 +7,7 @@ struct PurchaseDetailView: View {
 
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var editing = false
     @State private var selectedShare: Share?
     @State private var confirmingDelete = false
@@ -58,23 +59,7 @@ struct PurchaseDetailView: View {
                     Section("Friends") {
                         ForEach(purchase.shares.enumerated(), id: \.element.id) { index, share in
                             let remaining = purchase.remaining(for: share.id)
-                            VStack(alignment: .leading, spacing: 8) {
-                                LabeledContent(share.name, value: model.money(share.amount))
-                                    .font(.headline)
-                                if remaining > 0 {
-                                    Button("Record repayment · \(model.money(remaining)) left") {
-                                        selectedShare = share
-                                    }
-                                    .buttonStyle(.borderless)
-                                    .accessibilityHint("Record a payment from \(share.name)")
-                                    .accessibilityIdentifier("detail.repay.\(index)")
-                                } else {
-                                    Label("Paid in full", systemImage: "checkmark.circle.fill")
-                                        .font(.subheadline)
-                                        .foregroundStyle(Color.financeAccent)
-                                }
-                            }
-                            .padding(.vertical, 4)
+                            friendRow(share: share, index: index, remaining: remaining)
                         }
                     }
                     .listRowBackground(Color.financeCard)
@@ -85,21 +70,12 @@ struct PurchaseDetailView: View {
                         ForEach(purchase.repayments.enumerated(), id: \.element.id) { index, payment in
                             let name = purchase.shares.first { $0.id == payment.shareID }?.name ?? "Friend"
                             let account = model.accountName(payment.accountID)
-                            VStack(alignment: .leading, spacing: 8) {
-                                TransactionRow(
-                                    title: Text(name),
-                                    subtitle: Text("\(account) · \(payment.date, style: .date)"),
-                                    amount: Text(model.money(payment.amount)),
-                                    systemImage: "arrow.down.left"
-                                )
-                                .registryTone(.positive)
-                                Button("Undo repayment", role: .destructive) {
-                                    pendingUndo = payment
+                            repaymentRow(payment: payment, name: name, account: account, index: index)
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    Button("Undo", systemImage: "arrow.uturn.backward", role: .destructive) {
+                                        pendingUndo = payment
+                                    }
                                 }
-                                .buttonStyle(.borderless)
-                                .accessibilityIdentifier("detail.undo.\(index)")
-                            }
-                            .padding(.vertical, 4)
                         }
                     } header: {
                         Text("Repayments")
@@ -173,6 +149,151 @@ struct PurchaseDetailView: View {
         } else {
             ContentUnavailableView("Transaction unavailable", systemImage: "receipt")
         }
+    }
+
+    @ViewBuilder
+    private func friendRow(share: Share, index: Int, remaining: Int64) -> some View {
+        let isPaid = remaining == 0
+        let left = HStack(spacing: 8) {
+            Text(share.name)
+                .font(.body.weight(.semibold))
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            friendStatusPill(share: share, remaining: remaining)
+        }
+        let right = HStack(spacing: 10) {
+            Text(model.money(share.amount))
+                .font(.body.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(isPaid ? Color.secondary : Color.primary)
+                .fixedSize()
+            if remaining > 0 {
+                Button {
+                    selectedShare = share
+                } label: {
+                    Text("Repay")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.financeAccent)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.financeAccent.opacity(0.14), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .contentShape(Capsule())
+                .fixedSize()
+                .accessibilityIdentifier("detail.repay.\(index)")
+                .accessibilityHint("Record a payment from \(share.name)")
+            }
+        }
+
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) {
+                    left
+                    right
+                }
+            } else {
+                HStack(alignment: .center, spacing: 8) {
+                    left
+                    Spacer(minLength: 8)
+                    right
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder
+    private func friendStatusPill(share: Share, remaining: Int64) -> some View {
+        if remaining == 0 {
+            HStack(spacing: 3) {
+                Image(systemName: "checkmark")
+                    .font(.caption2.weight(.bold))
+                    .accessibilityHidden(true)
+                Text("Paid")
+                    .font(.caption.weight(.semibold))
+                    .accessibilityLabel("Paid in full")
+            }
+            .foregroundStyle(Color.financeAccent)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Color.financeAccent.opacity(0.14), in: Capsule())
+            .fixedSize()
+        } else {
+            let isPartial = remaining < share.amount
+            Text(isPartial ? "\(model.money(remaining)) left" : "Unpaid")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(isPartial ? Color.orange : Color.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(
+                    isPartial ? Color.orange.opacity(0.14) : Color.primary.opacity(0.08),
+                    in: Capsule()
+                )
+                .fixedSize()
+        }
+    }
+
+    @ViewBuilder
+    private func repaymentRow(payment: Repayment, name: String, account: String, index: Int) -> some View {
+        let icon = Image(systemName: "arrow.down.left")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.financeAccent)
+            .frame(width: 36, height: 36)
+            .background(Color.financeAccent.opacity(0.12), in: Circle())
+            .accessibilityHidden(true)
+
+        let details = VStack(alignment: .leading, spacing: 2) {
+            Text(name)
+                .font(.body.weight(.semibold))
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            Text("\(account) · \(payment.date.formatted(.dateTime.day().month(.abbreviated)))")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+
+        let trailing = HStack(spacing: 10) {
+            Text("+\(model.money(payment.amount))")
+                .font(.body.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(Color.financeAccent)
+                .fixedSize()
+            Button(role: .destructive) {
+                pendingUndo = payment
+            } label: {
+                Text("Undo")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.red.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .contentShape(Capsule())
+            .fixedSize()
+            .accessibilityIdentifier("detail.undo.\(index)")
+            .accessibilityLabel("Undo repayment")
+        }
+
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 12) {
+                        icon
+                        details
+                    }
+                    trailing
+                }
+            } else {
+                HStack(spacing: 12) {
+                    icon
+                    details
+                    trailing
+                }
+            }
+        }
+        .padding(.vertical, 4)
     }
 
     private func sectionTitle(for kind: Purchase.Kind) -> String {
