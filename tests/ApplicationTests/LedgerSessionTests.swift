@@ -219,3 +219,144 @@ private struct Fixture {
     #expect(throws: LedgerError.currencyLocked) { try session.changeCurrency("MYR") }
     #expect(session.ledger.accounts.count == 1)
 }
+
+@Test func incomeTransferAndExpenseBalancesAndMonthlySummary() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    let jan10 = try #require(calendar.date(from: DateComponents(year: 2026, month: 1, day: 10, hour: 12)))
+    let jan15 = try #require(calendar.date(from: DateComponents(year: 2026, month: 1, day: 15, hour: 12)))
+    let jan20 = try #require(calendar.date(from: DateComponents(year: 2026, month: 1, day: 20, hour: 12)))
+    let jan25 = try #require(calendar.date(from: DateComponents(year: 2026, month: 1, day: 25, hour: 12)))
+    let feb02 = try #require(calendar.date(from: DateComponents(year: 2026, month: 2, day: 2, hour: 12)))
+
+    let bank = Account(name: "Bank", kind: .bank, openingBalance: 100_000)
+    let card = Account(name: "Card", kind: .creditCard)
+    let wallet = Account(name: "Wallet", kind: .wallet)
+    let session = try LedgerSession(store: MemoryStore())
+    for account in [bank, card, wallet] { try session.saveAccount(account) }
+
+    let salary = Purchase(kind: .income, title: "Salary", category: "Salary",
+                          accountID: bank.id, total: 500_000, date: jan10)
+    let friend = Share(name: "Sam", amount: 6_000)
+    let dinner = Purchase(kind: .expense, title: "Dinner", category: "Food/Dinner",
+                          accountID: card.id, total: 10_000, date: jan15, shares: [friend])
+    let bus = Purchase(kind: .expense, title: "Commute", category: "Transportation/Bus",
+                       accountID: wallet.id, total: 450, date: jan20)
+    let payoff = Purchase(kind: .transfer, title: "Pay card", category: "Transfer",
+                          accountID: bank.id, destinationAccountID: card.id, total: 10_000, date: jan25)
+
+    for tx in [salary, dinner, bus, payoff] {
+        try session.savePurchase(tx)
+    }
+
+    // Repayments (in Jan and Feb) must not count as income
+    try session.record(Repayment(shareID: friend.id, accountID: bank.id, amount: 2_000, date: jan25), for: dinner.id)
+    try session.record(Repayment(shareID: friend.id, accountID: wallet.id, amount: 4_000, date: feb02), for: dinner.id)
+
+    #expect(session.ledger.balance(for: bank.id) == 592_000)   // 100_000 + 500_000 - 10_000 + 2_000
+    #expect(session.ledger.balance(for: card.id) == 0)         // -10_000 + 10_000
+    #expect(session.ledger.balance(for: wallet.id) == 3_550)   // -450 + 4_000
+
+    let jan = session.ledger.summary(in: jan10, calendar: calendar)
+    #expect(jan.paid == 10_450)
+    #expect(jan.spent == 4_450)
+    #expect(jan.income == 500_000)
+    #expect(jan.purchases.count == 4)
+    #expect(jan.purchases.map(\.id) == [payoff.id, bus.id, dinner.id, salary.id])
+
+    let feb = session.ledger.summary(in: feb02, calendar: calendar)
+    #expect(feb.paid == 0)
+    #expect(feb.spent == 0)
+    #expect(feb.income == 0)
+    #expect(feb.purchases.isEmpty)
+}
+
+@Test func repaidExpenseCannotChangeKindOrDestination() throws {
+    let f = try Fixture()
+    let bank = Account(name: "Bank", kind: .bank)
+    try f.session.saveAccount(bank)
+    try f.session.record(f.payment(200), for: f.bill.id)
+
+    let paid = f.session.ledger.purchases[0]
+    var asIncome = paid
+    asIncome.kind = .income
+    #expect(throws: LedgerError.linkedPayments(friends: ["A"])) {
+        try f.session.savePurchase(asIncome)
+    }
+
+    var withDest = paid
+    withDest.destinationAccountID = bank.id
+    #expect(throws: LedgerError.linkedPayments(friends: ["A"])) {
+        try f.session.savePurchase(withDest)
+    }
+
+    // Cannot record repayments on income or transfer
+    let income = Purchase(kind: .income, title: "Bonus", category: "Bonus",
+                          accountID: bank.id, total: 5_000, date: .now)
+    let transfer = Purchase(kind: .transfer, title: "Move", category: "Transfer",
+                            accountID: bank.id, destinationAccountID: f.card.id, total: 5_000, date: .now)
+    try f.session.savePurchase(income)
+    try f.session.savePurchase(transfer)
+    #expect(throws: LedgerError.self) {
+        try f.session.record(Repayment(shareID: UUID(), accountID: bank.id, amount: 100, date: .now), for: income.id)
+    }
+    #expect(throws: LedgerError.self) {
+        try f.session.record(Repayment(shareID: UUID(), accountID: bank.id, amount: 100, date: .now), for: transfer.id)
+    }
+}
+
+@Test func incomeAndTransferValidationRules() throws {
+    let bank = Account(name: "Bank", kind: .bank)
+    let savings = Account(name: "Savings", kind: .wallet)
+    let friend = Share(name: "Alex", amount: 500)
+    let repayment = Repayment(shareID: friend.id, accountID: bank.id, amount: 500, date: .now)
+
+    let validStore = MemoryStore()
+    let session = try LedgerSession(store: validStore)
+    try session.saveAccount(bank)
+    try session.saveAccount(savings)
+    try session.savePurchase(Purchase(kind: .expense, title: "Bus", category: "Transportation/Bus",
+                                      accountID: bank.id, total: 250, date: .now))
+    try session.savePurchase(Purchase(kind: .income, title: "Salary", category: "Salary",
+                                      accountID: bank.id, total: 300_000, date: .now))
+    try session.savePurchase(Purchase(kind: .transfer, title: "To savings", category: "Transfer",
+                                      accountID: bank.id, destinationAccountID: savings.id,
+                                      total: 50_000, date: .now))
+    let before = session.ledger
+
+    let invalidPurchases: [Purchase] = [
+        // Expense cannot have destination account
+        Purchase(kind: .expense, title: "Bad expense", category: "Food",
+                 accountID: bank.id, destinationAccountID: savings.id, total: 1000, date: .now),
+        // Income cannot have destination account, shares, splitMethod, or repayments
+        Purchase(kind: .income, title: "Bad income dest", category: "Salary",
+                 accountID: bank.id, destinationAccountID: savings.id, total: 1000, date: .now),
+        Purchase(kind: .income, title: "Bad income shares", category: "Salary",
+                 accountID: bank.id, total: 1000, date: .now, shares: [friend]),
+        Purchase(kind: .income, title: "Bad income split", category: "Salary",
+                 accountID: bank.id, total: 1000, date: .now, splitMethod: .equal),
+        Purchase(kind: .income, title: "Bad income repayment", category: "Salary",
+                 accountID: bank.id, total: 1000, date: .now, repayments: [repayment]),
+        // Transfer requires distinct existing destination and no shares/repayments/splitMethod
+        Purchase(kind: .transfer, title: "Missing dest", category: "Transfer",
+                 accountID: bank.id, destinationAccountID: nil, total: 1000, date: .now),
+        Purchase(kind: .transfer, title: "Unknown dest", category: "Transfer",
+                 accountID: bank.id, destinationAccountID: UUID(), total: 1000, date: .now),
+        Purchase(kind: .transfer, title: "Same account", category: "Transfer",
+                 accountID: bank.id, destinationAccountID: bank.id, total: 1000, date: .now),
+        Purchase(kind: .transfer, title: "Transfer split shares", category: "Transfer",
+                 accountID: bank.id, destinationAccountID: savings.id, total: 1000, date: .now, shares: [friend]),
+        Purchase(kind: .transfer, title: "Transfer split method", category: "Transfer",
+                 accountID: bank.id, destinationAccountID: savings.id, total: 1000, date: .now, splitMethod: .custom),
+        Purchase(kind: .transfer, title: "Transfer repayment", category: "Transfer",
+                 accountID: bank.id, destinationAccountID: savings.id, total: 1000, date: .now, repayments: [repayment])
+    ]
+
+    for invalid in invalidPurchases {
+        #expect(throws: LedgerError.self) { try session.savePurchase(invalid) }
+        let store = MemoryStore()
+        store.data = Ledger(accounts: [bank, savings], purchases: [invalid])
+        #expect(throws: LedgerError.self) { try LedgerSession(store: store) }
+    }
+    #expect(session.ledger == before)
+}

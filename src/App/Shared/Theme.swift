@@ -21,15 +21,9 @@ extension RegistryTheme {
 }
 
 enum ExpenseCategory {
-    private static let items = [
-        ("Food", "fork.knife"), ("Groceries", "basket.fill"), ("Transport", "car.fill"),
-        ("Shopping", "bag.fill"), ("Home", "house.fill"), ("Bills", "doc.text.fill"),
-        ("Travel", "airplane"), ("Health", "heart.fill"), ("Entertainment", "ticket.fill"),
-        ("Other", "square.grid.2x2.fill")
-    ]
-    static let names = items.map(\.0)
+    static let names = CategoryCatalog.groups(for: .expense).map(\.name)
 
     static func icon(for category: String) -> String {
-        items.first { $0.0 == category }?.1 ?? "tag.fill"
+        CategoryCatalog.icon(for: category)
     }
 }

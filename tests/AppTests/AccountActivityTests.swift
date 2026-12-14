@@ -68,3 +68,49 @@ import Testing
         #expect(draft.result == nil)
     }
 }
+
+@Test func incomeTransferAndSubcategoryActivityAndSearch() {
+    let bank = Account(name: "Bank", kind: .bank)
+    let savings = Account(name: "Savings", kind: .wallet)
+    let date = Date(timeIntervalSince1970: 1_700_000_000)
+
+    let bus = Purchase(kind: .expense, title: "Morning ride", category: "Transportation/Bus",
+                       accountID: bank.id, total: 350, date: date)
+    let salary = Purchase(kind: .income, title: "Payroll", category: "Salary",
+                          accountID: bank.id, total: 250_000, date: date.addingTimeInterval(60))
+    let transfer = Purchase(kind: .transfer, title: "Emergency fund", category: "Transfer",
+                            accountID: bank.id, destinationAccountID: savings.id,
+                            total: 50_000, date: date.addingTimeInterval(120))
+    let ledger = Ledger(accounts: [bank, savings], purchases: [bus, salary, transfer])
+
+    let bankHistory = AccountActivity.history(for: bank.id, in: ledger)
+    #expect(bankHistory.map(\.amount) == [-50_000, 250_000, -350])
+    #expect(bankHistory[0].id == .transferOut(transfer.id))
+    #expect(bankHistory[0].description == "Transfer to Savings")
+    #expect(bankHistory[1].id == .income(salary.id))
+    #expect(bankHistory[1].description == "Received")
+    #expect(bankHistory[2].id == .charge(bus.id))
+
+    let savingsHistory = AccountActivity.history(for: savings.id, in: ledger)
+    #expect(savingsHistory.count == 1)
+    #expect(savingsHistory[0].id == .transferIn(transfer.id))
+    #expect(savingsHistory[0].amount == 50_000)
+    #expect(savingsHistory[0].description == "Transfer from Bank")
+    #expect(savingsHistory[0].id != bankHistory[0].id)
+
+    // Search by kind
+    #expect(AccountActivity.history(for: bank.id, in: ledger, search: "income").map(\.purchaseID) == [salary.id])
+    #expect(AccountActivity.history(for: bank.id, in: ledger, search: "transfer").map(\.purchaseID) == [transfer.id])
+    #expect(AccountActivity.history(for: savings.id, in: ledger, search: "transfer").map(\.purchaseID) == [transfer.id])
+    #expect(AccountActivity.history(for: bank.id, in: ledger, search: "expense").map(\.purchaseID) == [bus.id])
+    #expect(AccountActivity.history(for: bank.id, in: ledger, search: "charge").map(\.purchaseID) == [bus.id])
+
+    // Search by account names across both sides of transfer
+    #expect(AccountActivity.history(for: bank.id, in: ledger, search: "Savings").map(\.purchaseID) == [transfer.id])
+    #expect(AccountActivity.history(for: savings.id, in: ledger, search: "Bank").map(\.purchaseID) == [transfer.id])
+
+    // Search by hierarchical category and subcategory
+    for query in ["Transportation/Bus", "Transportation", "Bus", "transportation bus"] {
+        #expect(AccountActivity.history(for: bank.id, in: ledger, search: query).map(\.purchaseID) == [bus.id])
+    }
+}
