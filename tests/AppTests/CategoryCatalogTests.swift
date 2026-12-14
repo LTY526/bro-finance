@@ -67,3 +67,17 @@ import Testing
 
     #expect(CategoryCatalog.groups(for: .transfer).map(\.name) == ["Transfer"])
 }
+
+@Test func catalogUsesLedgerOrderAndKindSpecificSymbols() {
+    let ledger = Ledger(categories: [
+        .init(kind: .expense, name: "Other", icon: "pawprint.fill", subcategories: ["Vet"]),
+        .init(kind: .income, name: "Other", icon: "star.fill"),
+        .init(kind: .expense, name: "Transportation", icon: "bicycle", subcategories: ["Subway", "Grab"])
+    ])
+    #expect(CategoryCatalog.groups(for: .expense, in: ledger).map(\.name) == ["Other", "Transportation"])
+    #expect(CategoryCatalog.icon(for: "Other", in: ledger, kind: .income) == "star.fill")
+    #expect(CategoryCatalog.icon(for: "Other/Vet", in: ledger) == "pawprint.fill")
+    #expect(CategoryCatalog.icon(for: "Transportation", in: ledger) == "bicycle")
+    #expect(CategoryCatalog.icon(for: "Transportation/Grab", in: ledger) == "bicycle")
+    #expect(CategoryCatalog.icon(for: "Transportation/Subway", in: ledger) == "tram.fill")
+}

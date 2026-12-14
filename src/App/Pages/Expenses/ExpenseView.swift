@@ -13,7 +13,7 @@ struct ExpenseView: View {
             ExpenseForm(
                 purchase: purchase ?? Purchase(
                     title: "",
-                    category: CategoryCatalog.groups(for: .expense).first?.name ?? "Food",
+                    category: CategoryCatalog.groups(for: .expense, in: model.ledger).first?.name ?? "Food",
                     accountID: account.id,
                     total: 0,
                     date: initialDate
@@ -131,7 +131,7 @@ private struct ExpenseForm: View {
                   model.ledger.accounts.contains(where: { $0.id == dest }) else {
                 return nil
             }
-            copy.category = CategoryCatalog.groups(for: .transfer).first?.name ?? "Transfer"
+            copy.category = CategoryCatalog.groups(for: .transfer, in: model.ledger).first?.name ?? "Transfer"
             copy.shares = []
             copy.splitMethod = nil
         }
@@ -373,7 +373,7 @@ private struct ExpenseForm: View {
                                 disabled: false
                             ) {
                                 HStack(spacing: 6) {
-                                    Image(systemName: CategoryCatalog.icon(for: purchase.category))
+                                    Image(systemName: CategoryCatalog.icon(for: purchase.category, in: model.ledger, kind: purchase.kind))
                                         .font(.system(size: styleDebug.fieldValueSize, weight: .semibold))
                                         .foregroundStyle(Color.financeAccent)
                                     Text(purchase.category)
@@ -635,10 +635,9 @@ private struct ExpenseForm: View {
         purchase.kind = newKind
 
         // Ensure category belongs to the new kind
-        let groups = CategoryCatalog.groups(for: newKind)
-        let parsed = CategoryCatalog.parse(purchase.category)
+        let groups = CategoryCatalog.groups(for: newKind, in: model.ledger)
         let matchesKind = groups.contains { group in
-            group.name.caseInsensitiveCompare(parsed.parent) == .orderedSame
+            group.paths.contains(purchase.category)
         }
         if !matchesKind {
             purchase.category = groups.first?.name ?? "Other"

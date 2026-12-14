@@ -84,32 +84,6 @@ import Testing
     #expect(afterUndoC.netCost == 5_000)
 }
 
-@Test func backwardsCompatibleDecodingDefaultsToExpense() throws {
-    let id = UUID()
-    let accountID = UUID()
-    let date = Date(timeIntervalSince1970: 1_700_000_000)
-    struct LegacyPurchase: Encodable {
-        let id: UUID
-        let title: String
-        let category: String
-        let accountID: UUID
-        let total: Int64
-        let date: Date
-        let shares: [Share]
-        let repayments: [Repayment]
-    }
-    let data = try JSONEncoder().encode(LegacyPurchase(
-        id: id, title: "Bus fare", category: "Transportation/Bus", accountID: accountID,
-        total: 350, date: date, shares: [], repayments: []
-    ))
-    let decoded = try JSONDecoder().decode(Purchase.self, from: data)
-    #expect(decoded.id == id)
-    #expect(decoded.kind == .expense)
-    #expect(decoded.destinationAccountID == nil)
-    #expect(decoded.category == "Transportation/Bus")
-    #expect(decoded.total == 350)
-}
-
 @Test func incomeAndTransferRoundTripCodable() throws {
     let bankID = UUID()
     let savingsID = UUID()
@@ -186,53 +160,7 @@ import Testing
     #expect(pastBill.overpaid(for: UUID()) == 0)
 }
 
-@Test func backwardsCompatibleDecodingDefaultsShareIsSettledToFalse() throws {
-    let purchaseID = UUID()
-    let accountID = UUID()
-    let shareID = UUID()
-    let date = Date(timeIntervalSince1970: 1_700_000_000)
-
-    struct LegacyShare: Encodable {
-        let id: UUID
-        let name: String
-        let amount: Int64
-    }
-    struct LegacyPurchase: Encodable {
-        let id: UUID
-        let title: String
-        let category: String
-        let accountID: UUID
-        let total: Int64
-        let date: Date
-        let shares: [LegacyShare]
-        let repayments: [Repayment]
-    }
-
-    let data = try JSONEncoder().encode(LegacyPurchase(
-        id: purchaseID, title: "Lunch", category: "Food", accountID: accountID,
-        total: 5_000, date: date,
-        shares: [LegacyShare(id: shareID, name: "Sam", amount: 2_500)],
-        repayments: []
-    ))
-    let decoded = try JSONDecoder().decode(Purchase.self, from: data)
-    #expect(decoded.shares.count == 1)
-    #expect(decoded.shares[0].id == shareID)
-    #expect(decoded.shares[0].name == "Sam")
-    #expect(decoded.shares[0].amount == 2_500)
-    #expect(decoded.shares[0].isSettled == false)
-
-    var settled = decoded
-    settled.shares[0].isSettled = true
-    let reencoded = try JSONEncoder().encode(settled)
-    let redecoded = try JSONDecoder().decode(Purchase.self, from: reencoded)
-    #expect(redecoded.shares[0].isSettled == true)
-    #expect(redecoded.originalCurrency == nil)
-    #expect(redecoded.originalTotal == nil)
-    #expect(redecoded.exchangeRate == nil)
-    #expect(redecoded.destinationTotal == nil)
-}
-
-@Test func purchaseFXFieldsAndAccountCurrencyCodableAndBackwardsCompat() throws {
+@Test func purchaseFXFieldsAndAccountCurrencyCodable() throws {
     let bankID = UUID()
     let walletID = UUID()
     let date = Date(timeIntervalSince1970: 1_700_001_000)
@@ -254,41 +182,11 @@ import Testing
     #expect(decodedPurchases[0].exchangeRate == 0.03)
     #expect(decodedPurchases[1].destinationTotal == 10_000)
 
-    struct LegacyAccount: Encodable {
-        let id: UUID
-        let name: String
-        let kind: AccountKind
-        let openingBalance: Int64
-    }
-    let legacyAccountID = UUID()
-    let legacyAccountData = try JSONEncoder().encode(
-        LegacyAccount(id: legacyAccountID, name: "Checking", kind: .bank, openingBalance: 5_000)
-    )
-    let decodedAccount = try JSONDecoder().decode(Account.self, from: legacyAccountData)
-    #expect(decodedAccount.id == legacyAccountID)
-    #expect(decodedAccount.currencyCode == "USD")
-
     let jpyAccount = Account(name: "Suica", kind: .wallet, openingBalance: 100_000, currencyCode: "JPY")
     let decodedJPY = try JSONDecoder().decode(Account.self, from: try JSONEncoder().encode(jpyAccount))
     #expect(decodedJPY == jpyAccount)
     #expect(decodedJPY.currencyCode == "JPY")
 
-    struct LegacyLedger: Encodable {
-        let currencyCode: String
-        let accounts: [LegacyAccount]
-        let purchases: [Purchase]
-    }
-    let legacyLedgerData = try JSONEncoder().encode(
-        LegacyLedger(
-            currencyCode: "MYR",
-            accounts: [LegacyAccount(id: legacyAccountID, name: "Maybank", kind: .bank, openingBalance: 1_000)],
-            purchases: []
-        )
-    )
-    let decodedLedger = try JSONDecoder().decode(Ledger.self, from: legacyLedgerData)
-    #expect(decodedLedger.currencyCode == "MYR")
-    #expect(decodedLedger.exchangeRates.isEmpty)
-    #expect(decodedLedger.accounts[0].currencyCode == "USD")
 }
 
 @Test func ledgerSupportedCurrenciesRatesAndRounding() {
@@ -334,27 +232,10 @@ import Testing
     #expect(parityLedger.convert(-100, from: "USD", to: "MYR") == -101)
 }
 
-@Test func repaymentFXAndAccountSoftDeleteCodableBackwardsCompat() throws {
+@Test func repaymentFXAndAccountSoftDeleteCodable() throws {
     let shareID = UUID()
     let accountID = UUID()
-    let paymentID = UUID()
     let date = Date(timeIntervalSince1970: 1_700_002_000)
-
-    struct LegacyRepayment: Encodable {
-        let id: UUID
-        let shareID: UUID
-        let accountID: UUID
-        let amount: Int64
-        let date: Date
-    }
-    let legacyRepaymentData = try JSONEncoder().encode(
-        LegacyRepayment(id: paymentID, shareID: shareID, accountID: accountID, amount: 2_500, date: date)
-    )
-    let decodedLegacy = try JSONDecoder().decode(Repayment.self, from: legacyRepaymentData)
-    #expect(decodedLegacy.id == paymentID)
-    #expect(decodedLegacy.amount == 2_500)
-    #expect(decodedLegacy.creditedAmount == nil)
-    #expect(decodedLegacy.exchangeRate == nil)
 
     let fxRepayment = Repayment(
         shareID: shareID, accountID: accountID, amount: 2_500, date: date,

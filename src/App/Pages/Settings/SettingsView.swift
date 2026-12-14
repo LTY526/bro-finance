@@ -8,6 +8,10 @@ struct SettingsView: View {
 
     var body: some View {
         List {
+            NavigationLink("Categories") { CategoryManagerView() }
+                .accessibilityIdentifier("settings.categories")
+                .listRowBackground(Color.financeCard)
+
             NavigationLink {
                 CurrencySettingsView()
             } label: {

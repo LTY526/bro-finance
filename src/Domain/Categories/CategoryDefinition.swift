@@ -1,0 +1,107 @@
+import Foundation
+
+public struct CategoryGroupDefinition: Identifiable, Codable, Sendable, Equatable {
+    public let id: UUID
+    public let kind: Purchase.Kind
+    public internal(set) var name: String
+    public internal(set) var icon: String
+    public internal(set) var subcategories: [String]
+
+    public init(id: UUID = UUID(), kind: Purchase.Kind, name: String, icon: String, subcategories: [String] = []) {
+        self.id = id
+        self.kind = kind
+        self.name = name.trimmed
+        self.icon = icon.trimmed
+        self.subcategories = subcategories.map(\.trimmed)
+    }
+
+    public var paths: [String] {
+        [name] + subcategories.map { name + "/" + $0 }
+    }
+
+    public static let defaultGroups: [Self] = [
+        .init(kind: .expense, name: "Food", icon: "fork.knife", subcategories: [
+            "Breakfast", "Lunch", "Dinner", "Coffee", "Snacks", "Groceries"
+        ]),
+        .init(kind: .expense, name: "Transportation", icon: "car.fill", subcategories: [
+            "Bus", "Subway", "Taxi", "Car", "Plane", "Parking"
+        ]),
+        .init(kind: .expense, name: "Apparel", icon: "tshirt.fill", subcategories: [
+            "Clothing", "Shoes", "Accessories"
+        ]),
+        .init(kind: .expense, name: "Health", icon: "heart.fill", subcategories: [
+            "Doctor", "Pharmacy", "Fitness"
+        ]),
+        .init(kind: .expense, name: "Home", icon: "house.fill", subcategories: [
+            "Rent", "Utilities", "Supplies"
+        ]),
+        .init(kind: .expense, name: "Bills", icon: "doc.text.fill", subcategories: [
+            "Phone", "Internet", "Insurance"
+        ]),
+        .init(kind: .expense, name: "Entertainment", icon: "ticket.fill", subcategories: [
+            "Movies", "Games", "Music"
+        ]),
+        .init(kind: .expense, name: "Software", icon: "laptopcomputer", subcategories: [
+            "Apps", "Cloud", "AI"
+        ]),
+        .init(kind: .expense, name: "Gift", icon: "gift.fill", subcategories: []),
+        .init(kind: .expense, name: "Other", icon: "square.grid.2x2.fill", subcategories: []),
+        .init(kind: .income, name: "Salary", icon: "banknote.fill", subcategories: []),
+        .init(kind: .income, name: "Bonus", icon: "star.circle.fill", subcategories: []),
+        .init(kind: .income, name: "Allowance", icon: "dollarsign.circle.fill", subcategories: []),
+        .init(kind: .income, name: "Dividend", icon: "chart.line.uptrend.xyaxis", subcategories: []),
+        .init(kind: .income, name: "Refund", icon: "arrow.uturn.backward.circle.fill", subcategories: []),
+        .init(kind: .income, name: "Other", icon: "square.grid.2x2.fill", subcategories: [])
+    ]
+
+    static func validate(_ groups: [Self]) throws {
+        guard groups.contains(where: { $0.kind == .expense }),
+              groups.contains(where: { $0.kind == .income }) else {
+            throw LedgerError.invalid("Keep at least one expense and one income category.")
+        }
+        var ids = Set<UUID>()
+        var names = Set<String>()
+        for group in groups {
+            guard group.kind != .transfer, ids.insert(group.id).inserted, !group.icon.trimmed.isEmpty else {
+                throw LedgerError.invalid("Choose an icon and a unique expense or income category.")
+            }
+            guard names.insert(group.kind.rawValue + "/" + group.name.lowercased()).inserted else {
+                throw LedgerError.invalid("A category with that name already exists.")
+            }
+            var children = Set<String>()
+            for name in [group.name] + group.subcategories {
+                guard !name.isEmpty, name == name.trimmed, !name.contains("/") else {
+                    throw LedgerError.invalid("Enter a name without a slash.")
+                }
+            }
+            for child in group.subcategories where !children.insert(child.lowercased()).inserted {
+                throw LedgerError.invalid("A subcategory with that name already exists.")
+            }
+        }
+    }
+}
+
+/// A single committed path change can also apply to a transaction still being edited.
+public struct CategoryChange: Sendable {
+    let kind: Purchase.Kind
+    let source: String
+    let destination: String
+    var preserveChildren = false
+    var revisions: [UUID: (old: UUID?, new: UUID)] = [:]
+
+    func apply(to purchase: inout Purchase) {
+        guard purchase.kind == kind else { return }
+        let path = purchase.category
+        guard path == source || (!source.contains("/") && path.hasPrefix(source + "/")) else { return }
+        purchase.category = preserveChildren ? destination + path.dropFirst(source.count) : destination
+        if purchase.title == path { purchase.title = purchase.category }
+    }
+
+    public func syncDraft(_ draft: inout Purchase) {
+        apply(to: &draft)
+        // Only advance a current draft across this edit, never revive an already stale draft.
+        if let revision = revisions[draft.id], draft.revision == revision.old {
+            draft.revision = revision.new
+        }
+    }
+}

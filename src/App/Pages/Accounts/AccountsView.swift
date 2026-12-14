@@ -214,7 +214,7 @@ private struct AccountHistoryView: View {
                                 title: Text(entry.title),
                                 subtitle: Text(entry.subtitle),
                                 amount: Text(entry.amount > 0 ? "+\(formattedAmount)" : formattedAmount),
-                                systemImage: entry.amount > 0 ? "arrow.down.left" : ExpenseCategory.icon(for: entry.category)
+                                systemImage: entry.amount > 0 ? "arrow.down.left" : CategoryCatalog.icon(for: entry.category, in: model.ledger, kind: .expense)
                             )
                             .registryTone(entry.amount > 0 ? .positive : .negative)
                         }
