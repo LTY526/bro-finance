@@ -64,7 +64,7 @@ struct AccountActivity: Identifiable {
                     entries.append(Self(
                         id: .repayment(receipt.id), purchaseID: purchase.id,
                         title: purchase.title, category: purchase.category,
-                        date: receipt.date, amount: receipt.amount,
+                        date: receipt.date, amount: receipt.creditedAmount ?? receipt.amount,
                         currencyCode: accountCurrency,
                         description: "Received from \(friend.name)",
                         accountNames: [accountName(receipt.accountID)]
@@ -158,7 +158,7 @@ struct AccountSummary {
     let debt: Int64?
 
     init(_ ledger: Ledger) {
-        balances = ledger.accounts.map { AccountBalance($0, in: ledger) }
+        balances = ledger.activeAccounts.map { AccountBalance($0, in: ledger) }
         net = Int64(exactly: balances.reduce(Int128(0)) { $0 + Int128($1.baseBalance) })
         debt = Int64(exactly: balances.reduce(Int128(0)) { $0 + Int128($1.baseOwed) })
     }

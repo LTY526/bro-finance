@@ -27,18 +27,45 @@ public struct Share: Identifiable, Codable, Sendable, Equatable {
 }
 
 public struct Repayment: Identifiable, Codable, Sendable, Equatable {
+    private enum CodingKeys: String, CodingKey {
+        case id, shareID, accountID, amount, date, creditedAmount, exchangeRate
+    }
+
     public let id: UUID
     public let shareID: UUID
     public let accountID: UUID
     public let amount: Int64
     public let date: Date
+    public var creditedAmount: Int64?
+    public var exchangeRate: Double?
 
-    public init(id: UUID = UUID(), shareID: UUID, accountID: UUID, amount: Int64, date: Date) {
+    public init(
+        id: UUID = UUID(),
+        shareID: UUID,
+        accountID: UUID,
+        amount: Int64,
+        date: Date,
+        creditedAmount: Int64? = nil,
+        exchangeRate: Double? = nil
+    ) {
         self.id = id
         self.shareID = shareID
         self.accountID = accountID
         self.amount = amount
         self.date = date
+        self.creditedAmount = creditedAmount
+        self.exchangeRate = exchangeRate
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        shareID = try container.decode(UUID.self, forKey: .shareID)
+        accountID = try container.decode(UUID.self, forKey: .accountID)
+        amount = try container.decode(Int64.self, forKey: .amount)
+        date = try container.decode(Date.self, forKey: .date)
+        creditedAmount = try container.decodeIfPresent(Int64.self, forKey: .creditedAmount)
+        exchangeRate = try container.decodeIfPresent(Double.self, forKey: .exchangeRate)
     }
 }
 
@@ -257,6 +284,16 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
             }
             guard shareIDs.contains(payment.shareID), (1...moneyLimit).contains(payment.amount) else {
                 throw LedgerError.invalid("Choose a friend and enter a positive payment within the amount limit.")
+            }
+            if let creditedAmount = payment.creditedAmount {
+                guard (1...moneyLimit).contains(creditedAmount) else {
+                    throw LedgerError.invalid("Enter a positive credited amount within the amount limit.")
+                }
+            }
+            if let exchangeRate = payment.exchangeRate {
+                guard exchangeRate.isFinite, exchangeRate > 0 else {
+                    throw LedgerError.invalid("Enter a positive exchange rate.")
+                }
             }
         }
     }

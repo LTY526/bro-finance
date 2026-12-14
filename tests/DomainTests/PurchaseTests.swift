@@ -320,4 +320,53 @@ import Testing
     #expect(ledger.convert(100, from: "SGD", to: "MYR") == 351)
     #expect(ledger.convert(-100, from: "SGD", to: "MYR") == -351)
     #expect(ledger.convert(10_000, from: "USD", to: "MYR") == 45_000)
+
+    // Decimal half-away-from-zero parity with FXConversion on binary-imprecise 1.005 rate
+    let parityLedger = Ledger(
+        accounts: [
+            Account(name: "MYR Bank", kind: .bank, currencyCode: "MYR"),
+            Account(name: "USD Bank", kind: .bank, currencyCode: "USD")
+        ],
+        currencyCode: "MYR",
+        exchangeRates: ["USD": 1.005]
+    )
+    #expect(parityLedger.convert(100, from: "USD", to: "MYR") == 101)
+    #expect(parityLedger.convert(-100, from: "USD", to: "MYR") == -101)
+}
+
+@Test func repaymentFXAndAccountSoftDeleteCodableBackwardsCompat() throws {
+    let shareID = UUID()
+    let accountID = UUID()
+    let paymentID = UUID()
+    let date = Date(timeIntervalSince1970: 1_700_002_000)
+
+    struct LegacyRepayment: Encodable {
+        let id: UUID
+        let shareID: UUID
+        let accountID: UUID
+        let amount: Int64
+        let date: Date
+    }
+    let legacyRepaymentData = try JSONEncoder().encode(
+        LegacyRepayment(id: paymentID, shareID: shareID, accountID: accountID, amount: 2_500, date: date)
+    )
+    let decodedLegacy = try JSONDecoder().decode(Repayment.self, from: legacyRepaymentData)
+    #expect(decodedLegacy.id == paymentID)
+    #expect(decodedLegacy.amount == 2_500)
+    #expect(decodedLegacy.creditedAmount == nil)
+    #expect(decodedLegacy.exchangeRate == nil)
+
+    let fxRepayment = Repayment(
+        shareID: shareID, accountID: accountID, amount: 2_500, date: date,
+        creditedAmount: 8_750, exchangeRate: 3.50
+    )
+    let decodedFX = try JSONDecoder().decode(Repayment.self, from: try JSONEncoder().encode(fxRepayment))
+    #expect(decodedFX == fxRepayment)
+    #expect(decodedFX.creditedAmount == 8_750)
+    #expect(decodedFX.exchangeRate == 3.50)
+
+    let deletedAccount = Account(name: "Old Bank", kind: .bank, currencyCode: "MYR", isDeleted: true)
+    let decodedAccount = try JSONDecoder().decode(Account.self, from: try JSONEncoder().encode(deletedAccount))
+    #expect(decodedAccount == deletedAccount)
+    #expect(decodedAccount.isDeleted == true)
 }

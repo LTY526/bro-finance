@@ -793,3 +793,134 @@ private struct Fixture {
     #expect(summary.income == 36_750)     // RM 350 + RM 17.50 surplus
     #expect(summary.balance == 26_750)    // 36_750 - 10_000
 }
+
+@Test func crossCurrencyRepaymentCreditsReceivingAccountAndReversesOnUndo() throws {
+    let sgdCard = Account(name: "SGD Card", kind: .creditCard, currencyCode: "SGD")
+    let myrBank = Account(name: "MYR Bank", kind: .bank, openingBalance: 10_000, currencyCode: "MYR")
+    let store = MemoryStore()
+    let session = try LedgerSession(
+        store: store,
+        initial: Ledger(accounts: [sgdCard, myrBank], currencyCode: "MYR", exchangeRates: ["SGD": 3.50])
+    )
+
+    let friend = Share(name: "Mei", amount: 2_000) // S$20.00
+    let dinner = Purchase(
+        title: "Chili crab", category: "Food", accountID: sgdCard.id,
+        total: 4_000, date: .now, shares: [friend], splitMethod: .equal
+    )
+    try session.savePurchase(dinner)
+
+    // Receiving S$20.00 share into MYR Bank at 3.50 -> RM 70.00 credited
+    let fxRepayment = Repayment(
+        shareID: friend.id, accountID: myrBank.id, amount: 2_000, date: .now,
+        creditedAmount: 7_000, exchangeRate: 3.50
+    )
+    try session.record(fxRepayment, for: dinner.id)
+
+    #expect(session.ledger.balance(for: myrBank.id) == 17_000) // 10_000 + 7_000 (not +2_000)
+    #expect(session.ledger.balance(for: sgdCard.id) == -4_000)
+    #expect(session.ledger.purchases[0].repaid(for: friend.id) == 2_000)
+    #expect(session.ledger.purchases[0].remaining(for: friend.id) == 0)
+    #expect(session.ledger.purchases[0].netCost == 2_000)
+    #expect(session.ledger.outstanding == 0)
+
+    // Undo cleanly reverses both the credited MYR balance and the SGD share credit
+    try session.undo(repaymentID: fxRepayment.id, for: dinner.id)
+    #expect(session.ledger.balance(for: myrBank.id) == 10_000)
+    #expect(session.ledger.purchases[0].repaid(for: friend.id) == 0)
+    #expect(session.ledger.purchases[0].remaining(for: friend.id) == 2_000)
+    #expect(session.ledger.purchases[0].netCost == 4_000)
+}
+
+@Test func crossCurrencyTransferAndRepaymentInvariantsRejectMissingFXAmounts() throws {
+    let myrBank = Account(name: "MYR Bank", kind: .bank, currencyCode: "MYR")
+    let sgdWallet = Account(name: "SGD Wallet", kind: .wallet, currencyCode: "SGD")
+    let session = try LedgerSession(
+        store: MemoryStore(),
+        initial: Ledger(accounts: [myrBank, sgdWallet], currencyCode: "MYR")
+    )
+
+    // Cross-currency transfer without destinationTotal must fail
+    let transferWithoutDest = Purchase(
+        kind: .transfer, title: "Bad FX transfer", category: "Transfer",
+        accountID: myrBank.id, destinationAccountID: sgdWallet.id,
+        total: 10_000, date: .now, destinationTotal: nil
+    )
+    #expect(throws: LedgerError.self) { try session.savePurchase(transferWithoutDest) }
+
+    // Cross-currency repayment without creditedAmount or with invalid creditedAmount/exchangeRate must fail
+    let friend = Share(name: "Sam", amount: 1_000)
+    let sgdExpense = Purchase(
+        title: "Lunch", category: "Food", accountID: sgdWallet.id,
+        total: 2_000, date: .now, shares: [friend]
+    )
+    try session.savePurchase(sgdExpense)
+
+    let invalidRepayments: [Repayment] = [
+        Repayment(shareID: friend.id, accountID: myrBank.id, amount: 1_000, date: .now, creditedAmount: nil, exchangeRate: 3.50),
+        Repayment(shareID: friend.id, accountID: myrBank.id, amount: 1_000, date: .now, creditedAmount: 0, exchangeRate: 3.50),
+        Repayment(shareID: friend.id, accountID: myrBank.id, amount: 1_000, date: .now, creditedAmount: -100, exchangeRate: 3.50),
+        Repayment(shareID: friend.id, accountID: myrBank.id, amount: 1_000, date: .now, creditedAmount: 1_000_000_000_001, exchangeRate: 3.50),
+        Repayment(shareID: friend.id, accountID: myrBank.id, amount: 1_000, date: .now, creditedAmount: 3_500, exchangeRate: 0),
+        Repayment(shareID: friend.id, accountID: myrBank.id, amount: 1_000, date: .now, creditedAmount: 3_500, exchangeRate: -2.0),
+        Repayment(shareID: friend.id, accountID: myrBank.id, amount: 1_000, date: .now, creditedAmount: 3_500, exchangeRate: .nan),
+        Repayment(shareID: friend.id, accountID: myrBank.id, amount: 1_000, date: .now, creditedAmount: 3_500, exchangeRate: .infinity)
+    ]
+    for invalid in invalidRepayments {
+        #expect(throws: LedgerError.self) { try session.record(invalid, for: sgdExpense.id) }
+    }
+    #expect(session.ledger.purchases[0].repayments.isEmpty)
+}
+
+@Test func softDeleteAccountWithTransactionsPreservesHistoryAndBlocksLastActiveAccount() throws {
+    let bank = Account(name: "Maybank", kind: .bank, openingBalance: 50_000, currencyCode: "MYR")
+    let card = Account(name: "Grab Card", kind: .creditCard, currencyCode: "MYR")
+    let store = MemoryStore()
+    let session = try LedgerSession(
+        store: store,
+        initial: Ledger(accounts: [bank, card], currencyCode: "MYR")
+    )
+
+    let friend = Share(name: "Ali", amount: 2_000)
+    let dinner = Purchase(
+        title: "Satay", category: "Food", accountID: card.id,
+        total: 4_000, date: .now, shares: [friend]
+    )
+    try session.savePurchase(dinner)
+    try session.record(Repayment(shareID: friend.id, accountID: bank.id, amount: 2_000, date: .now), for: dinner.id)
+
+    #expect(session.ledger.canDeleteAccount(id: card.id) == true)
+    #expect(session.ledger.canDeleteAccount(id: bank.id) == true)
+
+    // Deleting an account with existing transactions succeeds via soft delete
+    try session.deleteAccount(id: card.id)
+    #expect(session.ledger.activeAccounts.map(\.id) == [bank.id])
+    #expect(session.ledger.accounts.first(where: { $0.id == card.id })?.isDeleted == true)
+    #expect(session.ledger.currency(for: card.id) == "MYR")
+    #expect(session.ledger.balance(for: card.id) == -4_000)
+    #expect(session.ledger.purchases.count == 1)
+
+    // Persisted ledger reloads and validates cleanly with historical purchase referencing soft-deleted account
+    let reloaded = try LedgerSession(store: store)
+    #expect(reloaded.ledger.activeAccounts.map(\.id) == [bank.id])
+    #expect(reloaded.ledger.purchases[0].accountID == card.id)
+
+    // Deleting an already-deleted or unknown account fails with unknownAccount
+    #expect(throws: LedgerError.unknownAccount) { try session.deleteAccount(id: card.id) }
+    #expect(throws: LedgerError.unknownAccount) { try session.deleteAccount(id: UUID()) }
+
+    // Editing a soft-deleted account fails with unknownAccount
+    var staleCard = card
+    staleCard.name = "Renamed"
+    #expect(throws: LedgerError.unknownAccount) { try session.saveAccount(staleCard) }
+
+    // Blocking deletion of the last remaining active account
+    #expect(session.ledger.canDeleteAccount(id: bank.id) == false)
+    #expect(throws: LedgerError.self) { try session.deleteAccount(id: bank.id) }
+
+    // Recreating an active account with the same name as a soft-deleted account is allowed
+    let recreated = Account(name: "grab card", kind: .creditCard, currencyCode: "MYR")
+    try session.saveAccount(recreated)
+    #expect(session.ledger.activeAccounts.count == 2)
+    #expect(session.ledger.canDeleteAccount(id: bank.id) == true)
+}

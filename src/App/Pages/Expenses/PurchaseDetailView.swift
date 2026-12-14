@@ -28,9 +28,11 @@ struct PurchaseDetailView: View {
                             systemImage: CategoryCatalog.icon(for: purchase.category)
                         )
                         LabeledContent("Paid with", value: model.accountName(purchase.accountID))
-                        LabeledContent("Your share", value: model.money(purchase.personalShare, currency: currency))
-                        LabeledContent("Owed to you", value: model.money(purchase.outstanding, currency: currency))
-                            .foregroundStyle(Color.financeAccent)
+                        if !purchase.shares.isEmpty {
+                            LabeledContent("Your share", value: model.money(purchase.personalShare, currency: currency))
+                            LabeledContent("Owed to you", value: model.money(purchase.outstanding, currency: currency))
+                                .foregroundStyle(Color.financeAccent)
+                        }
                     case .income:
                         TransactionRow(
                             title: Text(purchase.category),
@@ -174,7 +176,12 @@ struct PurchaseDetailView: View {
                 Button("Cancel", role: .cancel) {}
             } message: { payment in
                 let name = purchase.shares.first { $0.id == payment.shareID }?.name ?? "Friend"
-                Text("This removes the \(model.money(payment.amount, currency: currency)) credit to \(model.accountName(payment.accountID)) on \(payment.date, style: .date). \(name) will owe that amount again.")
+                if let credited = payment.creditedAmount {
+                    let receivingCurrency = model.accountCurrency(payment.accountID)
+                    Text("This removes the \(model.money(credited, currency: receivingCurrency)) credit to \(model.accountName(payment.accountID)) on \(payment.date, style: .date). \(name) will owe \(model.money(payment.amount, currency: currency)) again.")
+                } else {
+                    Text("This removes the \(model.money(payment.amount, currency: currency)) credit to \(model.accountName(payment.accountID)) on \(payment.date, style: .date). \(name) will owe that amount again.")
+                }
             }
             .alert("Couldn’t update transaction", isPresented: Binding(
                 get: { errorMessage != nil },
@@ -308,11 +315,21 @@ struct PurchaseDetailView: View {
             .background(Color.financeAccent.opacity(0.12), in: Circle())
             .accessibilityHidden(true)
 
+        let receivingCurrency = model.accountCurrency(payment.accountID)
+        let displayAmount = payment.creditedAmount ?? payment.amount
+        let displayCurrency = payment.creditedAmount != nil ? receivingCurrency : currency
+        let formattedDate = payment.date.formatted(.dateTime.day().month(.abbreviated))
+        let subtitle = if payment.creditedAmount != nil {
+            "\(account) · \(model.money(payment.amount, currency: currency)) · \(formattedDate)"
+        } else {
+            "\(account) · \(formattedDate)"
+        }
+
         let details = VStack(alignment: .leading, spacing: 2) {
             Text(name)
                 .font(.body.weight(.semibold))
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-            Text("\(account) · \(payment.date.formatted(.dateTime.day().month(.abbreviated)))")
+            Text(subtitle)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -320,7 +337,7 @@ struct PurchaseDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
 
         let trailing = HStack(spacing: 10) {
-            Text("+\(model.money(payment.amount, currency: currency))")
+            Text("+\(model.money(displayAmount, currency: displayCurrency))")
                 .font(.body.weight(.semibold))
                 .monospacedDigit()
                 .foregroundStyle(Color.financeAccent)
@@ -364,7 +381,7 @@ struct PurchaseDetailView: View {
 
     private func sectionTitle(for kind: Purchase.Kind) -> String {
         switch kind {
-        case .expense: "Full charge"
+        case .expense: "Expense"
         case .income: "Income"
         case .transfer: "Transfer"
         }
