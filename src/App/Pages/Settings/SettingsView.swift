@@ -3,6 +3,7 @@ import Domain
 import Foundation
 import SwiftUI
 import Infrastructure
+import UIKit
 import UniformTypeIdentifiers
 
 struct SettingsView: View {
@@ -339,76 +340,185 @@ enum RateFormat {
     }
 }
 
-private struct ExportDocument: FileDocument {
-    static let readableContentTypes: [UTType] = [.json, .commaSeparatedText]
-    let data: Data
+private enum BackupSheet: Identifiable {
+    case importer
+    case exporter(URL)
 
-    init(data: Data) { self.data = data }
-
-    init(configuration: ReadConfiguration) throws {
-        guard let bytes = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
-        data = bytes
+    var id: String {
+        switch self {
+        case .importer: "importer"
+        case .exporter(let url): "exporter:\(url.lastPathComponent)"
+        }
     }
+}
 
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
+private enum BackupAlert {
+    case confirmRestore(Ledger)
+    case restored(String)
+    case confirmClear
+    case confirmResetStep1
+    case confirmResetStep2
+    case error(String)
+
+    var title: String {
+        switch self {
+        case .confirmRestore: "Replace current ledger?"
+        case .restored: "Backup restored"
+        case .confirmClear: "Clear transactions?"
+        case .confirmResetStep1: "Reset all data?"
+        case .confirmResetStep2: "Permanently delete all ledger data?"
+        case .error: "Couldn’t complete data operation"
+        }
     }
 }
 
 @MainActor
 @Observable
 private final class BackupController {
-    var document: ExportDocument?
-    var exporting = false
-    var exportType: UTType = .json
-    var filename = ""
-    var importing = false
-    var pending: Ledger?
-    var clearing = false
-    var resetting = false
-    var confirmingReset = false
-    var statusMessage: String?
-    var errorMessage: String?
+    var sheet: BackupSheet?
+    var alert: BackupAlert?
+    private var exportedFileURL: URL?
 
-    func export(_ data: Data, type: UTType, name: String) {
-        document = ExportDocument(data: data)
-        exportType = type
-        filename = name
-        exporting = true
+    func export(_ data: Data, name: String) {
+        perform {
+            cleanupExportFile()
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("bro-finance-exports", isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let url = directory.appendingPathComponent(name)
+            try data.write(to: url, options: .atomic)
+            exportedFileURL = url
+            sheet = .exporter(url)
+        }
+    }
+
+    func cleanupExportFile() {
+        if let url = exportedFileURL {
+            try? FileManager.default.removeItem(at: url)
+            exportedFileURL = nil
+        }
     }
 
     func perform(_ action: () throws -> Void) {
         do { try action() }
-        catch { errorMessage = error.localizedDescription }
+        catch { alert = .error(error.localizedDescription) }
     }
 
-    func handleImport(_ result: Result<URL, any Error>) {
+    func presentDeferred(_ nextAlert: BackupAlert, delayMilliseconds: Int = 350) {
         Task { @MainActor in
-            // Let UIDocumentPickerViewController finish dismissing before presenting an alert.
-            try? await Task.sleep(for: .milliseconds(350))
-            do {
-                let url = try result.get()
-                let data = try await Self.readCoordinatedData(from: url)
-                pending = try LedgerBackup.parseJSON(data)
-            } catch {
-                errorMessage = error.localizedDescription
-            }
+            try? await Task.sleep(for: .milliseconds(delayMilliseconds))
+            alert = nextAlert
         }
     }
 
-    private nonisolated static func readCoordinatedData(from url: URL) async throws -> Data {
-        try await Task.detached(priority: .userInitiated) {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            var coordinatorError: NSError?
-            var readResult: Result<Data, any Error>?
-            NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &coordinatorError) { coordinatedURL in
-                readResult = Result { try Data(contentsOf: coordinatedURL) }
+    func handleImport(_ result: Result<Data, any Error>) {
+        sheet = nil
+        switch result {
+        case .success(let data):
+            do {
+                let ledger = try LedgerBackup.parseJSON(data)
+                presentDeferred(.confirmRestore(ledger))
+            } catch {
+                presentDeferred(.error(error.localizedDescription))
             }
-            if let coordinatorError { throw coordinatorError }
-            guard let readResult else { throw LedgerBackupError.unreadable }
-            return try readResult.get()
-        }.value
+        case .failure(let error):
+            presentDeferred(.error(error.localizedDescription))
+        }
+    }
+}
+
+private struct DocumentImportPicker: UIViewControllerRepresentable {
+    let contentTypes: [UTType]
+    let onPick: (Result<Data, any Error>) -> Void
+    let onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onPick: onPick, onCancel: onCancel)
+    }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        // Use asCopy: true so iOS copies the picked file into our app's temporary Inbox
+        // instead of resolving a FileProvider security-scoped bookmark in-place.
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: contentTypes, asCopy: true)
+        picker.allowsMultipleSelection = false
+        picker.shouldShowFileExtensions = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onPick: (Result<Data, any Error>) -> Void
+        let onCancel: () -> Void
+
+        init(onPick: @escaping (Result<Data, any Error>) -> Void, onCancel: @escaping () -> Void) {
+            self.onPick = onPick
+            self.onCancel = onCancel
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            guard let url = urls.first else {
+                onPick(.failure(LedgerBackupError.unreadable))
+                return
+            }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+                if !scoped && url.path.contains("/tmp/") {
+                    try? FileManager.default.removeItem(at: url)
+                }
+            }
+            do {
+                var coordinatorError: NSError?
+                var readResult: Result<Data, any Error>?
+                NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &coordinatorError) { coordinatedURL in
+                    readResult = Result { try Data(contentsOf: coordinatedURL) }
+                }
+                if let coordinatorError { throw coordinatorError }
+                guard let readResult else { throw LedgerBackupError.unreadable }
+                onPick(.success(try readResult.get()))
+            } catch {
+                onPick(.failure(error))
+            }
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            onCancel()
+        }
+    }
+}
+
+private struct DocumentExportPicker: UIViewControllerRepresentable {
+    let url: URL
+    let onFinish: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onFinish: onFinish)
+    }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onFinish: () -> Void
+
+        init(onFinish: @escaping () -> Void) {
+            self.onFinish = onFinish
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            onFinish()
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            onFinish()
+        }
     }
 }
 
@@ -422,20 +532,20 @@ private struct BackupSection: View {
                 backup.perform {
                     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
                     let data = try LedgerBackup.exportJSON(model.ledger, appVersion: version)
-                    backup.export(data, type: .json, name: LedgerBackup.backupFilename())
+                    backup.export(data, name: LedgerBackup.backupFilename())
                 }
             }
             .accessibilityIdentifier("settings.exportBackup")
             Button("Export Transactions (CSV)") {
                 backup.export(Data(LedgerBackup.exportCSV(model.ledger).utf8),
-                              type: .commaSeparatedText, name: LedgerBackup.csvFilename())
+                              name: LedgerBackup.csvFilename())
             }
             .accessibilityIdentifier("settings.exportCSV")
-            Button("Restore Backup") { backup.importing = true }
+            Button("Restore Backup") { backup.sheet = .importer }
                 .accessibilityIdentifier("settings.restoreBackup")
-            Button("Clear transactions", role: .destructive) { backup.clearing = true }
+            Button("Clear transactions", role: .destructive) { backup.alert = .confirmClear }
                 .accessibilityIdentifier("settings.clearTransactions")
-            Button("Reset all data", role: .destructive) { backup.resetting = true }
+            Button("Reset all data", role: .destructive) { backup.alert = .confirmResetStep1 }
                 .accessibilityIdentifier("settings.resetAllData")
         } header: {
             Text("Data & Backup")
@@ -452,71 +562,78 @@ private struct BackupPresentations: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .fileExporter(isPresented: $backup.exporting, document: backup.document,
-                          contentType: backup.exportType, defaultFilename: backup.filename) { result in
-                backup.document = nil
-                if case .failure(let error) = result {
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(350))
-                        backup.errorMessage = error.localizedDescription
+            .sheet(item: $backup.sheet, onDismiss: {
+                backup.cleanupExportFile()
+            }) { sheet in
+                switch sheet {
+                case .importer:
+                    DocumentImportPicker(
+                        contentTypes: [.json, .plainText, .data],
+                        onPick: { backup.handleImport($0) },
+                        onCancel: { backup.sheet = nil }
+                    )
+                    .ignoresSafeArea()
+                case .exporter(let url):
+                    DocumentExportPicker(url: url) {
+                        backup.sheet = nil
                     }
+                    .ignoresSafeArea()
                 }
             }
-            .fileImporter(isPresented: $backup.importing, allowedContentTypes: [.json, .plainText, .data]) { result in
-                backup.handleImport(result)
-            }
-            .alert("Replace current ledger?", isPresented: Binding(
-                get: { backup.pending != nil }, set: { if !$0 { backup.pending = nil } }
-            ), presenting: backup.pending) { ledger in
-                Button("Restore", role: .destructive) {
-                    backup.perform {
-                        try model.replaceLedger(ledger)
-                        backup.statusMessage = "Restored \(ledger.accounts.count) accounts, \(ledger.purchases.count) transactions, \(ledger.budgets.count) budgets and \(ledger.schedules.count) schedules."
+            .alert(backup.alert?.title ?? "", isPresented: Binding(
+                get: { backup.alert != nil },
+                set: { if !$0 { backup.alert = nil } }
+            ), presenting: backup.alert) { current in
+                switch current {
+                case .confirmRestore(let ledger):
+                    Button("Restore", role: .destructive) {
+                        do {
+                            try model.replaceLedger(ledger)
+                            backup.presentDeferred(
+                                .restored("Restored \(ledger.accounts.count) accounts, \(ledger.purchases.count) transactions, \(ledger.budgets.count) budgets and \(ledger.schedules.count) schedules."),
+                                delayMilliseconds: 250
+                            )
+                        } catch {
+                            backup.presentDeferred(.error(error.localizedDescription), delayMilliseconds: 250)
+                        }
                     }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: { ledger in
-                Text("The backup contains \(ledger.accounts.count) accounts, \(ledger.purchases.count) transactions, \(ledger.budgets.count) budgets and \(ledger.schedules.count) schedules. It will replace all current ledger data.")
-            }
-            .alert("Backup restored", isPresented: Binding(
-                get: { backup.statusMessage != nil }, set: { if !$0 { backup.statusMessage = nil } }
-            )) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(backup.statusMessage ?? "")
-            }
-            .alert("Clear transactions?", isPresented: $backup.clearing) {
-                Button("Clear transactions", role: .destructive) { backup.perform { try model.clearTransactions() } }
+                    Button("Cancel", role: .cancel) {}
+                case .restored:
+                    Button("OK", role: .cancel) {}
+                case .confirmClear:
+                    Button("Clear transactions", role: .destructive) {
+                        backup.perform { try model.clearTransactions() }
+                    }
                     .accessibilityIdentifier("settings.clearTransactionsConfirm")
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Delete all transactions, splits and repayments. Accounts, opening balances, schedules, categories and settings will stay.")
-            }
-            .alert("Reset all data?", isPresented: $backup.resetting) {
-                Button("Continue", role: .destructive) {
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(250))
-                        backup.confirmingReset = true
+                    Button("Cancel", role: .cancel) {}
+                case .confirmResetStep1:
+                    Button("Continue", role: .destructive) {
+                        backup.presentDeferred(.confirmResetStep2, delayMilliseconds: 250)
                     }
+                    Button("Cancel", role: .cancel) {}
+                case .confirmResetStep2:
+                    Button("Reset all data", role: .destructive) {
+                        backup.perform { try model.replaceLedger(AppModel.freshLedger(currency: model.currencyCode)) }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                case .error:
+                    Button("OK", role: .cancel) {}
                 }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("This will delete all accounts, transactions, schedules, categories and exchange rates. Export a backup first if you want to keep them.")
-            }
-            .alert("Permanently delete all ledger data?", isPresented: $backup.confirmingReset) {
-                Button("Reset all data", role: .destructive) {
-                    backup.perform { try model.replaceLedger(AppModel.freshLedger(currency: model.currencyCode)) }
+            } message: { current in
+                switch current {
+                case .confirmRestore(let ledger):
+                    Text("The backup contains \(ledger.accounts.count) accounts, \(ledger.purchases.count) transactions, \(ledger.budgets.count) budgets and \(ledger.schedules.count) schedules. It will replace all current ledger data.")
+                case .restored(let summary):
+                    Text(summary)
+                case .confirmClear:
+                    Text("Delete all transactions, splits and repayments. Accounts, opening balances, schedules, categories and settings will stay.")
+                case .confirmResetStep1:
+                    Text("This will delete all accounts, transactions, schedules, categories and exchange rates. Export a backup first if you want to keep them.")
+                case .confirmResetStep2:
+                    Text("Start over with four default accounts in \(model.currencyCode), default categories and month start day 1. This cannot be undone.")
+                case .error(let message):
+                    Text(message)
                 }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Start over with four default accounts in \(model.currencyCode), default categories and month start day 1. This cannot be undone.")
-            }
-            .alert("Couldn’t complete data operation", isPresented: Binding(
-                get: { backup.errorMessage != nil }, set: { if !$0 { backup.errorMessage = nil } }
-            )) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(backup.errorMessage ?? "")
             }
     }
 }
