@@ -33,6 +33,9 @@ public extension Ledger {
             case .expense:
                 paid += Int128(purchase.total)
                 spent += Int128(purchase.netCost)
+                if purchase.repaymentSurplus > 0 {
+                    income += Int128(purchase.repaymentSurplus)
+                }
             case .income:
                 income += Int128(purchase.total)
             case .transfer:

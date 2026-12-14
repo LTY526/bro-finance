@@ -77,11 +77,17 @@ public struct Ledger: Codable, Sendable, Equatable {
         guard old.revision == purchase.revision, old.repayments == purchase.repayments else {
             throw LedgerError.staleEdit
         }
-        if !old.repayments.isEmpty,
-           old.kind != purchase.kind || old.destinationAccountID != purchase.destinationAccountID ||
-           old.shares != purchase.shares || old.splitMethod != purchase.splitMethod || old.total != purchase.total ||
-           old.accountID != purchase.accountID || old.date != purchase.date {
-            throw old.paymentBlock
+        if !old.repayments.isEmpty {
+            let lockedFieldChanged = old.kind != purchase.kind ||
+                old.destinationAccountID != purchase.destinationAccountID ||
+                old.total != purchase.total ||
+                old.accountID != purchase.accountID ||
+                old.date != purchase.date
+            let updatedShareIDs = Set(purchase.shares.map(\.id))
+            let removedRepaidFriend = old.repayments.contains { !updatedShareIDs.contains($0.shareID) }
+            if lockedFieldChanged || removedRepaidFriend {
+                throw old.paymentBlock
+            }
         }
         purchases[index] = purchase
         purchases[index].revision = UUID()
@@ -99,14 +105,31 @@ public struct Ledger: Codable, Sendable, Equatable {
         retiredIDs.insert(id)
     }
 
-    package mutating func record(_ payment: Repayment, for id: UUID) throws {
+    package mutating func record(_ payment: Repayment, for id: UUID, settleShare: Bool = false) throws {
         let index = try index(of: id)
         if let existing = purchases[index].repayments.first(where: { $0.id == payment.id }) {
             guard existing == payment else { throw LedgerError.duplicatePayment }
+            if settleShare, let shareIndex = purchases[index].shares.firstIndex(where: { $0.id == payment.shareID }),
+               !purchases[index].shares[shareIndex].isSettled {
+                purchases[index].shares[shareIndex].isSettled = true
+                purchases[index].revision = UUID()
+            }
             return
         }
         guard !retiredIDs.contains(payment.id) else { throw LedgerError.duplicatePayment }
         purchases[index].repayments.append(payment)
+        if settleShare, let shareIndex = purchases[index].shares.firstIndex(where: { $0.id == payment.shareID }) {
+            purchases[index].shares[shareIndex].isSettled = true
+        }
+        purchases[index].revision = UUID()
+    }
+
+    package mutating func setSettled(_ settled: Bool, for shareID: UUID, in purchaseID: UUID) throws {
+        let index = try index(of: purchaseID)
+        guard let shareIndex = purchases[index].shares.firstIndex(where: { $0.id == shareID }) else {
+            throw LedgerError.invalid("This friend share no longer exists on the purchase.")
+        }
+        purchases[index].shares[shareIndex].isSettled = settled
         purchases[index].revision = UUID()
     }
 
@@ -115,7 +138,11 @@ public struct Ledger: Codable, Sendable, Equatable {
         guard let row = purchases[index].repayments.firstIndex(where: { $0.id == repaymentID }) else {
             throw LedgerError.unknownPayment
         }
+        let shareID = purchases[index].repayments[row].shareID
         purchases[index].repayments.remove(at: row)
+        if let shareIndex = purchases[index].shares.firstIndex(where: { $0.id == shareID }) {
+            purchases[index].shares[shareIndex].isSettled = false
+        }
         retiredIDs.insert(repaymentID)
         purchases[index].revision = UUID()
     }
@@ -123,6 +150,7 @@ public struct Ledger: Codable, Sendable, Equatable {
 
 private extension Purchase {
     var paymentBlock: LedgerError {
-        .linkedPayments(friends: shares.filter { remaining(for: $0.id) < $0.amount }.map(\.name))
+        let repaidShareIDs = Set(repayments.map(\.shareID))
+        return .linkedPayments(friends: shares.filter { repaidShareIDs.contains($0.id) }.map(\.name))
     }
 }

@@ -1,14 +1,28 @@
 import Foundation
 
 public struct Share: Identifiable, Codable, Sendable, Equatable {
+    private enum CodingKeys: String, CodingKey {
+        case id, name, amount, isSettled
+    }
+
     public let id: UUID
     public var name: String
     public var amount: Int64
+    public var isSettled: Bool
 
-    public init(id: UUID = UUID(), name: String, amount: Int64) {
+    public init(id: UUID = UUID(), name: String, amount: Int64, isSettled: Bool = false) {
         self.id = id
         self.name = name
         self.amount = amount
+        self.isSettled = isSettled
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        amount = try container.decode(Int64.self, forKey: .amount)
+        isSettled = try container.decodeIfPresent(Bool.self, forKey: .isSettled) ?? false
     }
 }
 
@@ -115,20 +129,38 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
     public var netCost: Int64 {
         switch kind {
         case .expense:
-            Int64(clamping: Int128(total) - Int128(repaidTotal))
+            max(0, Int64(clamping: Int128(total) - Int128(repaidTotal)))
+        case .income, .transfer:
+            0
+        }
+    }
+
+    public var repaymentSurplus: Int64 {
+        switch kind {
+        case .expense:
+            max(0, Int64(clamping: Int128(repaidTotal) - Int128(total)))
         case .income, .transfer:
             0
         }
     }
 
     public var outstanding: Int64 {
-        Int64(clamping: repayments.reduce(friendsTotal) { $0 - Int128($1.amount) })
+        Int64(clamping: shares.reduce(Int128(0)) { $0 + Int128(remaining(for: $1.id)) })
+    }
+
+    public func repaid(for shareID: UUID) -> Int64 {
+        Int64(clamping: repayments.lazy.filter { $0.shareID == shareID }
+            .reduce(Int128(0)) { $0 + Int128($1.amount) })
     }
 
     public func remaining(for shareID: UUID) -> Int64 {
+        guard let share = shares.first(where: { $0.id == shareID }), !share.isSettled else { return 0 }
+        return max(0, Int64(clamping: Int128(share.amount) - Int128(repaid(for: shareID))))
+    }
+
+    public func overpaid(for shareID: UUID) -> Int64 {
         guard let share = shares.first(where: { $0.id == shareID }) else { return 0 }
-        return Int64(clamping: repayments.lazy.filter { $0.shareID == shareID }
-            .reduce(Int128(share.amount)) { $0 - Int128($1.amount) })
+        return max(0, Int64(clamping: Int128(repaid(for: shareID)) - Int128(share.amount)))
     }
 
     func validate(accounts: Set<UUID>, ids: inout Set<UUID>) throws {
@@ -170,7 +202,7 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
             }
         }
         var names: Set<String> = ["you"]
-        var unpaid: [UUID: Int64] = [:]
+        var shareIDs = Set<UUID>()
         for share in shares {
             let name = share.name.trimmed.lowercased()
             guard !name.isEmpty, names.insert(name).inserted else {
@@ -179,18 +211,16 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
             guard ids.insert(share.id).inserted, (1...total).contains(share.amount) else {
                 throw LedgerError.invalid("Each friend needs a separate share with a positive amount.")
             }
-            unpaid[share.id] = share.amount
+            shareIDs.insert(share.id)
         }
         for payment in repayments {
             guard ids.insert(payment.id).inserted, accounts.contains(payment.accountID),
                   payment.date.timeIntervalSinceReferenceDate.isFinite else {
                 throw LedgerError.invalid("Check the repayment ID, date and receiving account.")
             }
-            guard let left = unpaid[payment.shareID], payment.amount > 0 else {
-                throw LedgerError.invalid("Choose a friend and enter a positive payment within their unpaid share.")
+            guard shareIDs.contains(payment.shareID), (1...moneyLimit).contains(payment.amount) else {
+                throw LedgerError.invalid("Choose a friend and enter a positive payment within the amount limit.")
             }
-            guard payment.amount <= left else { throw LedgerError.overpayment }
-            unpaid[payment.shareID] = left - payment.amount
         }
     }
 }

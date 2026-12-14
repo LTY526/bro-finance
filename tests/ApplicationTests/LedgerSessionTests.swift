@@ -69,14 +69,11 @@ private struct Fixture {
     #expect(session.ledger.purchases[0].title == "Dinner")
     let paid = session.ledger.purchases[0]
     var edited = paid
-    edited.splitMethod = .custom
+    edited.shares = []
     #expect(throws: LedgerError.linkedPayments(friends: ["A"])) { try session.savePurchase(edited) }
     edited = paid
-    edited.shares[0].amount = 600
-    #expect(throws: LedgerError.self) { try session.savePurchase(edited) }
-    edited = paid
     edited.total = 1200
-    #expect(throws: LedgerError.self) { try session.savePurchase(edited) }
+    #expect(throws: LedgerError.linkedPayments(friends: ["A"])) { try session.savePurchase(edited) }
     try session.undo(repaymentID: payment.id, for: f.bill.id)
     #expect(throws: LedgerError.self) { try session.savePurchase(paid) }
     var unpaid = session.ledger.purchases[0]
@@ -95,7 +92,7 @@ private struct Fixture {
     try f.session.record(f.payment(300), for: f.bill.id)
     let before = f.session.ledger
     for payment in [
-        f.payment(401), f.payment(0), f.payment(-1), f.payment(.max),
+        f.payment(1_000_000_000_001), f.payment(0), f.payment(-1), f.payment(.max),
         Repayment(shareID: UUID(), accountID: f.card.id, amount: 10, date: .now),
         Repayment(shareID: f.friend.id, accountID: UUID(), amount: 10, date: .now)
     ] {
@@ -183,7 +180,6 @@ private struct Fixture {
     #expect(open.remaining == 375)
     #expect(session.ledger.balance(for: bank.id) == 325)
     #expect(session.ledger.balance(for: f.card.id) == -2_000)
-    #expect(throws: LedgerError.overpayment) { try session.record(f.payment(376), for: f.bill.id) }
     try session.record(f.payment(375), for: f.bill.id)
     #expect(session.ledger.outstandingShares.isEmpty)
     try session.undo(repaymentID: first.id, for: f.bill.id)
@@ -426,4 +422,197 @@ private struct Fixture {
         #expect(throws: LedgerError.self) { try LedgerSession(store: store) }
     }
     #expect(session.ledger == before)
+}
+
+@Test func settleAndReopenPartialShare() throws {
+    let f = try Fixture()
+    let session = f.session
+    let partial = f.payment(500)
+    try session.record(partial, for: f.bill.id)
+    #expect(session.ledger.outstanding == 200)
+    #expect(session.ledger.purchases[0].netCost == 500)
+
+    try session.setSettled(true, shareID: f.friend.id, for: f.bill.id)
+    let settledBill = session.ledger.purchases[0]
+    #expect(settledBill.shares[0].isSettled == true)
+    #expect(settledBill.shares[0].amount == 700)
+    #expect(settledBill.remaining(for: f.friend.id) == 0)
+    #expect(settledBill.outstanding == 0)
+    #expect(settledBill.netCost == 500)
+    #expect(session.ledger.outstanding == 0)
+    #expect(session.ledger.outstandingShares.isEmpty)
+
+    try session.setSettled(false, shareID: f.friend.id, for: f.bill.id)
+    let reopenedBill = session.ledger.purchases[0]
+    #expect(reopenedBill.shares[0].isSettled == false)
+    #expect(reopenedBill.remaining(for: f.friend.id) == 200)
+    #expect(reopenedBill.outstanding == 200)
+    #expect(session.ledger.outstandingShares.count == 1)
+
+    // Invalid IDs fail cleanly without altering state
+    #expect(throws: LedgerError.unknownPurchase) {
+        try session.setSettled(true, shareID: f.friend.id, for: UUID())
+    }
+    #expect(throws: LedgerError.self) {
+        try session.setSettled(true, shareID: UUID(), for: f.bill.id)
+    }
+
+    // Undoing a repayment on a settled share clears isSettled
+    try session.setSettled(true, shareID: f.friend.id, for: f.bill.id)
+    #expect(session.ledger.purchases[0].shares[0].isSettled == true)
+    try session.undo(repaymentID: partial.id, for: f.bill.id)
+    #expect(session.ledger.purchases[0].shares[0].isSettled == false)
+    #expect(session.ledger.purchases[0].remaining(for: f.friend.id) == 700)
+    #expect(session.ledger.outstanding == 700)
+}
+
+@Test func atomicRecordWithSettleShare() throws {
+    let f = try Fixture()
+    let session = f.session
+    let partial = f.payment(500)
+    try session.record(partial, for: f.bill.id, settleShare: true)
+
+    let bill = session.ledger.purchases[0]
+    #expect(bill.repayments == [partial])
+    #expect(bill.shares[0].isSettled == true)
+    #expect(bill.remaining(for: f.friend.id) == 0)
+    #expect(bill.outstanding == 0)
+    #expect(bill.netCost == 500)
+    #expect(session.ledger.outstandingShares.isEmpty)
+
+    // Idempotent retry succeeds without duplicating payment
+    try session.record(partial, for: f.bill.id, settleShare: true)
+    #expect(session.ledger.purchases[0].repayments.count == 1)
+
+    // Undo clears isSettled so full share reopens
+    try session.undo(repaymentID: partial.id, for: f.bill.id)
+    #expect(session.ledger.purchases[0].shares[0].isSettled == false)
+    #expect(session.ledger.purchases[0].remaining(for: f.friend.id) == 700)
+}
+
+@Test func overpaymentWithinBillTotalReducesNetCostWithoutIncome() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    let jan15 = try #require(calendar.date(from: DateComponents(year: 2026, month: 1, day: 15, hour: 12)))
+
+    let card = Account(name: "Card", kind: .creditCard)
+    let bank = Account(name: "Bank", kind: .bank)
+    let session = try LedgerSession(store: MemoryStore())
+    try session.saveAccount(card)
+    try session.saveAccount(bank)
+
+    let alice = Share(name: "Alice", amount: 2_500)
+    let bob = Share(name: "Bob", amount: 2_500)
+    let bill = Purchase(title: "Dinner", category: "Food", accountID: card.id,
+                        total: 10_000, date: jan15, shares: [alice, bob], splitMethod: .custom)
+    try session.savePurchase(bill)
+
+    let overpay = Repayment(shareID: alice.id, accountID: bank.id, amount: 3_500, date: jan15)
+    try session.record(overpay, for: bill.id)
+
+    let updated = session.ledger.purchases[0]
+    #expect(session.ledger.balance(for: bank.id) == 3_500)
+    #expect(session.ledger.balance(for: card.id) == -10_000)
+    #expect(updated.overpaid(for: alice.id) == 1_000)
+    #expect(updated.remaining(for: alice.id) == 0)
+    #expect(updated.remaining(for: bob.id) == 2_500)
+    #expect(updated.outstanding == 2_500)
+    #expect(updated.netCost == 6_500)
+    #expect(updated.repaymentSurplus == 0)
+
+    let summary = session.ledger.summary(in: jan15, calendar: calendar)
+    #expect(summary.spent == 6_500)
+    #expect(summary.income == 0)
+    #expect(summary.balance == -6_500)
+}
+
+@Test func overpaymentPastBillTotalFlowsSurplusIntoMonthlyIncome() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    let jan15 = try #require(calendar.date(from: DateComponents(year: 2026, month: 1, day: 15, hour: 12)))
+
+    let card = Account(name: "Card", kind: .creditCard)
+    let bank = Account(name: "Bank", kind: .bank)
+    let session = try LedgerSession(store: MemoryStore())
+    try session.saveAccount(card)
+    try session.saveAccount(bank)
+
+    let alice = Share(name: "Alice", amount: 5_000)
+    let bill = Purchase(title: "Dinner", category: "Food", accountID: card.id,
+                        total: 10_000, date: jan15, shares: [alice], splitMethod: .equal)
+    try session.savePurchase(bill)
+
+    let bigOverpay = Repayment(shareID: alice.id, accountID: bank.id, amount: 12_000, date: jan15)
+    try session.record(bigOverpay, for: bill.id)
+
+    let updated = session.ledger.purchases[0]
+    #expect(updated.netCost == 0)
+    #expect(updated.repaymentSurplus == 2_000)
+    #expect(updated.overpaid(for: alice.id) == 7_000)
+    #expect(updated.remaining(for: alice.id) == 0)
+    #expect(session.ledger.balance(for: bank.id) == 12_000)
+    #expect(session.ledger.balance(for: card.id) == -10_000)
+
+    let summary = session.ledger.summary(in: jan15, calendar: calendar)
+    #expect(summary.paid == 10_000)
+    #expect(summary.spent == 0)
+    #expect(summary.income == 2_000)
+    #expect(summary.balance == 2_000)
+}
+
+@Test func repaidExpenseAllowsSplitEditsKeepingRepaidFriends() throws {
+    let card = Account(name: "Card", kind: .creditCard)
+    let bank = Account(name: "Bank", kind: .bank)
+    let session = try LedgerSession(store: MemoryStore())
+    try session.saveAccount(card)
+    try session.saveAccount(bank)
+
+    let alice = Share(name: "Alice", amount: 3_000)
+    let bob = Share(name: "Bob", amount: 3_000)
+    let bill = Purchase(title: "Dinner", category: "Food", accountID: card.id,
+                        total: 10_000, date: .now, shares: [alice, bob], splitMethod: .custom)
+    try session.savePurchase(bill)
+
+    let alicePayment = Repayment(shareID: alice.id, accountID: bank.id, amount: 2_000, date: .now)
+    try session.record(alicePayment, for: bill.id)
+
+    // Adjusting Alice's share, removing unpaid Bob, adding Charlie, and switching splitMethod succeeds
+    var adjusted = session.ledger.purchases[0]
+    adjusted.shares = [
+        Share(id: alice.id, name: "Alice", amount: 4_000),
+        Share(name: "Charlie", amount: 2_000)
+    ]
+    adjusted.splitMethod = .custom
+    try session.savePurchase(adjusted)
+    #expect(session.ledger.purchases[0].shares.map(\.name) == ["Alice", "Charlie"])
+    #expect(session.ledger.purchases[0].remaining(for: alice.id) == 2_000)
+    #expect(session.ledger.purchases[0].outstanding == 4_000)
+
+    // Switching to equal split while keeping repaid Alice succeeds
+    var equalAdjusted = session.ledger.purchases[0]
+    equalAdjusted.shares = [Share(id: alice.id, name: "Alice", amount: 5_000)]
+    equalAdjusted.splitMethod = .equal
+    try session.savePurchase(equalAdjusted)
+    #expect(session.ledger.purchases[0].splitMethod == .equal)
+    #expect(session.ledger.purchases[0].remaining(for: alice.id) == 3_000)
+
+    // Removing repaid Alice still throws paymentBlock
+    var removingAlice = session.ledger.purchases[0]
+    removingAlice.shares = [Share(name: "Charlie", amount: 5_000)]
+    #expect(throws: LedgerError.linkedPayments(friends: ["Alice"])) {
+        try session.savePurchase(removingAlice)
+    }
+
+    // Core locked fields (total, accountID, date, kind, destinationAccountID) remain locked
+    let current = session.ledger.purchases[0]
+    var changedAccount = current
+    changedAccount.accountID = bank.id
+    #expect(throws: LedgerError.linkedPayments(friends: ["Alice"])) {
+        try session.savePurchase(changedAccount)
+    }
+    var changedDate = current
+    changedDate.date = current.date.addingTimeInterval(3600)
+    #expect(throws: LedgerError.linkedPayments(friends: ["Alice"])) {
+        try session.savePurchase(changedDate)
+    }
 }

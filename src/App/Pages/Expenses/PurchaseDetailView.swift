@@ -58,8 +58,33 @@ struct PurchaseDetailView: View {
                 if purchase.kind == .expense, !purchase.shares.isEmpty {
                     Section("Friends") {
                         ForEach(purchase.shares.enumerated(), id: \.element.id) { index, share in
+                            let repaid = purchase.repaid(for: share.id)
                             let remaining = purchase.remaining(for: share.id)
-                            friendRow(share: share, index: index, remaining: remaining)
+                            let overpaid = purchase.overpaid(for: share.id)
+                            friendRow(share: share, index: index, repaid: repaid, remaining: remaining, overpaid: overpaid)
+                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                    if remaining > 0 {
+                                        Button("Settle", systemImage: "checkmark.circle") {
+                                            do {
+                                                try model.setSettled(true, shareID: share.id, for: purchaseID)
+                                            } catch {
+                                                errorMessage = error.localizedDescription
+                                            }
+                                        }
+                                        .tint(Color.financeAccent)
+                                        .accessibilityIdentifier("detail.settle.\(index)")
+                                    } else if share.isSettled && repaid < share.amount {
+                                        Button("Reopen", systemImage: "arrow.uturn.backward") {
+                                            do {
+                                                try model.setSettled(false, shareID: share.id, for: purchaseID)
+                                            } catch {
+                                                errorMessage = error.localizedDescription
+                                            }
+                                        }
+                                        .tint(.orange)
+                                        .accessibilityIdentifier("detail.reopen.\(index)")
+                                    }
+                                }
                         }
                     }
                     .listRowBackground(Color.financeCard)
@@ -80,7 +105,7 @@ struct PurchaseDetailView: View {
                     } header: {
                         Text("Repayments")
                     } footer: {
-                        Text("Undo all repayments listed here before changing the split or deleting this expense. You can still edit the title and category.")
+                        Text("Undo a friend’s repayments before removing them from the split, or undo all repayments before deleting this expense.")
                     }
                     .listRowBackground(Color.financeCard)
                 }
@@ -152,13 +177,13 @@ struct PurchaseDetailView: View {
     }
 
     @ViewBuilder
-    private func friendRow(share: Share, index: Int, remaining: Int64) -> some View {
+    private func friendRow(share: Share, index: Int, repaid: Int64, remaining: Int64, overpaid: Int64) -> some View {
         let isPaid = remaining == 0
         let left = HStack(spacing: 8) {
             Text(share.name)
                 .font(.body.weight(.semibold))
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-            friendStatusPill(share: share, remaining: remaining)
+            friendStatusPill(share: share, repaid: repaid, remaining: remaining, overpaid: overpaid)
         }
         let right = HStack(spacing: 10) {
             Text(model.money(share.amount))
@@ -203,8 +228,36 @@ struct PurchaseDetailView: View {
     }
 
     @ViewBuilder
-    private func friendStatusPill(share: Share, remaining: Int64) -> some View {
-        if remaining == 0 {
+    private func friendStatusPill(share: Share, repaid: Int64, remaining: Int64, overpaid: Int64) -> some View {
+        if overpaid > 0 {
+            HStack(spacing: 3) {
+                Image(systemName: "checkmark")
+                    .font(.caption2.weight(.bold))
+                    .accessibilityHidden(true)
+                Text("Paid +\(model.money(overpaid))")
+                    .font(.caption.weight(.semibold))
+                    .accessibilityLabel("Paid in full, \(model.money(overpaid)) extra")
+            }
+            .foregroundStyle(Color.financeAccent)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Color.financeAccent.opacity(0.14), in: Capsule())
+            .fixedSize()
+        } else if remaining == 0 && share.isSettled && repaid < share.amount {
+            HStack(spacing: 3) {
+                Image(systemName: "checkmark")
+                    .font(.caption2.weight(.bold))
+                    .accessibilityHidden(true)
+                Text("Settled")
+                    .font(.caption.weight(.semibold))
+                    .accessibilityLabel("Settled")
+            }
+            .foregroundStyle(Color.teal)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Color.teal.opacity(0.14), in: Capsule())
+            .fixedSize()
+        } else if remaining == 0 {
             HStack(spacing: 3) {
                 Image(systemName: "checkmark")
                     .font(.caption2.weight(.bold))

@@ -44,6 +44,7 @@ private struct RepaymentForm: View {
     @State private var amount: String
     @State private var accountID: UUID
     @State private var date = Date.now
+    @State private var settleRemaining = false
     @State private var saved = false
     @State private var saveError: String?
 
@@ -57,7 +58,8 @@ private struct RepaymentForm: View {
     var body: some View {
         let remaining = purchase.remaining(for: share.id)
         let cents = MoneyInput.parse(amount)
-        let valid = cents.map { $0 > 0 && $0 <= remaining } ?? false
+        let valid = cents.map { $0 > 0 && $0 <= 1_000_000_000_000 } ?? false
+        let isPartial = cents.map { $0 > 0 && $0 < remaining } ?? false
         Form {
             Section {
                 TransactionRow(
@@ -85,6 +87,11 @@ private struct RepaymentForm: View {
                     if focused { KeyboardDismissButton { focused = false } }
                 }
                 .padding(.vertical, 8)
+                if let cents, cents > 0, cents < remaining {
+                    Toggle("Settle remaining (\(model.money(remaining - cents)))", isOn: $settleRemaining)
+                        .tint(Color.financeAccent)
+                        .accessibilityIdentifier("repayment.settleRemaining")
+                }
                 AccountPicker(title: "Received in", selection: $accountID)
                     .accessibilityIdentifier("repayment.account")
                 DatePicker("Date", selection: $date, displayedComponents: .date)
@@ -92,12 +99,15 @@ private struct RepaymentForm: View {
             } header: {
                 Text("Amount received")
             } footer: {
-                if remaining == 0 {
-                    Text("This share is paid in full.")
+                if !valid {
+                    if remaining == 0 && (cents ?? 0) == 0 {
+                        Text("This share is paid in full.")
+                    } else {
+                        Text("Enter an amount above zero with up to two decimal places.")
+                    }
                 } else if let cents, cents > remaining {
-                    Text("Enter no more than \(model.money(remaining)).")
-                } else if !valid {
-                    Text("Enter an amount above zero with up to two decimal places.")
+                    Text("Includes \(model.money(cents - remaining)) extra (reduces your cost on this bill).")
+                        .foregroundStyle(Color.financeAccent)
                 }
             }
             .listRowBackground(Color.financeCard)
@@ -114,7 +124,7 @@ private struct RepaymentForm: View {
                         amount: cents, date: date
                     )
                     do {
-                        try model.record(repayment, for: purchase.id)
+                        try model.record(repayment, for: purchase.id, settleShare: isPartial && settleRemaining)
                         saved = true
                         dismiss()
                     } catch {
