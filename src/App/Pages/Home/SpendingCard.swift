@@ -4,13 +4,14 @@ import SwiftUI
 struct SpendingCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.calendar) private var calendar
+    @Environment(\.dynamicTypeSize) private var typeSize
     let summary: MonthSummary
     @Binding var selectedMonth: Date?
     let month: Date
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 2) {
                 Text(month.formatted(.dateTime.month(.wide).year()))
                     .font(.headline)
                     .accessibilityIdentifier("home.month")
@@ -18,33 +19,42 @@ struct SpendingCard: View {
                 monthButton(-1)
                 monthButton(1)
             }
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text("Your spending")
-                    .font(.subheadline.weight(.medium))
+                    .font(.footnote.weight(.medium))
                     .foregroundStyle(.white.opacity(0.78))
                 Text(model.money(summary.spent))
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                    .font(.system(.title, design: .rounded, weight: .bold))
                     .fontWidth(.expanded)
                     .monospacedDigit()
-                    .minimumScaleFactor(0.55)
+                    .minimumScaleFactor(0.6)
                     .lineLimit(1)
                     .foregroundStyle(Color("Lime"))
                     .accessibilityIdentifier("home.spent")
                     .contentTransition(.numericText())
-                if summary.income > 0 {
-                    Text("Income · +\(model.money(summary.income))")
-                        .font(.footnote.weight(.medium))
-                        .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.82))
-                        .padding(.top, 2)
-                        .accessibilityIdentifier("home.income")
-                }
+            }
+            Divider().overlay(.white.opacity(0.16))
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                metric(
+                    "Your income",
+                    value: model.money(summary.income),
+                    color: .white,
+                    identifier: "home.income"
+                )
+                metric(
+                    "Balance",
+                    value: balanceText,
+                    color: summary.balance > 0 ? Color("Lime") : .white,
+                    identifier: "home.balance"
+                )
             }
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 22)
-        .padding(.top, 12)
-        .padding(.bottom, 22)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
         .background {
             ZStack(alignment: .trailing) {
                 Color("Evergreen")
@@ -52,13 +62,34 @@ struct SpendingCard: View {
                     .resizable()
                     .scaledToFit()
                     .foregroundStyle(.white.opacity(0.042))
-                    .frame(width: 228)
+                    .frame(width: 196)
                     .rotationEffect(.degrees(-12))
-                    .offset(x: 70)
+                    .offset(x: 64)
                     .accessibilityHidden(true)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
+    }
+
+    private var balanceText: String {
+        summary.balance > 0 ? "+\(model.money(summary.balance))" : model.money(summary.balance)
+    }
+
+    private func metric(_ title: LocalizedStringKey, value: String, color: Color, identifier: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.white.opacity(0.75))
+            Text(value)
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+                .minimumScaleFactor(0.7)
+                .lineLimit(1)
+                .foregroundStyle(color)
+                .accessibilityIdentifier(identifier)
+                .contentTransition(.numericText())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func monthButton(_ delta: Int) -> some View {
@@ -68,9 +99,9 @@ struct SpendingCard: View {
             selectedMonth = calendar.isDate(next, equalTo: .now, toGranularity: .month) ? nil : next
         } label: {
             Image(systemName: delta < 0 ? "chevron.left" : "chevron.right")
-                .font(.subheadline.weight(.bold))
-                .frame(width: 44, height: 44)
-                .background(.white.opacity(0.1), in: Circle().inset(by: 5))
+                .font(.caption.weight(.bold))
+                .frame(width: 40, height: 40)
+                .background(.white.opacity(0.1), in: Circle().inset(by: 2))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -7,6 +7,10 @@ public struct MonthSummary: Sendable {
     public let spent: Int64
     public let income: Int64
 
+    public var balance: Int64 {
+        Int64(clamping: Int128(income) - Int128(spent))
+    }
+
     public init(purchases: [Purchase], paid: Int64, spent: Int64, income: Int64 = 0) {
         self.purchases = purchases
         self.paid = paid
@@ -28,7 +32,7 @@ public extension Ledger {
             switch purchase.kind {
             case .expense:
                 paid += Int128(purchase.total)
-                spent += Int128(purchase.personalShare)
+                spent += Int128(purchase.netCost)
             case .income:
                 income += Int128(purchase.total)
             case .transfer:

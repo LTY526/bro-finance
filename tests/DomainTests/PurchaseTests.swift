@@ -31,7 +31,55 @@ import Testing
                             accountID: source, destinationAccountID: destination,
                             total: 50_000, date: .now)
     #expect(income.personalShare == 0)
+    #expect(income.repaidTotal == 0)
+    #expect(income.netCost == 0)
     #expect(transfer.personalShare == 0)
+    #expect(transfer.repaidTotal == 0)
+    #expect(transfer.netCost == 0)
+}
+
+@Test func netCostTracksRepaymentsAndPreservesPersonalShare() {
+    let account = UUID()
+    let a = Share(name: "A", amount: 2_500)
+    let b = Share(name: "B", amount: 2_500)
+    let c = Share(name: "C", amount: 2_500)
+    let shares = [a, b, c]
+
+    let unpaid = Purchase(title: "Dinner", category: "Food", accountID: account,
+                          total: 10_000, date: .now, shares: shares, splitMethod: .equal)
+    #expect(unpaid.personalShare == 2_500)
+    #expect(unpaid.repaidTotal == 0)
+    #expect(unpaid.netCost == 10_000)
+
+    let payA = Repayment(shareID: a.id, accountID: account, amount: 2_500, date: .now)
+    let afterA = Purchase(title: "Dinner", category: "Food", accountID: account,
+                          total: 10_000, date: .now, shares: shares, splitMethod: .equal,
+                          repayments: [payA])
+    #expect(afterA.personalShare == 2_500)
+    #expect(afterA.repaidTotal == 2_500)
+    #expect(afterA.netCost == 7_500)
+
+    let payBPartial = Repayment(shareID: b.id, accountID: account, amount: 1_000, date: .now)
+    let afterBPartial = Purchase(title: "Dinner", category: "Food", accountID: account,
+                                 total: 10_000, date: .now, shares: shares, splitMethod: .equal,
+                                 repayments: [payA, payBPartial])
+    #expect(afterBPartial.repaidTotal == 3_500)
+    #expect(afterBPartial.netCost == 6_500)
+
+    let payBRest = Repayment(shareID: b.id, accountID: account, amount: 1_500, date: .now)
+    let payC = Repayment(shareID: c.id, accountID: account, amount: 2_500, date: .now)
+    let settled = Purchase(title: "Dinner", category: "Food", accountID: account,
+                           total: 10_000, date: .now, shares: shares, splitMethod: .equal,
+                           repayments: [payA, payBPartial, payBRest, payC])
+    #expect(settled.repaidTotal == 7_500)
+    #expect(settled.netCost == 2_500)
+    #expect(settled.netCost == settled.personalShare)
+
+    let afterUndoC = Purchase(title: "Dinner", category: "Food", accountID: account,
+                              total: 10_000, date: .now, shares: shares, splitMethod: .equal,
+                              repayments: [payA, payBPartial, payBRest])
+    #expect(afterUndoC.repaidTotal == 5_000)
+    #expect(afterUndoC.netCost == 5_000)
 }
 
 @Test func backwardsCompatibleDecodingDefaultsToExpense() throws {

@@ -108,6 +108,19 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
         }
     }
 
+    public var repaidTotal: Int64 {
+        Int64(clamping: repayments.reduce(Int128(0)) { $0 + Int128($1.amount) })
+    }
+
+    public var netCost: Int64 {
+        switch kind {
+        case .expense:
+            Int64(clamping: Int128(total) - Int128(repaidTotal))
+        case .income, .transfer:
+            0
+        }
+    }
+
     public var outstanding: Int64 {
         Int64(clamping: repayments.reduce(friendsTotal) { $0 - Int128($1.amount) })
     }
