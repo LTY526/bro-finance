@@ -27,6 +27,18 @@ final class FinanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["No transactions this month"].exists)
     }
 
+    func testCurrencySettingsNavigation() {
+        launch()
+        app.tabBars.buttons["Settings"].tap()
+        let currencies = app.buttons["settings.currencies"]
+        XCTAssertTrue(currencies.waitForExistence(timeout: 3))
+        let picker = app.descendants(matching: .any)["settings.baseCurrency"]
+        XCTAssertFalse(picker.exists)
+        currencies.tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["settings.rate.SGD"].exists)
+    }
+
     func testSpendingCardAndFloatingAddButtons() {
         launch()
         XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 6))
@@ -591,8 +603,8 @@ extension FinanceUITests {
         let row = app.buttons["home.expense.0"]
         XCTAssertTrue(row.waitForExistence(timeout: 3))
         XCTAssertTrue(row.label.contains("$300.00"))
-        XCTAssertTrue(row.label.contains("SGD"))
-        XCTAssertTrue(row.label.contains("100.00"))
+        XCTAssertFalse(row.label.contains("SGD"))
+        XCTAssertFalse(row.label.contains("≈"))
         row.tap()
         for text in ["$300.00", "Original amount", "SGD", "100.00", "Exchange rate"] {
             let match = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text))

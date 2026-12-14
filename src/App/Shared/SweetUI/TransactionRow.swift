@@ -46,6 +46,7 @@ public struct TransactionRow: View {
 
 private struct TransactionRowContent: View {
     @Environment(\.registryTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let title: Text
     let subtitle: Text
@@ -58,21 +59,30 @@ private struct TransactionRowContent: View {
     }
 
     private var row: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: theme.metrics.standardSpacing) {
-                TransactionIcon(systemImage: systemImage, tone: tone)
-                TransactionLabels(title: title, subtitle: subtitle)
-                Spacer(minLength: theme.metrics.compactSpacing)
-                TransactionAmount(amount: amount, tone: tone)
-            }
-
-            VStack(alignment: .leading, spacing: theme.metrics.standardSpacing) {
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: theme.metrics.standardSpacing) {
+                    HStack(spacing: theme.metrics.standardSpacing) {
+                        TransactionIcon(systemImage: systemImage, tone: tone)
+                        TransactionLabels(title: title, subtitle: subtitle)
+                    }
+                    TransactionAmount(amount: amount, tone: tone)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            } else {
                 HStack(spacing: theme.metrics.standardSpacing) {
                     TransactionIcon(systemImage: systemImage, tone: tone)
                     TransactionLabels(title: title, subtitle: subtitle)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .layoutPriority(0)
+                    TransactionAmount(amount: amount, tone: tone)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .layoutPriority(1)
                 }
-                TransactionAmount(amount: amount, tone: tone)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .contentShape(Rectangle())
@@ -126,7 +136,6 @@ private struct TransactionLabels: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -140,7 +149,6 @@ private struct TransactionAmount: View {
         amount
             .font(.body.weight(.semibold))
             .monospacedDigit()
-            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(color(for: tone, theme: theme))
     }
 }

@@ -385,7 +385,7 @@ private struct ExpenseForm: View {
                         }
 
                         HStack(spacing: 4) {
-                            trayRow(label: "Amount", field: .amount, identifier: "tray.field.amount", disabled: locked) {
+                            trayRow(label: "Amount", field: .amount, identifier: "tray.field.amount", disabled: locked, showsDivider: false) {
                                 Text("\(selectedCurrency) \(calculator.displayText)")
                                     .font(.system(size: styleDebug.amountValueSize, weight: .semibold).monospacedDigit())
                                     .foregroundStyle(amountForegroundColor)
@@ -413,6 +413,7 @@ private struct ExpenseForm: View {
                                 .accessibilityIdentifier("fx.converted.button")
                             }
                         }
+                        trayDivider(isActive: activeTrayField == .amount || activeTrayField == .conversion)
 
                         trayNoteRow
                     }
@@ -510,6 +511,7 @@ private struct ExpenseForm: View {
         field: TransactionTrayField,
         identifier: String,
         disabled: Bool,
+        showsDivider: Bool = true,
         @ViewBuilder value: () -> ValueContent
     ) -> some View {
         let isActive = activeTrayField == field
@@ -532,15 +534,21 @@ private struct ExpenseForm: View {
                     Spacer(minLength: 0)
                 }
                 .frame(minHeight: styleDebug.formRowHeight)
-                Rectangle()
-                    .fill(isActive ? Color.financeAccent : Color.primary.opacity(0.1))
-                    .frame(height: isActive ? 2 : 1)
+                if showsDivider {
+                    trayDivider(isActive: isActive)
+                }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(disabled)
         .accessibilityIdentifier(identifier)
+    }
+
+    private func trayDivider(isActive: Bool) -> some View {
+        Rectangle()
+            .fill(isActive ? Color.financeAccent : Color.primary.opacity(0.1))
+            .frame(height: isActive ? 2 : 1)
     }
 
     private var trayNoteRow: some View {

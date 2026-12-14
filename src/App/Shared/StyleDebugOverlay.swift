@@ -3,11 +3,19 @@ import UIKit
 
 extension View {
     func withStyleDebugOverlay() -> some View {
-        modifier(StyleDebugOverlayModifier())
+        modifier(StyleDebugOverlayModifier(bottomInset: 0))
+    }
+}
+
+extension TabView {
+    @MainActor
+    func withStyleDebugOverlay() -> some View {
+        modifier(StyleDebugOverlayModifier(bottomInset: 64))
     }
 }
 
 private struct StyleDebugOverlayModifier: ViewModifier {
+    let bottomInset: CGFloat
     @Environment(StyleDebugStore.self) private var injectedStore: StyleDebugStore?
     @State private var dockAtTop = false
 
@@ -15,16 +23,18 @@ private struct StyleDebugOverlayModifier: ViewModifier {
         if StyleDebugStore.isEnabled {
             let store = injectedStore ?? .shared
             content
-                .overlay(alignment: .topTrailing) {
+                .overlay(alignment: .bottomLeading) {
                     toggleButton(store: store)
-                        .padding(.top, 78)
-                        .padding(.trailing, 12)
+                        .padding(.leading, 20)
+                        .padding(.bottom, 16)
+                        .padding(.bottom, bottomInset)
                 }
                 .overlay(alignment: dockAtTop ? .top : .bottom) {
                     if store.isPanelOpen {
                         StyleDebugPanel(store: store, dockAtTop: $dockAtTop)
                             .padding(.horizontal, 12)
-                            .padding(dockAtTop ? .top : .bottom, dockAtTop ? 124 : 12)
+                            .padding(.top, dockAtTop ? 60 : 0)
+                            .padding(.bottom, bottomInset + 66)
                             .transition(.move(edge: dockAtTop ? .top : .bottom).combined(with: .opacity))
                     }
                 }

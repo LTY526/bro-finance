@@ -4,6 +4,26 @@ import Foundation
 import SwiftUI
 
 struct SettingsView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        List {
+            NavigationLink {
+                CurrencySettingsView()
+            } label: {
+                LabeledContent("Currency & Exchange Rates", value: model.currencyCode)
+            }
+            .accessibilityIdentifier("settings.currencies")
+            .listRowBackground(Color.financeCard)
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.financePaper)
+        .tint(Color.financeAccent)
+        .navigationTitle("Settings")
+    }
+}
+
+private struct CurrencySettingsView: View {
     private struct EditingCurrency: Identifiable {
         let id: String
     }
@@ -78,7 +98,8 @@ struct SettingsView: View {
         .scrollContentBackground(.hidden)
         .background(Color.financePaper)
         .tint(Color.financeAccent)
-        .navigationTitle("Settings")
+        .navigationTitle("Currency & Exchange Rates")
+        .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editingCurrency) { item in
             ExchangeRateEditorSheet(currency: item.id)
         }

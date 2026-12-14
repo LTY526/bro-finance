@@ -224,20 +224,19 @@ struct HomeView: View {
         let currency = model.accountCurrency(item.accountID)
         let amount = item.kind == .expense ? item.netCost : item.total
         let formatted = model.money(amount, currency: currency)
-        let suffix = currencyDetails(for: item, amount: amount, currency: currency)
         switch item.kind {
         case .expense:
             let detail = item.shares.isEmpty ? model.accountName(item.accountID) : "\(model.money(item.total, currency: currency)) split"
             TransactionRow(
                 title: Text(item.title),
-                subtitle: Text("\(date) · \(detail)\(suffix)"),
+                subtitle: Text("\(date) · \(detail)"),
                 amount: Text(formatted),
                 systemImage: CategoryCatalog.icon(for: item.category)
             )
         case .income:
             TransactionRow(
                 title: Text(item.title),
-                subtitle: Text("\(date) · \(model.accountName(item.accountID))\(suffix)"),
+                subtitle: Text("\(date) · \(model.accountName(item.accountID))"),
                 amount: Text("+\(formatted)"),
                 systemImage: CategoryCatalog.icon(for: item.category)
             )
@@ -246,23 +245,11 @@ struct HomeView: View {
             let destination = item.destinationAccountID.map(model.accountName) ?? "Unknown"
             TransactionRow(
                 title: Text(item.title),
-                subtitle: Text("\(date) · \(model.accountName(item.accountID)) → \(destination)\(suffix)"),
+                subtitle: Text("\(date) · \(model.accountName(item.accountID)) → \(destination)"),
                 amount: Text(formatted),
                 systemImage: "arrow.left.arrow.right"
             )
         }
-    }
-
-    private func currencyDetails(for item: Purchase, amount: Int64, currency: String) -> String {
-        var details = ""
-        if let code = item.originalCurrency, let total = item.originalTotal {
-            details += " · \(model.money(total, currency: code))"
-        }
-        if currency != model.currencyCode {
-            let base = model.ledger.convert(amount, from: currency, to: model.currencyCode)
-            details += " · ≈ \(model.money(base))"
-        }
-        return details
     }
 
     private var emptyMonth: some View {
