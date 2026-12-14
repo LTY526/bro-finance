@@ -40,7 +40,7 @@ struct ExpenseView: View {
 }
 
 private struct ExpenseForm: View {
-    private static let maxAmountCents: Int64 = 1_000_000_000_000
+    private static let maxAmountCents: Int64 = CalculatorEngine.maxMoneyCents
 
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss

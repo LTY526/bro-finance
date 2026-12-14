@@ -6,6 +6,13 @@ struct CalculatorEngine: Sendable, Equatable {
         case subtract = "-"
         case multiply = "×"
         case divide = "÷"
+
+        var expectsScalarRHS: Bool {
+            switch self {
+            case .multiply, .divide: true
+            case .add, .subtract: false
+            }
+        }
     }
 
     enum Key: Sendable, Equatable {
@@ -19,18 +26,21 @@ struct CalculatorEngine: Sendable, Equatable {
     }
 
     private enum Token: Sendable, Equatable {
-        case number(String)
+        case money(Int64)
+        case scalar(String)
         case op(Operator)
     }
 
-    private static let maxIntegerDigits = 10
+    static let maxMoneyCents: Int64 = 1_000_000_000_000
+    private static let maxScalarIntegerDigits = 10
+    private static let maxScalarFractionDigits = 6
 
     private var tokens: [Token] = []
     private var replaceOnNextDigit = false
 
     init(initialCents: Int64? = nil) {
         if let cents = initialCents, cents > 0 {
-            tokens = [.number(Self.formatCents(cents))]
+            tokens = [.money(min(cents, Self.maxMoneyCents))]
             replaceOnNextDigit = true
         }
     }
@@ -47,10 +57,11 @@ struct CalculatorEngine: Sendable, Equatable {
     }
 
     var displayText: String {
-        guard !tokens.isEmpty else { return "0" }
+        guard !tokens.isEmpty else { return "0.00" }
         return tokens.map { token in
             switch token {
-            case .number(let text): text
+            case .money(let cents): Self.formatCents(cents)
+            case .scalar(let text): text
             case .op(let op): op.rawValue
             }
         }.joined(separator: " ")
@@ -68,9 +79,16 @@ struct CalculatorEngine: Sendable, Equatable {
 
         for (index, token) in active.enumerated() {
             if index.isMultiple(of: 2) {
-                guard case .number(let raw) = token,
-                      let decimal = Self.parseDecimal(raw) else { return nil }
-                values.append(decimal)
+                switch token {
+                case .money(let cents):
+                    guard let decimal = Self.divide(Decimal(cents), Decimal(100)) else { return nil }
+                    values.append(decimal)
+                case .scalar(let raw):
+                    guard let decimal = Self.parseDecimal(raw) else { return nil }
+                    values.append(decimal)
+                case .op:
+                    return nil
+                }
             } else {
                 guard case .op(let op) = token else { return nil }
                 operators.append(op)
@@ -121,8 +139,14 @@ struct CalculatorEngine: Sendable, Equatable {
         var rounded = Decimal()
         NSDecimalRound(&rounded, &source, 0, .plain)
 
-        guard !rounded.isNaN, rounded > 0 else { return nil }
-        return Int64(rounded.description)
+        guard !rounded.isNaN,
+              rounded > 0,
+              rounded <= Decimal(Self.maxMoneyCents),
+              let cents = Int64(rounded.description),
+              (1...Self.maxMoneyCents).contains(cents) else {
+            return nil
+        }
+        return cents
     }
 
     mutating func press(_ key: Key) {
@@ -151,62 +175,79 @@ struct CalculatorEngine: Sendable, Equatable {
             tokens = []
             replaceOnNextDigit = false
         }
-        let char = String(digit)
-        if case .number(var current) = tokens.last {
+        switch tokens.last {
+        case nil:
+            guard digit != 0 else { return }
+            tokens.append(.money(Int64(digit)))
+        case .money(let cents):
+            let value = Int64(digit)
+            guard cents <= (Self.maxMoneyCents - value) / 10 else { return }
+            tokens[tokens.count - 1] = .money(cents * 10 + value)
+        case .op(let op) where !op.expectsScalarRHS:
+            guard digit != 0 else { return }
+            tokens.append(.money(Int64(digit)))
+        case .op:
+            tokens.append(.scalar(String(digit)))
+        case .scalar(var current):
+            let char = String(digit)
             if let dotIndex = current.firstIndex(of: ".") {
                 let fractionCount = current.distance(from: current.index(after: dotIndex), to: current.endIndex)
-                guard fractionCount < 2 else { return }
+                guard fractionCount < Self.maxScalarFractionDigits else { return }
                 current.append(char)
             } else if current == "0" {
                 guard digit != 0 else { return }
                 current = char
             } else {
-                guard current.count < Self.maxIntegerDigits else { return }
+                guard current.count < Self.maxScalarIntegerDigits else { return }
                 current.append(char)
             }
-            tokens[tokens.count - 1] = .number(current)
-        } else {
-            tokens.append(.number(char))
+            tokens[tokens.count - 1] = .scalar(current)
         }
     }
 
     private mutating func appendDoubleZero() {
         if replaceOnNextDigit {
-            tokens = [.number("0")]
+            tokens = []
             replaceOnNextDigit = false
             return
         }
-        if case .number(var current) = tokens.last {
+        switch tokens.last {
+        case nil:
+            return
+        case .money(let cents):
+            guard cents <= Self.maxMoneyCents / 100 else { return }
+            tokens[tokens.count - 1] = .money(cents * 100)
+        case .op(let op) where !op.expectsScalarRHS:
+            return
+        case .op:
+            tokens.append(.scalar("0"))
+        case .scalar(var current):
             if let dotIndex = current.firstIndex(of: ".") {
                 let fractionCount = current.distance(from: current.index(after: dotIndex), to: current.endIndex)
-                let zeros = max(0, 2 - fractionCount)
+                let zeros = min(2, max(0, Self.maxScalarFractionDigits - fractionCount))
                 guard zeros > 0 else { return }
                 current.append(String(repeating: "0", count: zeros))
             } else if current == "0" {
                 return
             } else {
-                let zeros = min(2, max(0, Self.maxIntegerDigits - current.count))
+                let zeros = min(2, max(0, Self.maxScalarIntegerDigits - current.count))
                 guard zeros > 0 else { return }
                 current.append(String(repeating: "0", count: zeros))
             }
-            tokens[tokens.count - 1] = .number(current)
-        } else {
-            tokens.append(.number("0"))
+            tokens[tokens.count - 1] = .scalar(current)
         }
     }
 
     private mutating func appendDecimal() {
-        if replaceOnNextDigit {
-            tokens = [.number("0.")]
-            replaceOnNextDigit = false
-            return
-        }
-        if case .number(var current) = tokens.last {
+        switch tokens.last {
+        case .scalar(var current):
             guard !current.contains(".") else { return }
             current.append(".")
-            tokens[tokens.count - 1] = .number(current)
-        } else {
-            tokens.append(.number("0."))
+            tokens[tokens.count - 1] = .scalar(current)
+        case .op(let op) where op.expectsScalarRHS:
+            tokens.append(.scalar("0."))
+        case nil, .money, .op:
+            return
         }
     }
 
@@ -222,7 +263,7 @@ struct CalculatorEngine: Sendable, Equatable {
 
     private mutating func evaluateInPlace() {
         guard let cents = evaluatedCents else { return }
-        tokens = [.number(Self.formatCents(cents))]
+        tokens = [.money(cents)]
         replaceOnNextDigit = true
     }
 
@@ -232,12 +273,19 @@ struct CalculatorEngine: Sendable, Equatable {
         switch last {
         case .op:
             tokens.removeLast()
-        case .number(var current):
+        case .money(let cents):
+            let shifted = cents / 10
+            if shifted == 0 {
+                tokens.removeLast()
+            } else {
+                tokens[tokens.count - 1] = .money(shifted)
+            }
+        case .scalar(var current):
             current.removeLast()
             if current.isEmpty {
                 tokens.removeLast()
             } else {
-                tokens[tokens.count - 1] = .number(current)
+                tokens[tokens.count - 1] = .scalar(current)
             }
         }
     }

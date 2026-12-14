@@ -268,14 +268,17 @@ extension FinanceUITests {
         leeAmount.tap()
         XCTAssertTrue(app.buttons["calc.key.1"].waitForExistence(timeout: 3))
 
-        for key in ["calc.key.1", "calc.key.0", "calc.key.1"] {
+        for key in [
+            "calc.key.clear",
+            "calc.key.1", "calc.key.0", "calc.key.1", "calc.key.0", "calc.key.0"
+        ] {
             app.buttons[key].tap()
         }
         XCTAssertFalse(app.buttons["split.done"].isEnabled)
 
         for key in [
             "calc.key.clear",
-            "calc.key.3", "calc.key.6", "calc.key.dot", "calc.key.7", "calc.key.5",
+            "calc.key.3", "calc.key.6", "calc.key.7", "calc.key.5",
             "calc.key.ok"
         ] {
             app.buttons[key].tap()
@@ -430,16 +433,18 @@ extension FinanceUITests {
         bus.tap()
         XCTAssertTrue(app.buttons["tray.field.category"].label.contains("Transportation/Bus"))
 
-        // Use calculator keypad: 12 + 3.50 = 15.50
+        // Use calculator keypad: verify initial 0.00, then cent-shift 12.50 + 3.50 = 16.00
         XCTAssertTrue(app.buttons["calc.key.1"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["tray.field.amount"].label.contains("0.00"))
         for key in [
-            "calc.key.1", "calc.key.2", "calc.key.plus",
-            "calc.key.3", "calc.key.dot", "calc.key.5", "calc.key.0",
+            "calc.key.1", "calc.key.2", "calc.key.5", "calc.key.0",
+            "calc.key.plus",
+            "calc.key.3", "calc.key.5", "calc.key.0",
             "calc.key.eq"
         ] {
             app.buttons[key].tap()
         }
-        XCTAssertTrue(app.buttons["tray.field.amount"].label.contains("15.50"))
+        XCTAssertTrue(app.buttons["tray.field.amount"].label.contains("16.00"))
 
         // Step forward from Amount -> Note using tray.next and type note
         XCTAssertTrue(app.buttons["tray.next"].waitForExistence(timeout: 3))
@@ -452,7 +457,7 @@ extension FinanceUITests {
         app.buttons["expense.save"].tap()
 
         XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 3))
-        XCTAssertEqual(app.staticTexts["home.spent"].label, "$15.50")
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$16.00")
         let row = app.buttons["home.expense.0"]
         XCTAssertTrue(row.waitForExistence(timeout: 3))
         XCTAssertTrue(row.label.contains("Airport bus"))

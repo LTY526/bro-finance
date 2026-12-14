@@ -240,7 +240,7 @@ struct SplitBillSheet: View {
         if let cents = MoneyInput.parse(friend.amount), cents > 0 {
             return MoneyInput.edit(cents)
         }
-        return friend.amount.isEmpty ? "0" : friend.amount
+        return "0.00"
     }
 
     private func customAmountColor(for friend: SplitDraft.Friend, isActive: Bool) -> Color {
@@ -273,7 +273,7 @@ struct SplitBillSheet: View {
         } else if engine.isEmpty {
             draft.friends[index].amount = ""
         } else {
-            draft.friends[index].amount = "0"
+            draft.friends[index].amount = "0.00"
         }
     }
 
