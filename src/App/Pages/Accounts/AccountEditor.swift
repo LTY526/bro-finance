@@ -78,7 +78,7 @@ struct AccountEditor: View {
                     }
                 } footer: {
                     if isCurrencyLocked {
-                        Text("Currency is locked while this account has recorded transactions or repayments.")
+                        Text("Currency is locked while this account has transactions, repayments or schedules.")
                     }
                 }
                 .listRowBackground(Color.financeCard)

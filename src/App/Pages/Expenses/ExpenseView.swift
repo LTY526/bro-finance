@@ -45,6 +45,8 @@ private struct ExpenseForm: View {
     @State private var split: SplitDraft
     @State private var activeTrayField: TransactionTrayField?
     @State private var showingSplit = false
+    @State private var scheduling: Purchase?
+    @State private var createdSchedule = false
     @State private var showingAddAccount = false
     @State private var knownAccountIDsBeforeAdd: Set<UUID> = []
     @State private var saveError: String?
@@ -212,6 +214,22 @@ private struct ExpenseForm: View {
             .sheet(isPresented: $showingAddAccount, onDismiss: selectNewlyAddedAccountIfNeeded) {
                 AccountEditor(account: nil)
             }
+            .sheet(item: $scheduling, onDismiss: {
+                if createdSchedule && !editing { dismiss() }
+            }) { draft in
+                let day = calendar.component(.day, from: draft.date)
+                let firstDue = editing ? RecurringSchedule.nextDate(
+                    after: draft.date, cadence: .monthly, anchorDay: day, calendar: calendar
+                ) : draft.date
+                let schedule = RecurringSchedule(
+                    kind: draft.kind, title: draft.title, category: draft.category, accountID: draft.accountID,
+                    destinationAccountID: draft.destinationAccountID, amount: draft.total,
+                    destinationAmount: draft.destinationTotal, anchorDay: day, nextDueDate: firstDue
+                )
+                ScheduleEditorSheet(schedule: schedule, transaction: draft, existingTransaction: editing) {
+                    createdSchedule = true
+                }
+            }
             .alert("Couldn’t save transaction", isPresented: Binding(
                 get: { saveError != nil }, set: { if !$0 { saveError = nil } }
             )) {
@@ -326,16 +344,38 @@ private struct ExpenseForm: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     VStack(spacing: 0) {
-                        trayRow(
-                            label: "Date",
-                            field: .date,
-                            identifier: "tray.field.date",
-                            disabled: locked
-                        ) {
-                            Text(formattedTrayDate(purchase.date))
-                                .font(.system(size: styleDebug.fieldValueSize, weight: .medium))
-                                .foregroundStyle(locked ? .secondary : .primary)
+                        HStack(spacing: 4) {
+                            trayRow(label: "Date", field: .date, identifier: "tray.field.date",
+                                    disabled: locked, showsDivider: false) {
+                                Text(formattedTrayDate(purchase.date))
+                                    .font(.system(size: styleDebug.fieldValueSize, weight: .medium))
+                                    .foregroundStyle(locked ? .secondary : .primary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
+                            }
+                            Button {
+                                TrayHaptics.shared.selection()
+                                noteFocused = false
+                                tagsFocused = false
+                                activeTrayField = nil
+                                scheduling = (try? preview?.get()) ?? candidate ?? purchase
+                            } label: {
+                                Text("Rep/Inst.")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color.financeAccent)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(Color.financeAccent.opacity(0.1), in: Capsule())
+                                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                                    .fixedSize()
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Repeat or installment")
+                            .accessibilityIdentifier("expense.repInst")
                         }
+                        trayDivider(isActive: activeTrayField == .date)
 
                         if purchase.kind == .transfer {
                             trayRow(

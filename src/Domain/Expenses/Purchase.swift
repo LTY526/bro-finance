@@ -67,6 +67,8 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
     public var originalTotal: Int64?
     public var exchangeRate: Double?
     public var destinationTotal: Int64?
+    // Identifies the original due day even after the posted date or amount is edited.
+    var scheduledOccurrence: String?
     var revision: UUID?
 
     public init(id: UUID = UUID(), kind: Kind = .expense, title: String, category: String,

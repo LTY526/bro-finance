@@ -1265,3 +1265,197 @@ private func midnight(_ year: Int, _ month: Int, _ day: Int) -> Date {
     #expect(f.store.data == replacement)
     #expect(f.session.ledger == replacement)
 }
+
+@Test func installmentPostingIsAtomicAndIdempotentAcrossReloads() throws {
+    let account = Account(name: "Card", kind: .creditCard)
+    let store = MemoryStore()
+    let session = try LedgerSession(store: store, initial: Ledger(accounts: [account]))
+    let jan = midnight(2026, 1, 31)
+    let feb = midnight(2026, 2, 28)
+    let mar = midnight(2026, 3, 31)
+    let plan = RecurringSchedule(scheduleType: .installment, title: "Phone", category: "Bills/Phone",
+                                 accountID: account.id, amount: 9_000, anchorDay: 31, nextDueDate: jan, totalInstallments: 3)
+    try session.saveSchedule(plan)
+    let initial = session.ledger
+    store.fail = true
+    #expect(throws: MemoryStore.Failure.save) {
+        try session.postDueOccurrence(scheduleID: plan.id, occurrenceDate: jan, calendar: cycleCalendar)
+    }
+    #expect(session.ledger == initial)
+    #expect(store.data == initial)
+    store.fail = false
+    let adjustedDate = midnight(2026, 2, 2)
+    let first = try session.postDueOccurrence(scheduleID: plan.id, occurrenceDate: jan, overrideAmount: 9_125,
+                                               overrideDate: adjustedDate, calendar: cycleCalendar)
+    #expect(first.date == adjustedDate)
+    #expect(first.total == 9_125)
+    #expect(session.ledger.schedules[0].nextDueDate == feb)
+    #expect(session.ledger.schedules[0].progressLabel == "1/3 · 2 left")
+    #expect(session.ledger.schedules[0].handledOccurrenceKeys == ["2026-01-31"])
+    #expect(throws: LedgerError.staleEdit) { try session.saveSchedule(plan) }
+
+    let reloaded = try LedgerSession(store: store)
+    let retry = try reloaded.postDueOccurrence(scheduleID: plan.id, occurrenceDate: jan.addingTimeInterval(3600),
+                                               calendar: cycleCalendar)
+    #expect(first == retry)
+    #expect(reloaded.ledger.purchases.count == 1)
+    let second = try reloaded.postDueOccurrence(scheduleID: plan.id, occurrenceDate: feb, calendar: cycleCalendar)
+    #expect(second.total == plan.amount)
+    #expect(reloaded.ledger.schedules[0].nextDueDate == mar)
+    try reloaded.postDueOccurrence(scheduleID: plan.id, occurrenceDate: mar, calendar: cycleCalendar)
+    try reloaded.postDueOccurrence(scheduleID: plan.id, occurrenceDate: mar, calendar: cycleCalendar)
+    let completed = reloaded.ledger.schedules[0]
+    #expect(!completed.isActive)
+    #expect(completed.remainingInstallments == 0)
+    #expect(reloaded.ledger.purchases.count == 3)
+    #expect(reloaded.ledger.balance(for: account.id) == -27_125)
+    try reloaded.deleteSchedule(id: plan.id)
+    #expect(store.data.schedules.isEmpty)
+    #expect(store.data.purchases == reloaded.ledger.purchases)
+    #expect(store.data.purchases.count == 3)
+    #expect(throws: LedgerError.self) { try reloaded.saveSchedule(completed) }
+}
+
+@Test func skipAdvancesOnlyTheScheduledDayAndRespectsInclusiveEnd() throws {
+    let f = try Fixture()
+    let jan = midnight(2026, 1, 31)
+    let feb = midnight(2026, 2, 28)
+    let schedule = RecurringSchedule(scheduleType: .installment, title: "Laptop", category: "Other",
+                                     accountID: f.card.id, amount: 1000, anchorDay: 31,
+                                     nextDueDate: jan, endDate: feb, totalInstallments: 3)
+    try f.session.saveSchedule(schedule)
+    #expect(throws: LedgerError.staleEdit) {
+        try f.session.skipDueOccurrence(scheduleID: schedule.id, occurrenceDate: feb, calendar: cycleCalendar)
+    }
+    for _ in 0..<2 {
+        try f.session.skipDueOccurrence(scheduleID: schedule.id, occurrenceDate: jan, calendar: cycleCalendar)
+    }
+    let advanced = f.session.ledger.schedules[0]
+    #expect(advanced.nextDueDate == feb)
+    #expect(advanced.remainingInstallments == 3)
+    #expect(advanced.isActive)
+    #expect(f.session.ledger.purchases == [f.bill])
+    #expect(throws: LedgerError.staleEdit) {
+        try f.session.postDueOccurrence(scheduleID: schedule.id, occurrenceDate: jan, calendar: cycleCalendar)
+    }
+    try f.session.skipDueOccurrence(scheduleID: schedule.id, occurrenceDate: feb, calendar: cycleCalendar)
+    #expect(!f.store.data.schedules[0].isActive)
+    #expect(f.store.data.purchases == [f.bill])
+}
+
+@Test func autoPostCatchesUpThroughTodayAndLeavesManualAndPausedPlansAlone() throws {
+    let f = try Fixture()
+    let start = midnight(2026, 1, 31)
+    let end = midnight(2026, 3, 31)
+    for (name, autoPost, active) in [("Salary", true, true), ("Bonus", false, true), ("Paused", true, false)] {
+        try f.session.saveSchedule(RecurringSchedule(kind: .income, title: name, category: "Salary",
+                                                     accountID: f.card.id, amount: 10_000, anchorDay: 31,
+                                                     nextDueDate: start, endDate: end, autoPost: autoPost, isActive: active))
+    }
+    let posted = try f.session.processAutoPostSchedules(asOf: end, calendar: cycleCalendar)
+    #expect(posted.map(\.date) == [start, midnight(2026, 2, 28), end])
+    #expect(posted.allSatisfy { $0.kind == .income && $0.title == "Salary" })
+    #expect(!f.store.data.schedules[0].isActive)
+    #expect(try f.session.processAutoPostSchedules(asOf: end, calendar: cycleCalendar).isEmpty)
+    #expect(f.store.data.schedules[1].nextDueDate == start)
+    #expect(f.store.data.schedules[2].nextDueDate == start)
+    #expect(f.store.data.purchases.count == 4)
+}
+
+@Test func dueQueueUsesLocalDaysSortedWithinInclusiveWindow() throws {
+    let f = try Fixture()
+    for day in [17, 12, 5, 18, 1, 10, 9] {
+        let due = midnight(2026, 3, day).addingTimeInterval(23 * 3600)
+        try f.session.saveSchedule(RecurringSchedule(title: String(day), category: "Food", accountID: f.card.id,
+                                                     amount: 100, anchorDay: day, nextDueDate: due, isActive: day != 9))
+    }
+    let now = midnight(2026, 3, 10)
+    let queue = f.session.ledger.dueQueue(asOf: now, calendar: cycleCalendar)
+    #expect(queue.overdue.map(\.schedule.title) == ["1", "5"])
+    #expect(queue.dueToday.map(\.schedule.title) == ["10"])
+    #expect(queue.dueNow.map(\.status) == [.overdue, .overdue, .dueToday])
+    #expect(queue.upcoming.map(\.status) == [.upcoming(daysUntil: 2), .upcoming(daysUntil: 7)])
+    #expect(f.session.ledger.dueQueue(asOf: now, upcomingWindowDays: 0, calendar: cycleCalendar).upcoming.isEmpty)
+}
+
+@Test func scheduledTransfersValidateAndApplyExactAdjustedCredit() throws {
+    let f = try Fixture()
+    let wallet = Account(name: "Wallet", kind: .wallet, currencyCode: "MYR")
+    try f.session.saveAccount(wallet)
+    var transfer = RecurringSchedule(kind: .transfer, title: "Top up", category: "Transfer",
+                                     accountID: f.card.id, destinationAccountID: f.card.id,
+                                     amount: 5000, anchorDay: 1, nextDueDate: midnight(2026, 1, 1))
+    #expect(throws: LedgerError.self) { try f.session.saveSchedule(transfer) }
+    transfer.destinationAccountID = wallet.id
+    #expect(throws: LedgerError.self) { try f.session.saveSchedule(transfer) }
+    transfer.destinationAmount = 22_000
+    try f.session.saveSchedule(transfer)
+    let before = f.session.ledger
+    #expect(throws: LedgerError.self) {
+        try f.session.postDueOccurrence(scheduleID: transfer.id, occurrenceDate: transfer.nextDueDate,
+                                        overrideDestinationAmount: 0, calendar: cycleCalendar)
+    }
+    #expect(f.session.ledger == before)
+    let result = try f.session.postDueOccurrence(scheduleID: transfer.id, occurrenceDate: transfer.nextDueDate,
+                                                 overrideAmount: 4900, overrideDestinationAmount: 21_123, calendar: cycleCalendar)
+    #expect(result.total == 4900)
+    #expect(result.destinationTotal == 21_123)
+    #expect(f.session.ledger.balance(for: wallet.id) == 21_123)
+    #expect(f.session.ledger.schedules[0].destinationAmount == 22_000)
+    try f.session.setAccountArchived(true, id: wallet.id)
+    #expect(!f.store.data.schedules[0].isActive)
+}
+
+@Test func scheduleValidationAndRevisionConflictsAreAtomic() throws {
+    let f = try Fixture()
+    let plan = RecurringSchedule(scheduleType: .installment, title: "Rent", category: "Home/Rent",
+                                 accountID: f.card.id, amount: 100, anchorDay: 1,
+                                 nextDueDate: midnight(2026, 1, 1), totalInstallments: 3)
+    for invalid in [
+        { (item: inout RecurringSchedule) in item.anchorDay = 32 },
+        { $0.amount = 0 }, { $0.accountID = UUID() }, { $0.totalInstallments = nil },
+        { $0.totalInstallments = 1 }, { $0.reminderLeadDays = 2 }
+    ] {
+        var draft = plan
+        invalid(&draft)
+        #expect(throws: LedgerError.self) { try f.session.saveSchedule(draft) }
+    }
+    #expect(f.store.data.schedules.isEmpty)
+    #expect(throws: LedgerError.self) {
+        try f.session.replaceLedger(Ledger(accounts: [f.card], schedules: [plan, plan]))
+    }
+    try f.session.saveSchedule(plan)
+    var newer = plan
+    newer.title = "Office rent"
+    try f.session.saveSchedule(newer)
+    #expect(throws: LedgerError.staleEdit) { try f.session.saveSchedule(plan) }
+    #expect(f.store.data.schedules.first?.title == "Office rent")
+}
+
+@Test func monthlyCommitmentsIncludeOnlyActiveExpensesInBaseCurrency() throws {
+    let usd = Account(name: "USD", kind: .cash)
+    let eur = Account(name: "EUR", kind: .cash, currencyCode: "EUR")
+    let session = try LedgerSession(store: MemoryStore(), initial: Ledger(accounts: [usd, eur], exchangeRates: ["EUR": 1.25]))
+    let start = midnight(2026, 4, 1)
+    let rent = RecurringSchedule(title: "Home/Rent", category: "Home/Rent", accountID: eur.id,
+                                 amount: 10_000, anchorDay: 1, nextDueDate: start)
+    try session.saveSchedule(rent)
+    try session.saveSchedule(RecurringSchedule(title: "Groceries", category: "Food", accountID: usd.id, amount: 300,
+                                               cadence: .weekly, anchorDay: 1, nextDueDate: start))
+    try session.saveSchedule(RecurringSchedule(kind: .income, title: "Salary", category: "Salary", accountID: usd.id,
+                                               amount: 50_000, anchorDay: 1, nextDueDate: start))
+    try session.saveSchedule(RecurringSchedule(title: "Gym", category: "Health", accountID: usd.id,
+                                               amount: 2000, anchorDay: 1, nextDueDate: start, isActive: false))
+    #expect(session.ledger.monthlyCommittedSpend() == 13_800)
+    let home = try #require(session.ledger.categories.first { $0.name == "Home" })
+    try session.renameSubcategory(from: "Rent", to: "Housing", inGroupID: home.id)
+    #expect(throws: LedgerError.staleEdit) { try session.saveSchedule(rent) }
+    let posted = try session.postDueOccurrence(scheduleID: rent.id, occurrenceDate: start, calendar: cycleCalendar)
+    #expect(posted.category == "Home/Housing")
+    #expect(posted.title == "Home/Housing")
+    try session.deletePurchase(id: posted.id)
+    #expect(throws: LedgerError.staleEdit) {
+        try session.postDueOccurrence(scheduleID: rent.id, occurrenceDate: start, calendar: cycleCalendar)
+    }
+    #expect(session.ledger.purchases.isEmpty)
+}

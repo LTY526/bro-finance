@@ -234,6 +234,7 @@ private struct CategoryDeletion: View {
     @State private var errorMessage: String?
     let path: String
     let count: Int
+    let scheduleCount: Int
     let choices: [String]
     let delete: (String) throws -> Void
 
@@ -243,6 +244,9 @@ private struct CategoryDeletion: View {
         count = child == nil
             ? ledger.purchaseCount(usingCategoryPrefix: path, kind: group.kind)
             : ledger.purchaseCount(usingExactCategory: path, kind: group.kind)
+        scheduleCount = ledger.schedules.count {
+            $0.kind == group.kind && ($0.category == path || (child == nil && $0.category.hasPrefix(path + "/")))
+        }
         choices = ledger.categories.filter { $0.kind == group.kind && (child != nil || $0.id != group.id) }
             .flatMap(\.paths).filter { $0 != path }
         _replacement = State(initialValue: child == nil ? choices.first ?? "" : group.name)
@@ -254,8 +258,9 @@ private struct CategoryDeletion: View {
             Form {
                 Section {
                     Text("Delete “\(path)”?")
-                    if count > 0 {
-                        Text("Transactions to move: \(count)")
+                    if count + scheduleCount > 0 {
+                        if count > 0 { LabeledContent("Transactions to move", value: String(count)) }
+                        if scheduleCount > 0 { LabeledContent("Schedules to move", value: String(scheduleCount)) }
                         Picker("Move to", selection: $replacement) {
                             ForEach(choices, id: \.self) { Text($0).tag($0) }
                         }

@@ -17,6 +17,10 @@ struct SettingsView: View {
                 .accessibilityIdentifier("settings.categories")
                 .listRowBackground(Color.financeCard)
 
+            NavigationLink("Recurring & Installments") { SchedulesView() }
+                .accessibilityIdentifier("settings.schedules")
+                .listRowBackground(Color.financeCard)
+
             NavigationLink {
                 CurrencySettingsView()
             } label: {
@@ -406,20 +410,20 @@ private struct BackupSection: View {
             Button("Restore", role: .destructive) { perform { try model.replaceLedger(ledger) } }
             Button("Cancel", role: .cancel) {}
         } message: { ledger in
-            Text("The backup contains \(ledger.accounts.count) accounts and \(ledger.purchases.count) transactions. It will replace all current ledger data.")
+            Text("The backup contains \(ledger.accounts.count) accounts, \(ledger.purchases.count) transactions and \(ledger.schedules.count) schedules. It will replace all current ledger data.")
         }
         .alert("Clear transactions?", isPresented: $clearing) {
             Button("Clear transactions", role: .destructive) { perform { try model.clearTransactions() } }
                 .accessibilityIdentifier("settings.clearTransactionsConfirm")
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Delete all transactions, splits and repayments. Accounts, opening balances, categories and settings will stay.")
+            Text("Delete all transactions, splits and repayments. Accounts, opening balances, schedules, categories and settings will stay.")
         }
         .alert("Reset all data?", isPresented: $resetting) {
             Button("Continue", role: .destructive) { confirmingReset = true }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This will delete all accounts, transactions, categories and exchange rates. Export a backup first if you want to keep them.")
+            Text("This will delete all accounts, transactions, schedules, categories and exchange rates. Export a backup first if you want to keep them.")
         }
         .alert("Permanently delete all ledger data?", isPresented: $confirmingReset) {
             Button("Reset all data", role: .destructive) {

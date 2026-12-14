@@ -32,6 +32,7 @@ public struct Ledger: Codable, Sendable, Equatable {
     public private(set) var currencyCode: String
     public private(set) var accounts: [Account]
     public private(set) var purchases: [Purchase]
+    public private(set) var schedules: [RecurringSchedule]
     public private(set) var exchangeRates: [String: Double]
     public private(set) var categories: [CategoryGroupDefinition]
     public private(set) var monthStartDay: Int
@@ -40,6 +41,7 @@ public struct Ledger: Codable, Sendable, Equatable {
     public init(
         accounts: [Account] = [],
         purchases: [Purchase] = [],
+        schedules: [RecurringSchedule] = [],
         currencyCode: String = "USD",
         exchangeRates: [String: Double] = [:],
         categories: [CategoryGroupDefinition] = CategoryGroupDefinition.defaultGroups,
@@ -48,6 +50,7 @@ public struct Ledger: Codable, Sendable, Equatable {
         self.currencyCode = currencyCode
         self.accounts = accounts
         self.purchases = purchases
+        self.schedules = schedules
         self.exchangeRates = exchangeRates
         self.categories = categories
         self.monthStartDay = monthStartDay
@@ -87,7 +90,8 @@ public struct Ledger: Codable, Sendable, Equatable {
     }
 
     public func hasActivity(for accountID: UUID) -> Bool {
-        purchases.contains { purchase in
+        if schedules.contains(where: { $0.accountID == accountID || $0.destinationAccountID == accountID }) { return true }
+        return purchases.contains { purchase in
             purchase.accountID == accountID
                 || purchase.destinationAccountID == accountID
                 || purchase.repayments.contains { $0.accountID == accountID }
@@ -221,6 +225,11 @@ public struct Ledger: Codable, Sendable, Equatable {
         }
         let accountIDs = Set(accounts.map(\.id))
         let accountCurrencies = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.currencyCode) })
+        let activeIDs = Set(activeAccounts.map(\.id))
+        for schedule in schedules {
+            try schedule.validate(accounts: schedule.isActive ? activeIDs : accountIDs,
+                                  currencies: accountCurrencies, ids: &ids)
+        }
         var charges: Int128 = 0
         for purchase in purchases {
             try purchase.validate(accounts: accountIDs, ids: &ids)
@@ -253,7 +262,7 @@ public struct Ledger: Codable, Sendable, Equatable {
         guard accounts[index] != account else { return }
         guard accounts[index].revision == account.revision else { throw LedgerError.staleEdit }
         if accounts[index].currencyCode != account.currencyCode, hasActivity(for: account.id) {
-            throw LedgerError.invalid("Account currency cannot be changed after transactions or repayments are recorded on it.")
+            throw LedgerError.invalid("This account’s currency is in use by transactions, repayments or schedules.")
         }
         accounts[index] = account
         accounts[index].revision = UUID()
@@ -269,6 +278,7 @@ public struct Ledger: Codable, Sendable, Equatable {
         }
         accounts[index].isArchived = archived
         accounts[index].revision = UUID()
+        if archived { pauseSchedules(using: id) }
     }
 
     package mutating func reorderAccounts(ids: [UUID]) throws {
@@ -291,6 +301,7 @@ public struct Ledger: Codable, Sendable, Equatable {
         }
         accounts[index].isDeleted = true
         accounts[index].revision = UUID()
+        pauseSchedules(using: id)
     }
 
     package mutating func save(_ purchase: Purchase) throws {
@@ -321,6 +332,7 @@ public struct Ledger: Codable, Sendable, Equatable {
             }
         }
         purchases[index] = purchase
+        purchases[index].scheduledOccurrence = old.scheduledOccurrence
         purchases[index].revision = UUID()
     }
 
@@ -422,6 +434,13 @@ extension Ledger {
                 purchases[index].revision = revision
             }
         }
+        for index in schedules.indices where schedules[index].kind == change.kind {
+            let old = schedules[index].category
+            guard let updated = change.replacement(for: old) else { continue }
+            schedules[index].category = updated
+            if schedules[index].title == old { schedules[index].title = updated }
+            schedules[index].revision = UUID()
+        }
         return change
     }
 
@@ -503,5 +522,117 @@ extension Ledger {
             throw LedgerError.invalid("Include each subcategory exactly once.")
         }
         categories[index].subcategories = subcategories
+    }
+}
+
+extension Ledger {
+    private mutating func pauseSchedules(using accountID: UUID) {
+        for index in schedules.indices where schedules[index].isActive &&
+            (schedules[index].accountID == accountID || schedules[index].destinationAccountID == accountID) {
+            schedules[index].isActive = false
+            schedules[index].revision = UUID()
+        }
+    }
+
+    package mutating func saveSchedule(_ schedule: RecurringSchedule, calendar: Calendar = .current) throws {
+        var draft = schedule
+        guard draft.nextDueDate.timeIntervalSinceReferenceDate.isFinite else {
+            throw LedgerError.invalid("Enter a valid next due date.")
+        }
+        if let index = schedules.firstIndex(where: { $0.id == draft.id }) {
+            let current = schedules[index]
+            guard current != draft else { return }
+            guard draft.revision == current.revision, draft.handledOccurrenceKeys == current.handledOccurrenceKeys,
+                  draft.completedInstallments == current.completedInstallments else { throw LedgerError.staleEdit }
+            if draft.nextDueDate != current.nextDueDate,
+               let last = current.handledOccurrenceKeys.max(),
+               draft.occurrenceKey(for: draft.nextDueDate, calendar: calendar) <= last {
+                throw LedgerError.invalid("Choose a date after the last posted or skipped occurrence.")
+            }
+            draft.revision = UUID()
+            schedules[index] = draft
+        } else {
+            guard !retiredIDs.contains(draft.id) else { throw LedgerError.staleEdit }
+            schedules.append(draft)
+        }
+    }
+
+    package mutating func deleteSchedule(id: UUID) throws {
+        guard let index = schedules.firstIndex(where: { $0.id == id }) else { throw LedgerError.staleEdit }
+        schedules.remove(at: index)
+        retiredIDs.insert(id)
+    }
+
+    private func scheduleIndex(_ id: UUID, occurrenceDate: Date, calendar: Calendar) throws -> (Int, String) {
+        guard let index = schedules.firstIndex(where: { $0.id == id }),
+              occurrenceDate.timeIntervalSinceReferenceDate.isFinite else { throw LedgerError.staleEdit }
+        let schedule = schedules[index]
+        let key = schedule.occurrenceKey(for: occurrenceDate, calendar: calendar)
+        guard schedule.handledOccurrenceKeys.contains(key) ||
+                (schedule.isActive && !schedule.isFinished(calendar: calendar) &&
+                 calendar.isDate(occurrenceDate, inSameDayAs: schedule.nextDueDate)) else {
+            throw LedgerError.staleEdit
+        }
+        return (index, key)
+    }
+
+    package mutating func postDueOccurrence(
+        scheduleID: UUID, occurrenceDate: Date, overrideAmount: Int64? = nil,
+        overrideDestinationAmount: Int64? = nil, overrideDate: Date? = nil, calendar: Calendar = .current
+    ) throws -> Purchase {
+        let (index, key) = try scheduleIndex(scheduleID, occurrenceDate: occurrenceDate, calendar: calendar)
+        let schedule = schedules[index]
+        let occurrence = "\(scheduleID.uuidString)/\(key)"
+        if schedule.handledOccurrenceKeys.contains(key) {
+            // A skipped occurrence or a deleted posting must never be recreated.
+            guard let posted = purchases.first(where: { $0.scheduledOccurrence == occurrence }) else {
+                throw LedgerError.staleEdit
+            }
+            return posted
+        }
+        let amount = overrideAmount ?? schedule.amount
+        let credit = overrideDestinationAmount ?? schedule.destinationAmount
+        let date = overrideDate ?? schedule.nextDueDate
+        guard (1...moneyLimit).contains(amount), date.timeIntervalSinceReferenceDate.isFinite else {
+            throw LedgerError.invalid("Check the transaction amount and date.")
+        }
+        if let credit {
+            guard schedule.destinationAmount != nil, (1...moneyLimit).contains(credit) else {
+                throw LedgerError.invalid("Check the destination amount for this transfer.")
+            }
+        }
+        var purchase = Purchase(
+            kind: schedule.kind, title: schedule.title, category: schedule.category, accountID: schedule.accountID,
+            destinationAccountID: schedule.destinationAccountID, total: amount, date: date,
+            exchangeRate: credit.map { Double($0) / Double(amount) }, destinationTotal: credit
+        )
+        purchase.scheduledOccurrence = occurrence
+        try schedules[index].advance(key: key, posted: true, calendar: calendar)
+        purchases.append(purchase)
+        return purchase
+    }
+
+    package mutating func skipDueOccurrence(
+        scheduleID: UUID, occurrenceDate: Date, calendar: Calendar = .current
+    ) throws {
+        let (index, key) = try scheduleIndex(scheduleID, occurrenceDate: occurrenceDate, calendar: calendar)
+        guard !schedules[index].handledOccurrenceKeys.contains(key) else { return }
+        try schedules[index].advance(key: key, posted: false, calendar: calendar)
+    }
+
+    package mutating func processAutoPostSchedules(asOf date: Date, calendar: Calendar) throws -> [Purchase] {
+        var posted: [Purchase] = []
+        // Bound a single catch-up pass even for an imported, decades-old weekly plan.
+        for index in schedules.indices where schedules[index].autoPost {
+            while schedules[index].isActive && posted.count < 500 {
+                let due = schedules[index].nextDueDate
+                guard calendar.compare(due, to: date, toGranularity: .day) != .orderedDescending,
+                      !schedules[index].isFinished(calendar: calendar) else { break }
+                let purchase = try postDueOccurrence(scheduleID: schedules[index].id, occurrenceDate: due, calendar: calendar)
+                guard schedules[index].nextDueDate > due else { throw LedgerError.staleEdit }
+                posted.append(purchase)
+            }
+        }
+        return posted
     }
 }
