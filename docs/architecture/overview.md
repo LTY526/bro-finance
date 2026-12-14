@@ -1,42 +1,44 @@
-# Find your way around the iPhone app
+# bro-finance architecture
 
-A SwiftUI `View` combines an Angular component and its template. Look in `body` for both the controls and their event handlers.
+The iPhone app targets iOS 26+ and uses Swift 6. [FinanceApp.swift](../../src/App/FinanceApp.swift) opens the ledger and injects the observable session into the SwiftUI environment. [AppDependencies.swift](../../src/App/AppDependencies.swift) defines `AppModel` as an alias for `LedgerSession`, supplies initial accounts and chooses the storage URL. The app vendors [SweetUI](../../src/App/Shared/SweetUI/SOURCE.md) in `src/App/Shared/SweetUI/`.
 
-## Start in the layer you know
+## Code map for Angular and .NET developers
 
-- [App](../../src/App/) follows the Angular split between [Layout](../../src/App/Layout/), [Pages](../../src/App/Pages/) and [Shared](../../src/App/Shared/). The expense form, split sheet, details and repayment sheet live together in [Expenses](../../src/App/Pages/Expenses/).
-- [Application](../../src/Application/) groups commands and queries by feature. A command changes the ledger through [LedgerSession](../../src/Application/LedgerSession.swift). A query reads a value, such as the [monthly spending summary](../../src/Application/Features/Expenses/Queries/GetMonthlySpending.swift).
-- [Domain](../../src/Domain/) holds the account, purchase and ledger rules. A purchase owns its shares and repayments. It stores amounts in cents and derives your share by subtracting your friends' shares from the total.
-- [Infrastructure](../../src/Infrastructure/) implements the application's storage protocol. There is one writer and one versioned JSON file. The store checks for changes on disk before it replaces the file.
+| Familiar role | Swift implementation |
+| --- | --- |
+| Angular shell and routes | [AppShell.swift](../../src/App/Layout/AppShell.swift) gives Home, Accounts and Settings separate navigation stacks. [SettingsView.swift](../../src/App/Pages/Settings/SettingsView.swift) opens **Currency & Exchange Rates** inside Settings. |
+| Angular component and local form state | [ExpenseView.swift](../../src/App/Pages/Expenses/ExpenseView.swift) holds the transaction draft and coordinates the input tray and split editor. |
+| Shared state service | [LedgerSession.swift](../../src/Application/LedgerSession.swift) exposes the current ledger to views and commits changes. |
+| .NET domain model | [Ledger.swift](../../src/Domain/Ledger.swift) enforces rules across accounts and transactions. [Purchase.swift](../../src/Domain/Expenses/Purchase.swift) defines the transaction, friend shares and repayments. |
+| Repository interface and implementation | [PurchaseStore.swift](../../src/Application/Interfaces/PurchaseStore.swift) defines load and save operations. [LocalPurchaseStore.swift](../../src/Infrastructure/Data/LocalPurchaseStore.swift) implements them with versioned JSON. |
 
-## Find a control
+## Enter a transaction
 
-| What you want to change | Where to start | Angular or .NET equivalent |
-| --- | --- | --- |
-| Home and Accounts tabs | [AppShell](../../src/App/Layout/AppShell.swift) gives each tab its own `NavigationStack`. | Angular layout and router outlets |
-| Expense entry and split preview | [ExpenseView](../../src/App/Pages/Expenses/ExpenseView.swift) and [SplitBillSheet](../../src/App/Pages/Expenses/SplitBillSheet.swift) | Page and dialog components |
-| Account selection across forms | [AccountPicker](../../src/App/Shared/AccountPicker/AccountPicker.swift) | Shared form control |
-| Which store the app opens | [AppDependencies](../../src/App/AppDependencies.swift) creates the session and selects the ledger file. | .NET dependency registration |
+`Purchase.Kind` covers Expense, Income and Transfer. The custom bottom [TransactionInputTray](../../src/App/Pages/Expenses/TransactionInputTray.swift) switches controls as the user moves between fields.
 
-[FinanceApp](../../src/App/FinanceApp.swift) calls `AppModel.open()` and passes the result to the view hierarchy with `.environment(model)`. A child view reads the same instance with `@Environment(AppModel.self)`. Go to `LedgerSession` for its implementation. `AppModel` is a type alias.
+- [CalculatorEngine](../../src/App/Shared/Money/CalculatorEngine.swift) implements ATM/POS-style right-to-left cent entry. Starting at `0.00`, successive digits produce `0.01`, `0.12` and `1.23`.
+- [CategoryCatalog](../../src/App/Shared/Categories/CategoryCatalog.swift) supplies groups by transaction kind and formats selections as `Parent/Subcategory`. The tray displays three parents per row and expands subcategories directly below the selected row.
+- [FXConversion](../../src/App/Shared/Money/FXConversion.swift) supports conversion in both directions between rate and converted amount. It retains an exact entered credit for the same source amount, avoiding drift from a rounded rate.
 
-## Trace a repayment
+[Account balances](../../src/Application/Features/Accounts/Queries/GetAccountBalance.swift) start with the opening balance. Expenses debit the full charge and income credits the account. A transfer debits `total` from the source and credits `destinationTotal` for a cross-currency transfer or the same amount for a same-currency transfer. Transfers do not affect monthly spending or income.
 
-1. On [Home](../../src/App/Pages/Home/HomeView.swift), tap a friend under **Owed to you**. The button sets `collecting`. SwiftUI presents [RepaymentSheet](../../src/App/Pages/Expenses/RepaymentSheet.swift) with the purchase and share IDs.
-2. Enter $10 against a $25 share and choose **Wallet**. `RepaymentForm` keeps the draft in `@State`. The picker edits that state through the `$accountID` binding.
-3. Tap **Save**. The form builds a `Repayment` and calls `model.record`. [RecordRepayment.swift](../../src/Application/Features/Expenses/Commands/RecordRepayment.swift) defines this command as a method in an extension of `LedgerSession`.
-4. [LedgerSession.commit](../../src/Application/LedgerSession.swift) copies the ledger and applies the command to the copy. [Ledger.validate](../../src/Domain/Ledger.swift) calls [Purchase.validate](../../src/Domain/Expenses/Purchase.swift), which checks the receiving account and rejects payments above the unpaid amount.
-5. The session passes the changed ledger to [PurchaseStore.save](../../src/Application/Interfaces/PurchaseStore.swift). [LocalPurchaseStore](../../src/Infrastructure/Data/LocalPurchaseStore.swift) writes the JSON file atomically. If the save fails, the session keeps the old ledger and the form shows an error with the draft still open.
-6. After the save succeeds, `commit` assigns `ledger = next` and the form dismisses. SwiftUI tracks Home's reads of the `@Observable` session. Home reads [outstandingShares](../../src/Application/Features/Expenses/Queries/GetOutstandingShares.swift) again and shows $15 for that friend.
+## Trace a split and repayment
 
-## Where to find tests
+1. **Split this bill** opens [SplitBillSheet](../../src/App/Pages/Expenses/SplitBillSheet.swift) within expense entry. [SplitDraft](../../src/App/Pages/Expenses/SplitDraft.swift) applies equal or custom shares to the expense. After repayment, the title, category and split remain editable. Friends with payments must stay in the split. The ledger locks the transaction kind, accounts, date, amounts and FX details while repayments exist.
+2. [RepaymentSheet](../../src/App/Pages/Expenses/RepaymentSheet.swift) accepts a full or partial repayment. For a different receiving currency, editing the rate updates the credit and editing the credit updates the rate. `Repayment.amount` reduces the debt in the paying account’s currency. `Repayment.creditedAmount` and `Repayment.exchangeRate` preserve the receiving amount and rate.
+3. [RecordRepayment.swift](../../src/Application/Features/Expenses/Commands/RecordRepayment.swift) routes record, settle and undo operations through the session. **Settle remaining** can close a partial share in the same save. In [PurchaseDetailView](../../src/App/Pages/Expenses/PurchaseDetailView.swift), one tap on **Settle** or **Reopen** changes `Share.isSettled` without moving money. Undoing a payment reverses the actual credit.
+4. [HomeView](../../src/App/Pages/Home/HomeView.swift) combines [outstanding shares](../../src/Application/Features/Expenses/Queries/GetOutstandingShares.swift) across months with a [monthly summary](../../src/Application/Features/Expenses/Queries/GetMonthlySpending.swift). The expense’s `netCost` is `max(0, total - repaidTotal)`. Only repayments above the entire bill contribute income through `repaymentSurplus`. Both figures follow the expense month, even for later repayments.
 
-[Package.swift](../../Package.swift) defines Domain, Application, Infrastructure, and their test targets. See [failedSaveAndRetry](../../tests/ApplicationTests/LedgerSessionTests.swift) for what happens when the store throws.
+## Currencies and account history
 
-[project.yml](../../project.yml) includes those same test sources in the iPhone scheme alongside [app unit tests](../../tests/AppTests/) and UI tests. [testDinnerRepaymentsAndUndo](../../tests/AppUITests/FinanceUITests.swift) checks the $15 balance after relaunch.
+[Account.currencyCode](../../src/Domain/Accounts/Account.swift) identifies the account currency. `Ledger.currencyCode` is the reporting base. `Ledger.exchangeRates` holds manual rates in base units per foreign unit. The ledger falls back to built-in rates and rebases overrides when the base changes. `Ledger.convert` multiplies integer cents by a decimal rate using `Decimal` and rounds to whole cents with `.plain` (half away from zero).
 
-## Reference paths
+Deleting an account sets `Account.isDeleted`. The account remains in the ledger for historical lookups. `Ledger.activeAccounts` filters deleted accounts out of new selections and the list of active account currencies in Settings. At least one active account must remain.
 
-The Angular [accounts page](https://github.com/ModernZone/MZM.Assistant.UI/blob/efdedc0a7b1ce009e3e56a501445a5635522d599/src/app/pages/accounts/accounts.page.ts) keeps its [credit dialog](https://github.com/ModernZone/MZM.Assistant.UI/blob/efdedc0a7b1ce009e3e56a501445a5635522d599/src/app/pages/accounts/credit-dialog.component.ts) nearby. Both use the [quota service](https://github.com/ModernZone/MZM.Assistant.UI/blob/efdedc0a7b1ce009e3e56a501445a5635522d599/src/app/services/quota/quota.service.ts). In SwiftUI, the expense page and its sheets share a folder. The repayment form calls the shared session directly.
+## Save and test
 
-The .NET [quota controller](https://github.com/ModernZone/MZM.Assistant/blob/89232f665c99fd5f848b3e2288d3deaa6bcd64e8/src/Web/Controllers/QuotaController.cs) dispatches [CreditUserCommand](https://github.com/ModernZone/MZM.Assistant/blob/89232f665c99fd5f848b3e2288d3deaa6bcd64e8/src/Application/Features/Quota/Commands/CreditUserCommand.cs). The [ledger implementation](https://github.com/ModernZone/MZM.Assistant/blob/89232f665c99fd5f848b3e2288d3deaa6bcd64e8/src/Infrastructure/Services/QuotaLedger.cs) handles persistence. Here the command runs on the phone and calls the store through a Swift protocol, the equivalent of a .NET interface.
+`LedgerSession.commit` applies a change to a copy, validates it and saves it before publishing the new ledger. A failed write leaves the visible ledger unchanged. `LocalPurchaseStore` checks for changes since the last read and writes `ledger.json` atomically in Application Support. UI tests can select a temporary ledger through `BRO_FINANCE_TEST_LEDGER`.
+
+Start with [calculator](../../tests/AppTests/CalculatorEngineTests.swift), [category](../../tests/AppTests/CategoryCatalogTests.swift) and [split draft](../../tests/AppTests/SplitDraftTests.swift) tests for input behavior. [Domain tests](../../tests/DomainTests/PurchaseTests.swift) cover money and share calculations. [Session tests](../../tests/ApplicationTests/LedgerSessionTests.swift) exercise transfers, repayments, currency changes and deletion. [Store tests](../../tests/InfrastructureTests/LocalPurchaseStoreTests.swift) cover persistence.
+
+Run `./scripts/check.sh -only-testing:BroFinanceTests` for unit tests. The full [test runner](../../scripts/check.sh) also runs [UI flows](../../tests/AppUITests/FinanceUITests.swift) sequentially on one iPhone simulator.
