@@ -3,6 +3,7 @@ import Domain
 import SwiftUI
 
 struct HomeView: View {
+    @Environment(PrivacyLock.self) private var privacy
     @Environment(AppModel.self) private var model
     @Environment(\.calendar) private var calendar
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -78,7 +79,14 @@ struct HomeView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    privacy.hideBalances.toggle()
+                } label: {
+                    Label(privacy.hideBalances ? "Show balances" : "Hide balances",
+                          systemImage: privacy.hideBalances ? "eye.slash" : "eye")
+                }
+                .accessibilityIdentifier("home.privacyToggle")
                 NavigationLink {
                     TransactionSearchView()
                 } label: {
@@ -133,7 +141,7 @@ struct HomeView: View {
             .accessibilityIdentifier("home.deleteConfirm")
             Button("Cancel", role: .cancel) {}
         } message: { purchase in
-            Text(deleteMessage(for: purchase))
+            Text(privacy.hideBalances ? "This removes the transaction and any unpaid shares." : deleteMessage(for: purchase))
         }
         .alert(
             "Couldn’t update transaction",
@@ -164,7 +172,7 @@ struct HomeView: View {
                     OwedRow(share: share)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(share.name), \(share.title), \(share.date, style: .date), \(model.money(share.remaining, currency: share.currencyCode)) left")
+                .accessibilityLabel("\(share.name), \(share.title), \(share.date, style: .date), \(privacy.accessibilityAmount(model.money(share.remaining, currency: share.currencyCode))) left")
                 .accessibilityHint("Record a repayment")
                 .accessibilityIdentifier("home.repay.\(index)")
             }
@@ -189,7 +197,7 @@ struct HomeView: View {
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text(model.money(model.ledger.outstanding))
+                privacy.amountText(model.money(model.ledger.outstanding))
                     .foregroundStyle(Color.financeAccent)
                     .monospacedDigit()
                     .accessibilityIdentifier("home.owed")
@@ -288,6 +296,7 @@ struct HomeView: View {
 }
 
 private struct OwedRow: View {
+    @Environment(PrivacyLock.self) private var privacy
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
     let share: OutstandingShare
@@ -307,7 +316,7 @@ private struct OwedRow: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text(model.money(share.remaining, currency: share.currencyCode)).font(.body.weight(.semibold)).monospacedDigit()
+                privacy.amountText(model.money(share.remaining, currency: share.currencyCode)).font(.body.weight(.semibold)).monospacedDigit()
             }
             Image(systemName: "arrow.down.left.circle.fill")
                 .font(.title2)
@@ -319,6 +328,7 @@ private struct OwedRow: View {
 }
 
 struct PurchaseRow: View {
+    @Environment(PrivacyLock.self) private var privacy
     @Environment(AppModel.self) private var model
     let item: Purchase
 
@@ -329,18 +339,19 @@ struct PurchaseRow: View {
         let formatted = model.money(amount, currency: currency)
         switch item.kind {
         case .expense:
-            let detail = item.shares.isEmpty ? model.accountName(item.accountID) : "\(model.money(item.total, currency: currency)) split"
+            let detail = item.shares.isEmpty ? model.accountName(item.accountID) : "\(privacy.mask(model.money(item.total, currency: currency))) split"
             TransactionRow(
                 title: Text(item.title),
-                subtitle: Text("\(date) · \(detail)"),
-                amount: Text(formatted),
+                subtitle: Text("\(date) · \(detail)")
+                    .accessibilityLabel(Text(privacy.hideBalances && !item.shares.isEmpty ? "\(date) · Hidden amount split" : "\(date) · \(detail)")),
+                amount: privacy.amountText(formatted),
                 systemImage: CategoryCatalog.icon(for: item.category, in: model.ledger, kind: item.kind)
             )
         case .income:
             TransactionRow(
                 title: Text(item.title),
                 subtitle: Text("\(date) · \(model.accountName(item.accountID))"),
-                amount: Text("+\(formatted)"),
+                amount: privacy.amountText("+\(formatted)"),
                 systemImage: CategoryCatalog.icon(for: item.category, in: model.ledger, kind: item.kind)
             )
             .registryTone(.positive)
@@ -349,7 +360,7 @@ struct PurchaseRow: View {
             TransactionRow(
                 title: Text(item.title),
                 subtitle: Text("\(date) · \(model.accountName(item.accountID)) → \(destination)"),
-                amount: Text(formatted),
+                amount: privacy.amountText(formatted),
                 systemImage: "arrow.left.arrow.right"
             )
         }

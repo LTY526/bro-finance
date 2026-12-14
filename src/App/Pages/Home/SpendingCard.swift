@@ -2,6 +2,7 @@ import Application
 import SwiftUI
 
 struct SpendingCard: View {
+    @Environment(PrivacyLock.self) private var privacy
     @Environment(AppModel.self) private var model
     @Environment(StyleDebugStore.self) private var styleDebug
     @Environment(\.calendar) private var calendar
@@ -26,7 +27,7 @@ struct SpendingCard: View {
                 Text("Your spending")
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(.white.opacity(0.78))
-                Text(model.money(summary.spent))
+                privacy.amountText(model.money(summary.spent))
                     .font(.system(.title, design: .rounded, weight: .bold))
                     .fontWidth(.expanded)
                     .monospacedDigit()
@@ -91,7 +92,7 @@ struct SpendingCard: View {
             Text(title)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.white.opacity(0.75))
-            Text(value)
+            privacy.amountText(value)
                 .font(.subheadline.weight(.semibold))
                 .monospacedDigit()
                 .minimumScaleFactor(0.7)

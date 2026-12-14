@@ -5,6 +5,7 @@ import SwiftUI
 struct PurchaseDetailView: View {
     let purchaseID: UUID
 
+    @Environment(PrivacyLock.self) private var privacy
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -24,20 +25,20 @@ struct PurchaseDetailView: View {
                         TransactionRow(
                             title: Text(purchase.category),
                             subtitle: Text(purchase.date, style: .date),
-                            amount: Text(model.money(purchase.total, currency: currency)),
+                            amount: privacy.amountText(model.money(purchase.total, currency: currency)),
                             systemImage: CategoryCatalog.icon(for: purchase.category, in: model.ledger, kind: purchase.kind)
                         )
                         LabeledContent("Paid with", value: model.accountName(purchase.accountID))
                         if !purchase.shares.isEmpty {
-                            LabeledContent("Your share", value: model.money(purchase.personalShare, currency: currency))
-                            LabeledContent("Owed to you", value: model.money(purchase.outstanding, currency: currency))
+                            LabeledContent("Your share") { privacy.amountText(model.money(purchase.personalShare, currency: currency)) }
+                            LabeledContent("Owed to you") { privacy.amountText(model.money(purchase.outstanding, currency: currency)) }
                                 .foregroundStyle(Color.financeAccent)
                         }
                     case .income:
                         TransactionRow(
                             title: Text(purchase.category),
                             subtitle: Text(purchase.date, style: .date),
-                            amount: Text("+\(model.money(purchase.total, currency: currency))"),
+                            amount: privacy.amountText("+\(model.money(purchase.total, currency: currency))"),
                             systemImage: CategoryCatalog.icon(for: purchase.category, in: model.ledger, kind: purchase.kind)
                         )
                         .registryTone(.positive)
@@ -47,7 +48,7 @@ struct PurchaseDetailView: View {
                         TransactionRow(
                             title: Text("Transfer"),
                             subtitle: Text(purchase.date, style: .date),
-                            amount: Text(model.money(purchase.total, currency: currency)),
+                            amount: privacy.amountText(model.money(purchase.total, currency: currency)),
                             systemImage: "arrow.left.arrow.right"
                         )
                         LabeledContent("From", value: model.accountName(purchase.accountID))
@@ -55,8 +56,8 @@ struct PurchaseDetailView: View {
                         if let destination = purchase.destinationAccountID,
                            let received = purchase.destinationTotal,
                            model.accountCurrency(destination) != currency {
-                            LabeledContent("Sent", value: model.money(purchase.total, currency: currency))
-                            LabeledContent("Received", value: model.money(received, currency: model.accountCurrency(destination)))
+                            LabeledContent("Sent") { privacy.amountText(model.money(purchase.total, currency: currency)) }
+                            LabeledContent("Received") { privacy.amountText(model.money(received, currency: model.accountCurrency(destination))) }
                         }
                     }
                     if !purchase.tags.isEmpty {
@@ -65,10 +66,10 @@ struct PurchaseDetailView: View {
                             .accessibilityIdentifier("detail.tags")
                     }
                     if let original = purchase.originalTotal, let code = purchase.originalCurrency {
-                        LabeledContent("Original amount", value: model.money(original, currency: code))
+                        LabeledContent("Original amount") { privacy.amountText(model.money(original, currency: code)) }
                     }
                     if let rate = purchase.exchangeRate {
-                        LabeledContent("Exchange rate", value: RateFormat.edit(rate))
+                        LabeledContent("Exchange rate") { privacy.amountText(RateFormat.edit(rate)) }
                     }
                 } header: {
                     Text(sectionTitle(for: purchase.kind))
@@ -164,7 +165,7 @@ struct PurchaseDetailView: View {
                 .accessibilityIdentifier("detail.deleteConfirm")
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(deleteMessage(for: purchase))
+                Text(privacy.hideBalances ? "This removes the transaction and any unpaid shares." : deleteMessage(for: purchase))
             }
             .alert("Undo repayment?", isPresented: Binding(
                 get: { pendingUndo != nil },
@@ -181,7 +182,9 @@ struct PurchaseDetailView: View {
                 Button("Cancel", role: .cancel) {}
             } message: { payment in
                 let name = purchase.shares.first { $0.id == payment.shareID }?.name ?? "Friend"
-                if let credited = payment.creditedAmount {
+                if privacy.hideBalances {
+                    Text("This removes the credit to \(model.accountName(payment.accountID)). \(name) will owe that amount again.")
+                } else if let credited = payment.creditedAmount {
                     let receivingCurrency = model.accountCurrency(payment.accountID)
                     Text("This removes the \(model.money(credited, currency: receivingCurrency)) credit to \(model.accountName(payment.accountID)) on \(payment.date, style: .date). \(name) will owe \(model.money(payment.amount, currency: currency)) again.")
                 } else {
@@ -211,7 +214,7 @@ struct PurchaseDetailView: View {
             friendStatusPill(currency: currency, share: share, repaid: repaid, remaining: remaining, overpaid: overpaid)
         }
         let right = HStack(spacing: 10) {
-            Text(model.money(share.amount, currency: currency))
+            privacy.amountText(model.money(share.amount, currency: currency))
                 .font(.body.weight(.semibold))
                 .monospacedDigit()
                 .foregroundStyle(isPaid ? Color.secondary : Color.primary)
@@ -259,9 +262,9 @@ struct PurchaseDetailView: View {
                 Image(systemName: "checkmark")
                     .font(.caption2.weight(.bold))
                     .accessibilityHidden(true)
-                Text("Paid +\(model.money(overpaid, currency: currency))")
+                Text("Paid \(privacy.mask("+" + model.money(overpaid, currency: currency)))")
                     .font(.caption.weight(.semibold))
-                    .accessibilityLabel("Paid in full, \(model.money(overpaid, currency: currency)) extra")
+                    .accessibilityLabel("Paid in full, \(privacy.accessibilityAmount(model.money(overpaid, currency: currency))) extra")
             }
             .foregroundStyle(Color.financeAccent)
             .padding(.horizontal, 8)
@@ -298,7 +301,7 @@ struct PurchaseDetailView: View {
             .fixedSize()
         } else {
             let isPartial = remaining < share.amount
-            Text(isPartial ? "\(model.money(remaining, currency: currency)) left" : "Unpaid")
+            (isPartial ? Text("\(privacy.amountText(model.money(remaining, currency: currency))) left") : Text("Unpaid"))
                 .font(.caption.weight(.medium))
                 .foregroundStyle(isPartial ? Color.orange : Color.secondary)
                 .padding(.horizontal, 8)
@@ -325,16 +328,16 @@ struct PurchaseDetailView: View {
         let displayCurrency = payment.creditedAmount != nil ? receivingCurrency : currency
         let formattedDate = payment.date.formatted(.dateTime.day().month(.abbreviated))
         let subtitle = if payment.creditedAmount != nil {
-            "\(account) · \(model.money(payment.amount, currency: currency)) · \(formattedDate)"
+            Text("\(account) · \(privacy.amountText(model.money(payment.amount, currency: currency))) · \(formattedDate)")
         } else {
-            "\(account) · \(formattedDate)"
+            Text("\(account) · \(formattedDate)")
         }
 
         let details = VStack(alignment: .leading, spacing: 2) {
             Text(name)
                 .font(.body.weight(.semibold))
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-            Text(subtitle)
+            subtitle
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -342,7 +345,7 @@ struct PurchaseDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
 
         let trailing = HStack(spacing: 10) {
-            Text("+\(model.money(displayAmount, currency: displayCurrency))")
+            privacy.amountText("+\(model.money(displayAmount, currency: displayCurrency))")
                 .font(.body.weight(.semibold))
                 .monospacedDigit()
                 .foregroundStyle(Color.financeAccent)

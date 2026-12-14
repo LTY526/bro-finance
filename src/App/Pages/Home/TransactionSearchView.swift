@@ -3,6 +3,7 @@ import Domain
 import SwiftUI
 
 struct TransactionSearchView: View {
+    @Environment(PrivacyLock.self) private var privacy
     @Environment(AppModel.self) private var model
     @Environment(\.calendar) private var calendar
     @State private var filter = TransactionFilter()
@@ -84,7 +85,7 @@ struct TransactionSearchView: View {
     private func metric(_ title: String, _ cents: Int64) -> some View {
         VStack(alignment: .leading) {
             Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(model.money(cents)).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
+            privacy.amountText(model.money(cents)).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

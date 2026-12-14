@@ -4,6 +4,7 @@ import Foundation
 import SwiftUI
 
 struct AccountsView: View {
+    @Environment(PrivacyLock.self) private var privacy
     @Environment(AppModel.self) private var model
     @State private var adding = false
     @State private var pendingDelete: Account?
@@ -102,7 +103,7 @@ struct AccountsView: View {
             Text(title)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.white.opacity(0.75))
-            Text(amount.map(model.money) ?? "Out of range")
+            privacy.amountText(amount.map(model.money) ?? "Out of range")
                 .font(.subheadline.weight(.semibold))
                 .monospacedDigit()
                 .contentTransition(.numericText())
@@ -123,7 +124,7 @@ struct AccountsView: View {
             TransactionRow(
                 title: Text(account.name),
                 subtitle: Text(details + ending),
-                amount: Text(MoneyInput.display(item.displayAmount, currency: item.currencyCode)),
+                amount: privacy.amountText(MoneyInput.display(item.displayAmount, currency: item.currencyCode)),
                 systemImage: account.kind.icon
             )
         }
@@ -152,6 +153,7 @@ struct AccountsView: View {
 }
 
 private struct AccountHeroCard<Footer: View>: View {
+    @Environment(PrivacyLock.self) private var privacy
     @Environment(StyleDebugStore.self) private var styleDebug
     let title: String
     let value: String
@@ -179,7 +181,7 @@ private struct AccountHeroCard<Footer: View>: View {
                         .padding(.vertical, 3)
                         .background(.white.opacity(0.14), in: Capsule())
                 }
-                Text(value)
+                privacy.amountText(value)
                     .font(.system(.title, design: .rounded, weight: .bold))
                     .fontWidth(.expanded)
                     .monospacedDigit()
@@ -214,6 +216,7 @@ private struct AccountHeroCard<Footer: View>: View {
 
 private struct AccountHistoryView: View {
     let accountID: UUID
+    @Environment(PrivacyLock.self) private var privacy
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
@@ -238,7 +241,7 @@ private struct AccountHistoryView: View {
                             .foregroundStyle(.white.opacity(0.75))
                         Spacer(minLength: 4)
                         if summary.isForeign {
-                            Text("≈ \(model.money(baseEquivalent))")
+                            privacy.amountText("≈ \(model.money(baseEquivalent))")
                                 .font(.subheadline.weight(.semibold))
                                 .monospacedDigit()
                                 .minimumScaleFactor(0.75)
@@ -266,7 +269,7 @@ private struct AccountHistoryView: View {
                             TransactionRow(
                                 title: Text(entry.title),
                                 subtitle: Text(entry.subtitle),
-                                amount: Text(entry.amount > 0 ? "+\(formattedAmount)" : formattedAmount),
+                                amount: privacy.amountText(entry.amount > 0 ? "+\(formattedAmount)" : formattedAmount),
                                 systemImage: entry.amount > 0 ? "arrow.down.left" : CategoryCatalog.icon(for: entry.category, in: model.ledger, kind: .expense)
                             )
                             .registryTone(entry.amount > 0 ? .positive : .negative)

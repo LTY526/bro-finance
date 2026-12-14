@@ -11,6 +11,39 @@ final class FinanceUITests: XCTestCase {
         app.launch()
     }
 
+    func testHideBalancesAndClearTransactions() {
+        launch()
+        startDinner()
+        app.buttons["expense.save"].tap()
+        let spent = app.staticTexts["home.spent"]
+        let toggle = app.buttons["home.privacyToggle"]
+        let row = app.buttons["home.expense.0"]
+        XCTAssertTrue(row.waitForExistence(timeout: 4))
+        XCTAssertEqual(spent.label, "$100.00")
+        toggle.tap()
+        // VoiceOver replaces the visible •••• mask with a spoken label.
+        XCTAssertTrue(spent.wait(for: \.label, toEqual: "Hidden amount", timeout: 3))
+        XCTAssertTrue(row.label.contains("Hidden amount"))
+        XCTAssertFalse(row.label.contains("100.00"))
+        toggle.tap()
+        XCTAssertTrue(spent.wait(for: \.label, toEqual: "$100.00", timeout: 3))
+
+        app.tabBars.buttons["Settings"].tap()
+        let clear = app.buttons["settings.clearTransactions"]
+        if !clear.isHittable { app.swipeUp() }
+        clear.tap()
+        app.alerts.buttons["settings.clearTransactionsConfirm"].firstMatch.tap()
+        app.tabBars.buttons["Home"].tap()
+        XCTAssertTrue(app.staticTexts["No transactions this month"].waitForExistence(timeout: 3))
+        XCTAssertEqual(spent.label, "$0.00")
+        XCTAssertFalse(row.exists)
+        app.tabBars.buttons["Accounts"].tap()
+        for name in ["Bank", "Wallet", "Cash", "Card"] {
+            XCTAssertTrue(app.buttons["accounts.\(name)"].waitForExistence(timeout: 3))
+        }
+        XCTAssertTrue(app.buttons["accounts.Card"].label.contains("$0.00"))
+    }
+
     func testGlobalSearchTagsAndCalendarView() {
         launch()
         startDinner()

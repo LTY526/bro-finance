@@ -1230,3 +1230,38 @@ private func midnight(_ year: Int, _ month: Int, _ day: Int) -> Date {
     #expect(combined.totalSpent == 300)
     #expect(combined.totalIncome == 0)
 }
+
+@Test func clearTransactionsPreservesLedgerConfiguration() throws {
+    let f = try Fixture()
+    try f.session.record(f.payment(200), for: f.bill.id)
+    try f.session.setMonthStartDay(24)
+    try f.session.setExchangeRate(1.25, for: "EUR")
+    let before = f.session.ledger
+    try f.session.clearTransactions()
+    let after = f.session.ledger
+    #expect(after.purchases.isEmpty)
+    #expect(after.accounts == before.accounts)
+    #expect(after.categories == before.categories)
+    #expect(after.currencyCode == before.currencyCode)
+    #expect(after.exchangeRates == before.exchangeRates)
+    #expect(after.monthStartDay == 24)
+    #expect(f.store.data == after)
+    #expect(throws: LedgerError.self) { try f.session.savePurchase(f.bill) }
+}
+
+@Test func replaceLedgerPublishesOnlyAfterSuccessfulSave() throws {
+    let f = try Fixture()
+    let before = f.session.ledger
+    let replacement = Ledger(currencyCode: "MYR")
+    #expect(throws: LedgerError.self) { try f.session.replaceLedger(Ledger(monthStartDay: 29)) }
+    #expect(f.store.data == before)
+    #expect(f.session.ledger == before)
+    f.store.fail = true
+    #expect(throws: MemoryStore.Failure.save) { try f.session.replaceLedger(replacement) }
+    #expect(f.store.data == before)
+    #expect(f.session.ledger == before)
+    f.store.fail = false
+    try f.session.replaceLedger(replacement)
+    #expect(f.store.data == replacement)
+    #expect(f.session.ledger == replacement)
+}

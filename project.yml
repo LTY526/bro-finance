@@ -28,6 +28,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: local.bro-finance.ios
         TARGETED_DEVICE_FAMILY: "1"
         PRODUCT_MODULE_NAME: BroFinance
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "Unlock bro-finance to view your balances and transactions."
         INFOPLIST_KEY_CFBundleDisplayName: bro-finance
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.finance
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
