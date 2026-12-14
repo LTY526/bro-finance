@@ -126,6 +126,7 @@ struct AccountBalance: Identifiable {
     let balance: Int64
     let currencyCode: String
     let baseBalance: Int64
+    let owed: Int64
     let baseOwed: Int64
     let isForeign: Bool
     var id: UUID { account.id }
@@ -136,17 +137,14 @@ struct AccountBalance: Identifiable {
         currencyCode = ledger.currency(for: account)
         isForeign = currencyCode != ledger.currencyCode
         baseBalance = ledger.convert(balance, from: currencyCode, to: ledger.currencyCode)
-        let nativeOwed: Int64 = account.kind == .creditCard && balance < 0 ? -balance : 0
-        baseOwed = ledger.convert(nativeOwed, from: currencyCode, to: ledger.currencyCode)
-    }
-
-    var owed: Int64 {
-        account.kind == .creditCard && balance < 0 ? -balance : 0
+        owed = account.kind.isLiability && balance < 0 ? Int64(clamping: balance.magnitude) : 0
+        baseOwed = ledger.convert(owed, from: currencyCode, to: ledger.currencyCode)
     }
 
     var label: String {
-        guard account.kind == .creditCard else { return "Balance" }
-        return balance > 0 ? "Card credit" : "Amount owed"
+        guard account.kind.isLiability else { return "Balance" }
+        guard balance > 0 else { return "Amount owed" }
+        return account.kind == .creditCard ? "Card credit" : "Credit"
     }
 
     var displayAmount: Int64 { owed > 0 ? owed : balance }
@@ -154,12 +152,19 @@ struct AccountBalance: Identifiable {
 
 struct AccountSummary {
     let balances: [AccountBalance]
+    let archivedBalances: [AccountBalance]
     let net: Int64?
+    let available: Int64?
     let debt: Int64?
 
     init(_ ledger: Ledger) {
-        balances = ledger.activeAccounts.map { AccountBalance($0, in: ledger) }
-        net = Int64(exactly: balances.reduce(Int128(0)) { $0 + Int128($1.baseBalance) })
-        debt = Int64(exactly: balances.reduce(Int128(0)) { $0 + Int128($1.baseOwed) })
+        let visible = ledger.visibleAccounts.map { AccountBalance($0, in: ledger) }
+        balances = visible.filter { !$0.account.isArchived }
+        archivedBalances = visible.filter { $0.account.isArchived }
+        net = Int64(exactly: visible.reduce(Int128(0)) { $0 + Int128($1.baseBalance) })
+        available = Int64(exactly: visible.reduce(Int128(0)) {
+            $0 + ($1.account.kind.isLiquid ? Int128($1.baseBalance) : 0)
+        })
+        debt = Int64(exactly: visible.reduce(Int128(0)) { $0 + Int128($1.baseOwed) })
     }
 }

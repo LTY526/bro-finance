@@ -1017,7 +1017,13 @@ private struct Fixture {
     let custom = CategoryGroupDefinition(kind: .expense, name: "Projects", icon: "book")
     try session.addCategoryGroup(custom)
     try session.addSubcategory("Dev", toGroupID: custom.id)
-    #expect(session.ledger.categories.last?.paths == ["Projects", "Projects/Dev"])
+    try session.addSubcategory("Design", toGroupID: custom.id)
+    #expect(session.ledger.categories.last?.paths == ["Projects", "Projects/Dev", "Projects/Design"])
+    for invalidSubs in [["Dev"], ["Dev", "Dev"], ["Dev", "Other"]] {
+        #expect(throws: LedgerError.self) { try session.reorderSubcategories(invalidSubs, inGroupID: custom.id) }
+    }
+    try session.reorderSubcategories(["Design", "Dev"], inGroupID: custom.id)
+    #expect(session.ledger.categories.last?.subcategories == ["Design", "Dev"])
     for ids in [[expense.id], [expense.id, expense.id], [income.id, expense.id]] {
         #expect(throws: LedgerError.self) { try session.reorderCategoryGroups(kind: .expense, ids: ids) }
     }
@@ -1045,4 +1051,60 @@ private struct Fixture {
     let rename = try session.updateCategoryGroup(id: food.id, name: "Dining", icon: "fork.knife")
     rename.syncDraft(&draft)
     #expect(draft.category == "Home/Rent")
+}
+
+@Test func archiveGuardsHistoryAndInvalidatesStaleEdits() throws {
+    let f = try Fixture()
+    let savings = Account(name: "Savings", kind: .savings)
+    try f.session.saveAccount(savings)
+    #expect(f.session.ledger.canArchiveAccount(id: f.card.id))
+    try f.session.setAccountArchived(true, id: f.card.id)
+    #expect(f.session.ledger.activeAccounts == [savings])
+    #expect(f.session.ledger.balance(for: f.card.id) == -2_000)
+    #expect(throws: LedgerError.self) { try f.session.setAccountArchived(true, id: savings.id) }
+    #expect(throws: LedgerError.self) { try f.session.deleteAccount(id: savings.id) }
+    var stale = f.card
+    stale.name = "New name"
+    #expect(throws: LedgerError.staleEdit) { try f.session.saveAccount(stale) }
+    try f.session.setAccountArchived(false, id: f.card.id)
+    #expect(f.session.ledger.activeAccounts.map(\.id) == [f.card.id, savings.id])
+    try f.session.setAccountArchived(true, id: f.card.id)
+    try f.session.deleteAccount(id: f.card.id)
+    #expect(throws: LedgerError.unknownAccount) { try f.session.setAccountArchived(false, id: f.card.id) }
+    let reopened = try LedgerSession(store: f.store)
+    #expect(reopened.ledger.visibleAccounts == [savings])
+    #expect(reopened.ledger.purchases == [f.bill])
+}
+
+@Test func reorderRequiresExactActiveIDsAndPersistsOnlyOnSuccess() throws {
+    let store = MemoryStore()
+    let bank = Account(name: "Bank", kind: .bank)
+    let archived = Account(name: "Fund", kind: .investment, isArchived: true)
+    let deleted = Account(name: "Old", kind: .cash, isDeleted: true)
+    let loan = Account(name: "Loan", kind: .loan)
+    let initial = Ledger(accounts: [bank, archived, deleted, loan])
+    let session = try LedgerSession(store: store, initial: initial)
+    for ids in [[bank.id], [bank.id, bank.id], [loan.id, archived.id], [deleted.id, bank.id], [UUID(), loan.id]] {
+        #expect(throws: LedgerError.self) { try session.reorderAccounts(ids: ids) }
+    }
+    store.fail = true
+    #expect(throws: MemoryStore.Failure.self) { try session.reorderAccounts(ids: [loan.id, bank.id]) }
+    #expect(session.ledger == initial)
+    store.fail = false
+    try session.reorderAccounts(ids: [loan.id, bank.id])
+    let reopened = try LedgerSession(store: store)
+    #expect(reopened.ledger.accounts == [loan, archived, deleted, bank])
+    #expect(reopened.ledger.activeAccounts == [loan, bank])
+}
+
+@Test func accountEndingValidationIsAtomic() throws {
+    let session = try LedgerSession(store: MemoryStore())
+    var account = Account(name: "Savings", kind: .savings, institution: " DBS ", last4: " 0A12 ")
+    try session.saveAccount(account)
+    for suffix in ["12345", "A-12", "1 2"] {
+        account.last4 = suffix
+        #expect(throws: LedgerError.self) { try session.saveAccount(account) }
+        #expect(session.ledger.accounts.first?.last4 == "0A12")
+    }
+    #expect(session.ledger.accounts.first?.institution == "DBS")
 }

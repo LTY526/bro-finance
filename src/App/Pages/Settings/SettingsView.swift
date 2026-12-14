@@ -120,7 +120,7 @@ private struct CurrencySettingsView: View {
     private var foreignAccountCurrencies: [String] {
         var seen = Set<String>([model.currencyCode])
         var result: [String] = []
-        for account in model.ledger.activeAccounts {
+        for account in model.ledger.visibleAccounts {
             if seen.insert(account.currencyCode).inserted {
                 result.append(account.currencyCode)
             }

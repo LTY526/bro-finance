@@ -6,6 +6,14 @@ public extension LedgerSession {
         try commit { try $0.save(account) }
     }
 
+    func setAccountArchived(_ archived: Bool, id: UUID) throws {
+        try commit { try $0.setAccountArchived(archived, id: id) }
+    }
+
+    func reorderAccounts(ids: [UUID]) throws {
+        try commit { try $0.reorderAccounts(ids: ids) }
+    }
+
     func deleteAccount(id: UUID) throws {
         try commit { try $0.deleteAccount(id: id) }
     }

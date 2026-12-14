@@ -51,10 +51,18 @@ public struct Ledger: Codable, Sendable, Equatable {
     }
 
     public var canChangeCurrency: Bool { true }
-    public var activeAccounts: [Account] { accounts.filter { !$0.isDeleted } }
+    public var activeAccounts: [Account] { accounts.filter { !$0.isDeleted && !$0.isArchived } }
+    public var visibleAccounts: [Account] { accounts.filter { !$0.isDeleted } }
+    public var archivedAccounts: [Account] { accounts.filter { !$0.isDeleted && $0.isArchived } }
+
+    public func canArchiveAccount(id: UUID) -> Bool {
+        let active = activeAccounts
+        return active.count > 1 && active.contains { $0.id == id }
+    }
 
     public func canDeleteAccount(id: UUID) -> Bool {
-        accounts.contains(where: { $0.id == id && !$0.isDeleted }) && activeAccounts.count > 1
+        guard let account = accounts.first(where: { $0.id == id && !$0.isDeleted }) else { return false }
+        return account.isArchived || activeAccounts.count > 1
     }
 
     public static func defaultRate(from source: String, to target: String) -> Double {
@@ -174,9 +182,15 @@ public struct Ledger: Codable, Sendable, Equatable {
                 }
             }
         }
+        guard accounts.isEmpty || !activeAccounts.isEmpty else {
+            throw LedgerError.invalid("Keep at least one active account.")
+        }
         var names = Set<String>()
         var ids = retiredIDs
         for account in accounts {
+            if let suffix = account.last4, !(1...4).contains(suffix.count) || !suffix.allSatisfy({ $0.isLetter || $0.isNumber }) {
+                throw LedgerError.invalid("Enter up to four letters or digits for the account ending.")
+            }
             if !account.isDeleted {
                 guard names.insert(account.name.trimmed.lowercased()).inserted else {
                     throw LedgerError.invalid("Choose a different name for this account.")
@@ -230,11 +244,34 @@ public struct Ledger: Codable, Sendable, Equatable {
         accounts[index].revision = UUID()
     }
 
+    package mutating func setAccountArchived(_ archived: Bool, id: UUID) throws {
+        guard let index = accounts.firstIndex(where: { $0.id == id && !$0.isDeleted }) else {
+            throw LedgerError.unknownAccount
+        }
+        guard accounts[index].isArchived != archived else { return }
+        guard !archived || canArchiveAccount(id: id) else {
+            throw LedgerError.invalid("Keep at least one active account.")
+        }
+        accounts[index].isArchived = archived
+        accounts[index].revision = UUID()
+    }
+
+    package mutating func reorderAccounts(ids: [UUID]) throws {
+        let indices = accounts.indices.filter { !accounts[$0].isDeleted && !accounts[$0].isArchived }
+        let byID = Dictionary(uniqueKeysWithValues: indices.map { (accounts[$0].id, accounts[$0]) })
+        guard ids.count == indices.count, Set(ids) == Set(byID.keys) else {
+            throw LedgerError.invalid("Include each active account exactly once.")
+        }
+        for (index, id) in zip(indices, ids) {
+            if let account = byID[id] { accounts[index] = account }
+        }
+    }
+
     package mutating func deleteAccount(id: UUID) throws {
         guard let index = accounts.firstIndex(where: { $0.id == id && !$0.isDeleted }) else {
             throw LedgerError.unknownAccount
         }
-        guard activeAccounts.count > 1 else {
+        guard canDeleteAccount(id: id) else {
             throw LedgerError.invalid("Keep at least one active account.")
         }
         accounts[index].isDeleted = true
@@ -437,5 +474,14 @@ extension Ledger {
         for (index, group) in zip(indices, ids.compactMap({ groups[$0] })) {
             categories[index] = group
         }
+    }
+
+    package mutating func reorderSubcategories(_ subcategories: [String], inGroupID id: UUID) throws {
+        let index = try groupIndex(id)
+        let current = categories[index].subcategories
+        guard subcategories.count == current.count, Set(subcategories) == Set(current) else {
+            throw LedgerError.invalid("Include each subcategory exactly once.")
+        }
+        categories[index].subcategories = subcategories
     }
 }

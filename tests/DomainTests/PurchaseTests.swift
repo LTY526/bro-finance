@@ -186,7 +186,6 @@ import Testing
     let decodedJPY = try JSONDecoder().decode(Account.self, from: try JSONEncoder().encode(jpyAccount))
     #expect(decodedJPY == jpyAccount)
     #expect(decodedJPY.currencyCode == "JPY")
-
 }
 
 @Test func ledgerSupportedCurrenciesRatesAndRounding() {

@@ -33,4 +33,8 @@ public extension LedgerSession {
     func reorderCategoryGroups(kind: Purchase.Kind, ids: [UUID]) throws {
         try commit { try $0.reorderCategoryGroups(kind: kind, ids: ids) }
     }
+
+    func reorderSubcategories(_ subcategories: [String], inGroupID id: UUID) throws {
+        try commit { try $0.reorderSubcategories(subcategories, inGroupID: id) }
+    }
 }

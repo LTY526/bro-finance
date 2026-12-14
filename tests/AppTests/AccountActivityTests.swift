@@ -59,7 +59,7 @@ import Testing
         draft.account.kind = kind
         #expect(draft.result?.openingBalance == 0)
         draft.opening = "12.34"
-        #expect(draft.result?.openingBalance == (kind == .creditCard ? -1_234 : 1_234))
+        #expect(draft.result?.openingBalance == (kind.isLiability ? -1_234 : 1_234))
         let edit = AccountDraft(draft.result)
         #expect(edit.result?.name == "Work")
         #expect(edit.result?.id == draft.account.id)
@@ -231,4 +231,27 @@ import Testing
     #expect(history[1].id == .repayment(receipt.id))
     #expect(history[1].amount == 7_000)
     #expect(history[1].currencyCode == "MYR")
+}
+
+@Test func netWorthIncludesArchivedAssetsAndDebtWhileAvailableIncludesOnlyLiquidBalances() {
+    let bank = Account(name: "Bank", kind: .bank, openingBalance: 10_000)
+    let savings = Account(name: "Savings", kind: .savings, openingBalance: 2_000,
+                          currencyCode: "EUR", isArchived: true)
+    let fund = Account(name: "Fund", kind: .investment, openingBalance: 4_000, currencyCode: "EUR")
+    let loan = Account(name: "Loan", kind: .loan, openingBalance: -1_000,
+                       currencyCode: "EUR", isArchived: true)
+    let card = Account(name: "Card", kind: .creditCard, openingBalance: -500)
+    let credit = Account(name: "Overpaid", kind: .loan, openingBalance: 200)
+    let removed = Account(name: "Old", kind: .cash, openingBalance: 9_000, isDeleted: true)
+    let summary = AccountSummary(Ledger(accounts: [bank, savings, fund, loan, card, credit, removed],
+                                        exchangeRates: ["EUR": 1.5]))
+    #expect(summary.balances.map(\.account) == [bank, fund, card, credit])
+    #expect(summary.archivedBalances.map(\.account) == [savings, loan])
+    #expect(summary.available == 13_000)
+    #expect(summary.debt == 2_000)
+    #expect(summary.net == 17_200)
+    #expect(summary.archivedBalances.last?.label == "Amount owed")
+    #expect(summary.archivedBalances.last?.displayAmount == 1_000)
+    #expect(summary.balances.last?.label == "Credit")
+    #expect(summary.balances.last?.owed == 0)
 }

@@ -77,6 +77,7 @@ private struct CategoryDetail: View {
     }
 
     @State private var action: Action?
+    @State private var errorMessage: String?
 
     var body: some View {
         if let group = model.ledger.categories.first(where: { $0.id == groupID }) {
@@ -103,6 +104,12 @@ private struct CategoryDetail: View {
                             Button("Delete", role: .destructive) { action = .delete(child) }
                         }
                     }
+                    .onMove { offsets, destination in
+                        var reordered = group.subcategories
+                        reordered.move(fromOffsets: offsets, toOffset: destination)
+                        do { try model.reorderSubcategories(reordered, inGroupID: groupID) }
+                        catch { errorMessage = error.localizedDescription }
+                    }
                 }
                 .listRowBackground(Color.financeCard)
 
@@ -118,6 +125,12 @@ private struct CategoryDetail: View {
             .background(Color.financePaper)
             .navigationTitle(group.name)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if group.subcategories.count > 1 {
+                    ToolbarItem(placement: .topBarTrailing) { EditButton() }
+                }
+            }
+            .categoryError($errorMessage)
             .sheet(item: $action) { action in
                 switch action {
                 case .editGroup:

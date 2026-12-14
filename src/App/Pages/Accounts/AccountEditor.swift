@@ -5,11 +5,15 @@ import SwiftUI
 struct AccountDraft {
     var account: Account
     var opening: String
+    var institution: String
+    var last4: String
 
     init(_ existing: Account?, defaultCurrency: String = "USD") {
         account = existing ?? Account(name: "", kind: .bank, currencyCode: defaultCurrency)
+        institution = account.institution ?? ""
+        last4 = account.last4 ?? ""
         let cents = account.openingBalance
-        opening = cents == 0 ? "" : MoneyInput.edit(account.kind == .creditCard ? -cents : cents)
+        opening = cents == 0 ? "" : MoneyInput.edit(account.kind.isLiability ? -cents : cents)
     }
 
     var amount: Int64? { MoneyInput.parse(opening.isEmpty ? "0" : opening) }
@@ -18,7 +22,9 @@ struct AccountDraft {
         var edited = account
         edited.name = edited.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !edited.name.isEmpty, let amount else { return nil }
-        edited.openingBalance = edited.kind == .creditCard ? -amount : amount
+        edited.institution = institution
+        edited.last4 = last4
+        edited.openingBalance = edited.kind.isLiability ? -amount : amount
         return edited
     }
 }
@@ -100,9 +106,30 @@ struct AccountEditor: View {
                 }
                 .listRowBackground(Color.financeCard)
 
+                Section("Optional details") {
+                    TextField("Institution", text: $draft.institution)
+                        .accessibilityIdentifier("account.institution")
+                    TextField("Last 4 digits", text: $draft.last4)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.characters)
+                        .accessibilityIdentifier("account.last4")
+                }
+                .listRowBackground(Color.financeCard)
+
                 if !isNew {
                     let canDelete = model.ledger.canDeleteAccount(id: draft.account.id)
                     Section {
+                        Button(draft.account.isArchived ? "Unarchive account" : "Archive account") {
+                            do {
+                                try model.setAccountArchived(!draft.account.isArchived, id: draft.account.id)
+                                dismiss()
+                            } catch {
+                                errorTitle = "Couldn’t update account"
+                                errorMessage = error.localizedDescription
+                            }
+                        }
+                        .disabled(!draft.account.isArchived && !model.ledger.canArchiveAccount(id: draft.account.id))
+                        .accessibilityIdentifier(draft.account.isArchived ? "account.unarchive" : "account.archive")
                         Button("Delete account", role: .destructive) {
                             confirmingDelete = true
                         }
@@ -178,6 +205,6 @@ struct AccountEditor: View {
     }
 
     private var openingLabel: String {
-        draft.account.kind == .creditCard ? "Opening amount owed" : "Opening balance"
+        draft.account.kind.isLiability ? "Opening amount owed" : "Opening balance"
     }
 }

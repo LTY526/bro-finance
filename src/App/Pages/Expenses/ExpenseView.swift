@@ -426,7 +426,7 @@ private struct ExpenseForm: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 4)
-                    } else if purchase.kind == .transfer && model.ledger.activeAccounts.count < 2 {
+                    } else if purchase.kind == .transfer && purchase.destinationAccountID == nil && model.ledger.activeAccounts.count < 2 {
                         Text("Add a second account to record a transfer.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)

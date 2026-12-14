@@ -145,3 +145,22 @@ private func withFile(_ test: (URL) throws -> Void) throws {
         #expect(abs(reopened.ledger.rate(from: "SGD", to: "MYR") - 3.54) < 1e-12)
     }
 }
+
+@Test func archivedAccountMetadataOrderAndSettledSharesSurviveReopening() throws {
+    try withFile { url in
+        let savings = Account(name: "Savings", kind: .savings, institution: "DBS", last4: "0012")
+        let fund = Account(name: "Fund", kind: .investment)
+        let bank = Account(name: "Bank", kind: .bank)
+        let purchase = Purchase(title: "Meal", category: "Food", accountID: savings.id, total: 500,
+                                date: Date(timeIntervalSince1970: 1_700_000_000),
+                                shares: [Share(name: "Sam", amount: 250, isSettled: true)])
+        let initial = Ledger(accounts: [bank, savings, fund], purchases: [purchase])
+        let session = try LedgerSession(store: LocalPurchaseStore(url: url), initial: initial)
+        try session.setAccountArchived(true, id: savings.id)
+        try session.reorderAccounts(ids: [fund.id, bank.id])
+        let reopened = try LedgerSession(store: LocalPurchaseStore(url: url))
+        #expect(reopened.ledger == session.ledger)
+        #expect(reopened.ledger.archivedAccounts.first?.last4 == "0012")
+        #expect(reopened.ledger.activeAccounts == [fund, bank])
+    }
+}
