@@ -11,6 +11,34 @@ final class FinanceUITests: XCTestCase {
         app.launch()
     }
 
+    func testGlobalSearchTagsAndCalendarView() {
+        launch()
+        startDinner()
+        field("expense.tags.input", "trip")
+        app.buttons["expense.save"].tap()
+        XCTAssertTrue(app.buttons["home.search"].waitForExistence(timeout: 4))
+        app.buttons["home.search"].tap()
+        field("search.input", "trip")
+        app.buttons["search.kind.income"].tap()
+        let result = app.buttons["search.result.0"]
+        XCTAssertTrue(result.waitForNonExistence(timeout: 3))
+        app.buttons["search.kind.expense"].tap()
+        XCTAssertTrue(result.waitForExistence(timeout: 3))
+        XCTAssertTrue(result.label.contains("Dinner"))
+        result.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["detail.tags"].waitForExistence(timeout: 3))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.textFields["search.input"].waitForExistence(timeout: 3))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.segmentedControls["home.viewMode"].buttons["Calendar"].tap()
+        app.buttons["calendar.today"].tap()
+        let dinner = app.buttons["home.expense.0"]
+        XCTAssertTrue(dinner.waitForExistence(timeout: 3))
+        XCTAssertTrue(dinner.label.contains("Dinner"))
+        dinner.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["detail.tags"].waitForExistence(timeout: 3))
+    }
+
     func testEmptyLedgerAndNavigation() {
         launch()
         XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 6))

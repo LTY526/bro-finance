@@ -13,8 +13,10 @@ struct SpendingCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 2) {
-                Text(month.formatted(.dateTime.month(.wide).year()))
+                Text(model.ledger.monthLabel(containing: month, calendar: calendar))
                     .font(.headline)
+                    .minimumScaleFactor(0.75)
+                    .lineLimit(2)
                     .accessibilityIdentifier("home.month")
                 Spacer(minLength: 4)
                 monthButton(-1)
@@ -103,9 +105,9 @@ struct SpendingCard: View {
 
     private func monthButton(_ delta: Int) -> some View {
         Button {
-            let start = calendar.dateInterval(of: .month, for: month)?.start ?? month
-            guard let next = calendar.date(byAdding: .month, value: delta, to: start) else { return }
-            selectedMonth = calendar.isDate(next, equalTo: .now, toGranularity: .month) ? nil : next
+            let next = model.ledger.shiftedMonth(from: month, by: delta, calendar: calendar)
+            let current = model.ledger.monthInterval(containing: .now, calendar: calendar)
+            selectedMonth = next == current.start ? nil : next
         } label: {
             Image(systemName: delta < 0 ? "chevron.left" : "chevron.right")
                 .font(.caption.weight(.bold))

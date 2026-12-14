@@ -34,6 +34,7 @@ public struct Ledger: Codable, Sendable, Equatable {
     public private(set) var purchases: [Purchase]
     public private(set) var exchangeRates: [String: Double]
     public private(set) var categories: [CategoryGroupDefinition]
+    public private(set) var monthStartDay: Int
     private var retiredIDs: Set<UUID> = []
 
     public init(
@@ -41,13 +42,15 @@ public struct Ledger: Codable, Sendable, Equatable {
         purchases: [Purchase] = [],
         currencyCode: String = "USD",
         exchangeRates: [String: Double] = [:],
-        categories: [CategoryGroupDefinition] = CategoryGroupDefinition.defaultGroups
+        categories: [CategoryGroupDefinition] = CategoryGroupDefinition.defaultGroups,
+        monthStartDay: Int = 1
     ) {
         self.currencyCode = currencyCode
         self.accounts = accounts
         self.purchases = purchases
         self.exchangeRates = exchangeRates
         self.categories = categories
+        self.monthStartDay = monthStartDay
     }
 
     public var canChangeCurrency: Bool { true }
@@ -169,7 +172,19 @@ public struct Ledger: Codable, Sendable, Equatable {
         exchangeRates.removeValue(forKey: currency)
     }
 
+    private static func validateMonthStartDay(_ day: Int) throws {
+        guard (1...28).contains(day) else {
+            throw LedgerError.invalid("Choose a month start day between 1 and 28.")
+        }
+    }
+
+    package mutating func setMonthStartDay(_ day: Int) throws {
+        try Self.validateMonthStartDay(day)
+        monthStartDay = day
+    }
+
     package func validate() throws {
+        try Self.validateMonthStartDay(monthStartDay)
         try CategoryGroupDefinition.validate(categories)
         guard Self.supportedCurrencies.contains(currencyCode) else { throw LedgerError.invalid("Choose a supported currency.") }
         for (code, rate) in exchangeRates {

@@ -6,6 +6,8 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
 
+    @State private var errorMessage: String?
+
     var body: some View {
         List {
             NavigationLink("Categories") { CategoryManagerView() }
@@ -19,6 +21,29 @@ struct SettingsView: View {
             }
             .accessibilityIdentifier("settings.currencies")
             .listRowBackground(Color.financeCard)
+
+            Section {
+                Picker("Month start day", selection: Binding(
+                    get: { model.ledger.monthStartDay },
+                    set: { day in
+                        do { try model.setMonthStartDay(day) }
+                        catch { errorMessage = error.localizedDescription }
+                    }
+                )) {
+                    ForEach(1...28, id: \.self) { day in Text(String(day)).tag(day) }
+                }
+                .accessibilityIdentifier("settings.monthStartDay")
+            } footer: {
+                Text("Home totals and the calendar start on this day each month. Day 25 shows 25 Nov – 24 Dec.")
+            }
+            .listRowBackground(Color.financeCard)
+        }
+        .alert("Couldn’t update settings", isPresented: Binding(
+            get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(errorMessage ?? "")
         }
         .scrollContentBackground(.hidden)
         .background(Color.financePaper)

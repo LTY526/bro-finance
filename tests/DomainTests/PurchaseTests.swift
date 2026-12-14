@@ -250,3 +250,13 @@ import Testing
     #expect(decodedAccount == deletedAccount)
     #expect(decodedAccount.isDeleted == true)
 }
+
+@Test func normalizesTagsOncePreservingFirstSpelling() {
+    let long = String(repeating: "🌳", count: 32)
+    let raw = ["  #Work\n", "work", "##", " # #Trip ", "TRIP", long + "a", long + "b", "", " "]
+    let expected = ["Work", "Trip", long]
+    #expect(Purchase.normalizeTags(raw) == expected)
+    #expect(Purchase.normalizeTags(expected) == expected)
+    let purchase = Purchase(title: "Lunch", category: "Food", accountID: UUID(), total: 100, date: .now, tags: raw)
+    #expect(purchase.tags == expected)
+}
