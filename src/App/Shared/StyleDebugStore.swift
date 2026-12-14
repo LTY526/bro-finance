@@ -58,9 +58,9 @@ final class StyleDebugStore {
     }
 
     enum Defaults {
-        static let fieldLabelSize: Double = 15
-        static let fieldValueSize: Double = 15
-        static let amountValueSize: Double = 17
+        static let fieldLabelSize: Double = 14.5
+        static let fieldValueSize: Double = 14.5
+        static let amountValueSize: Double = 17.5
         static let formRowHeight: Double = 44
         static let trayHeight: Double = 295
         static let trayBottomPadding: Double = 20

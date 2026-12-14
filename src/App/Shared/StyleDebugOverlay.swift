@@ -17,14 +17,14 @@ private struct StyleDebugOverlayModifier: ViewModifier {
             content
                 .overlay(alignment: .topTrailing) {
                     toggleButton(store: store)
-                        .padding(.top, 52)
+                        .padding(.top, 78)
                         .padding(.trailing, 12)
                 }
                 .overlay(alignment: dockAtTop ? .top : .bottom) {
                     if store.isPanelOpen {
                         StyleDebugPanel(store: store, dockAtTop: $dockAtTop)
                             .padding(.horizontal, 12)
-                            .padding(dockAtTop ? .top : .bottom, dockAtTop ? 98 : 12)
+                            .padding(dockAtTop ? .top : .bottom, dockAtTop ? 124 : 12)
                             .transition(.move(edge: dockAtTop ? .top : .bottom).combined(with: .opacity))
                     }
                 }

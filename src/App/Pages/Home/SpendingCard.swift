@@ -30,7 +30,7 @@ struct SpendingCard: View {
                     .monospacedDigit()
                     .minimumScaleFactor(0.6)
                     .lineLimit(1)
-                    .foregroundStyle(Color("Lime"))
+                    .foregroundStyle(spendingColor)
                     .accessibilityIdentifier("home.spent")
                     .contentTransition(.numericText())
             }
@@ -42,7 +42,7 @@ struct SpendingCard: View {
                 metric(
                     "Your income",
                     value: model.money(summary.income),
-                    color: .white,
+                    color: incomeColor,
                     identifier: "home.income"
                 )
                 metric(
@@ -70,6 +70,14 @@ struct SpendingCard: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: styleDebug.cardCornerRadius, style: .continuous))
         }
+    }
+
+    private var spendingColor: Color {
+        summary.spent > 0 ? Color(red: 1.0, green: 0.45, blue: 0.42) : .white
+    }
+
+    private var incomeColor: Color {
+        summary.income > 0 ? Color("Lime") : .white
     }
 
     private var balanceText: String {

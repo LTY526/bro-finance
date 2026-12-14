@@ -16,9 +16,9 @@ private func makeIsolatedDefaults() -> (UserDefaults, String) {
 
     let store = StyleDebugStore(defaults: defaults)
     #expect(store.isPanelOpen == false)
-    #expect(store.fieldLabelSize == 15)
-    #expect(store.fieldValueSize == 15)
-    #expect(store.amountValueSize == 17)
+    #expect(store.fieldLabelSize == 14.5)
+    #expect(store.fieldValueSize == 14.5)
+    #expect(store.amountValueSize == 17.5)
     #expect(store.formRowHeight == 44)
     #expect(store.trayHeight == 295)
     #expect(store.trayBottomPadding == 20)
@@ -97,9 +97,9 @@ private func makeIsolatedDefaults() -> (UserDefaults, String) {
 
     store.resetDefaults()
 
-    #expect(store.fieldLabelSize == 15)
-    #expect(store.fieldValueSize == 15)
-    #expect(store.amountValueSize == 17)
+    #expect(store.fieldLabelSize == 14.5)
+    #expect(store.fieldValueSize == 14.5)
+    #expect(store.amountValueSize == 17.5)
     #expect(store.formRowHeight == 44)
     #expect(store.trayHeight == 295)
     #expect(store.trayBottomPadding == 20)

@@ -8,6 +8,9 @@ struct HomeView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var selectedMonth: Date?
     @State private var adding = false
+    @State private var editingPurchase: Purchase?
+    @State private var deletingPurchase: Purchase?
+    @State private var errorMessage: String?
     @State private var collecting: OutstandingShare?
     @State private var showingAllShares = false
 
@@ -15,22 +18,32 @@ struct HomeView: View {
         let month = selectedMonth ?? .now
         let summary = model.ledger.summary(in: month, calendar: calendar)
         let outstanding = model.ledger.outstandingShares
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 24) {
+        List {
+            Section {
                 SpendingCard(summary: summary, selectedMonth: $selectedMonth, month: month)
-                if !outstanding.isEmpty {
-                    collections(outstanding)
-                }
-                if summary.purchases.isEmpty {
-                    emptyMonth
-                } else {
-                    transactions(summary.purchases)
-                }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .padding(.bottom, 96)
+
+            if !outstanding.isEmpty {
+                collections(outstanding)
+            }
+
+            if summary.purchases.isEmpty {
+                Section {
+                    emptyMonth
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+            } else {
+                transactions(summary.purchases)
+            }
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .contentMargins(.bottom, 88, for: .scrollContent)
         .background(Color.financePaper)
         .overlay(alignment: .bottomTrailing) {
             FloatingAddButton(label: "Add transaction", identifier: "home.add") {
@@ -62,19 +75,76 @@ struct HomeView: View {
                 selectedMonth = calendar.isDate(date, equalTo: .now, toGranularity: .month) ? nil : date
             }
         }
+        .sheet(item: $editingPurchase) { purchase in
+            ExpenseView(purchase: purchase) { date in
+                selectedMonth = calendar.isDate(date, equalTo: .now, toGranularity: .month) ? nil : date
+            }
+        }
         .sheet(item: $collecting) { share in
             RepaymentSheet(purchaseID: share.purchaseID, shareID: share.id)
+        }
+        .alert(
+            "Delete this transaction?",
+            isPresented: Binding(
+                get: { deletingPurchase != nil },
+                set: { if !$0 { deletingPurchase = nil } }
+            ),
+            presenting: deletingPurchase
+        ) { purchase in
+            Button("Delete", role: .destructive) {
+                do {
+                    try model.deletePurchase(id: purchase.id)
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
+            }
+            .accessibilityIdentifier("home.deleteConfirm")
+            Button("Cancel", role: .cancel) {}
+        } message: { purchase in
+            Text(deleteMessage(for: purchase))
+        }
+        .alert(
+            "Couldn’t update transaction",
+            isPresented: Binding(
+                get: { errorMessage != nil },
+                set: { if !$0 { errorMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(errorMessage ?? "")
         }
     }
 
     private func collections(_ shares: [OutstandingShare]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        Section {
+            let visible = shares.prefix(showingAllShares ? shares.count : 3)
+            ForEach(visible.enumerated(), id: \.element.id) { index, share in
+                Button {
+                    collecting = share
+                } label: {
+                    OwedRow(share: share)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(share.name), \(share.title), \(share.date, style: .date), \(model.money(share.remaining)) left")
+                .accessibilityHint("Record a repayment")
+                .accessibilityIdentifier("home.repay.\(index)")
+            }
+            if shares.count > 3 {
+                Button(showingAllShares ? "Show fewer" : "Show all \(shares.count) shares") {
+                    showingAllShares.toggle()
+                }
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .accessibilityIdentifier("home.moreShares")
+            }
+        } header: {
             let header = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading))
                 : AnyLayout(HStackLayout())
             header {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Owed to you")
+                        .foregroundStyle(.primary)
                         .accessibilityAddTraits(.isHeader)
                     Text("All months")
                         .font(.footnote)
@@ -87,55 +157,64 @@ struct HomeView: View {
                     .accessibilityIdentifier("home.owed")
             }
             .font(.title3.bold())
-
-            VStack(spacing: 0) {
-                let visible = shares.prefix(showingAllShares ? shares.count : 3)
-                ForEach(visible.enumerated(), id: \.element.id) { index, share in
-                    if index > 0 { Divider().padding(.leading, 54) }
-                    Button {
-                        collecting = share
-                    } label: {
-                        OwedRow(share: share)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(share.name), \(share.title), \(share.date, style: .date), \(model.money(share.remaining)) left")
-                    .accessibilityHint("Record a repayment")
-                    .accessibilityIdentifier("home.repay.\(index)")
-                }
-                if shares.count > 3 {
-                    Divider()
-                    Button(showingAllShares ? "Show fewer" : "Show all \(shares.count) shares") {
-                        showingAllShares.toggle()
-                    }
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("home.moreShares")
-                }
-            }
-            .padding(.horizontal, 16)
-            .registrySurface()
+            .textCase(nil)
         }
+        .listRowBackground(Color.financeCard)
     }
 
     private func transactions(_ purchases: [Purchase]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Transactions")
-                .font(.title3.bold())
-                .accessibilityAddTraits(.isHeader)
-            LazyVStack(spacing: 0) {
-                ForEach(purchases.enumerated(), id: \.element.id) { index, item in
-                    if index > 0 { Divider().padding(.leading, 54) }
-                    NavigationLink {
-                        PurchaseDetailView(purchaseID: item.id)
-                    } label: {
-                        transactionRow(for: item)
-                            .padding(.vertical, 15)
+        Section {
+            ForEach(purchases.enumerated(), id: \.element.id) { index, item in
+                NavigationLink {
+                    PurchaseDetailView(purchaseID: item.id)
+                } label: {
+                    transactionRow(for: item)
+                        .padding(.vertical, 4)
+                }
+                .accessibilityIdentifier("home.expense.\(index)")
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    if item.repayments.isEmpty {
+                        Button("Delete", systemImage: "trash", role: .destructive) {
+                            deletingPurchase = item
+                        }
+                        .accessibilityIdentifier("home.delete.\(index)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("home.expense.\(index)")
+                }
+                .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                    Button("Edit", systemImage: "pencil") {
+                        editingPurchase = item
+                    }
+                    .tint(Color.financeAccent)
+                    .accessibilityIdentifier("home.edit.\(index)")
+                }
+                .contextMenu {
+                    Button("Edit", systemImage: "pencil") {
+                        editingPurchase = item
+                    }
+                    Button("Delete", systemImage: "trash", role: .destructive) {
+                        deletingPurchase = item
+                    }
+                    .disabled(!item.repayments.isEmpty)
                 }
             }
-            .padding(.horizontal, 16)
-            .registrySurface()
+        } header: {
+            Text("Transactions")
+                .font(.title3.bold())
+                .foregroundStyle(.primary)
+                .textCase(nil)
+                .accessibilityAddTraits(.isHeader)
+        }
+        .listRowBackground(Color.financeCard)
+    }
+
+    private func deleteMessage(for purchase: Purchase) -> String {
+        switch purchase.kind {
+        case .expense:
+            "This removes the \(model.money(purchase.total)) charge from \(model.accountName(purchase.accountID)) and any unpaid shares."
+        case .income:
+            "This removes the \(model.money(purchase.total)) income from \(model.accountName(purchase.accountID))."
+        case .transfer:
+            "This removes the \(model.money(purchase.total)) transfer from \(model.accountName(purchase.accountID)) to \(purchase.destinationAccountID.map(model.accountName) ?? "Unknown")."
         }
     }
 
@@ -227,7 +306,7 @@ private struct OwedRow: View {
                 .font(.title2)
                 .foregroundStyle(Color.financeAccent)
         }
-        .padding(.vertical, 14)
+        .padding(.vertical, 4)
         .contentShape(Rectangle())
     }
 }
