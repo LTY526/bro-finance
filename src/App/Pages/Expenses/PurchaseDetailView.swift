@@ -17,22 +17,44 @@ struct PurchaseDetailView: View {
         if let purchase = model.ledger.purchases.first(where: { $0.id == purchaseID }) {
             List {
                 Section {
-                    TransactionRow(
-                        title: Text(purchase.category),
-                        subtitle: Text(purchase.date, style: .date),
-                        amount: Text(model.money(purchase.total)),
-                        systemImage: ExpenseCategory.icon(for: purchase.category)
-                    )
-                    LabeledContent("Paid with", value: model.accountName(purchase.accountID))
-                    LabeledContent("Your share", value: model.money(purchase.personalShare))
-                    LabeledContent("Owed to you", value: model.money(purchase.outstanding))
-                        .foregroundStyle(Color.financeAccent)
+                    switch purchase.kind {
+                    case .expense:
+                        TransactionRow(
+                            title: Text(purchase.category),
+                            subtitle: Text(purchase.date, style: .date),
+                            amount: Text(model.money(purchase.total)),
+                            systemImage: CategoryCatalog.icon(for: purchase.category)
+                        )
+                        LabeledContent("Paid with", value: model.accountName(purchase.accountID))
+                        LabeledContent("Your share", value: model.money(purchase.personalShare))
+                        LabeledContent("Owed to you", value: model.money(purchase.outstanding))
+                            .foregroundStyle(Color.financeAccent)
+                    case .income:
+                        TransactionRow(
+                            title: Text(purchase.category),
+                            subtitle: Text(purchase.date, style: .date),
+                            amount: Text("+\(model.money(purchase.total))"),
+                            systemImage: CategoryCatalog.icon(for: purchase.category)
+                        )
+                        .registryTone(.positive)
+                        LabeledContent("Received in", value: model.accountName(purchase.accountID))
+                        LabeledContent("Category", value: purchase.category)
+                    case .transfer:
+                        TransactionRow(
+                            title: Text("Transfer"),
+                            subtitle: Text(purchase.date, style: .date),
+                            amount: Text(model.money(purchase.total)),
+                            systemImage: "arrow.left.arrow.right"
+                        )
+                        LabeledContent("From", value: model.accountName(purchase.accountID))
+                        LabeledContent("To", value: purchase.destinationAccountID.map(model.accountName) ?? "Unknown")
+                    }
                 } header: {
-                    Text("Full charge")
+                    Text(sectionTitle(for: purchase.kind))
                 }
                 .listRowBackground(Color.financeCard)
 
-                if !purchase.shares.isEmpty {
+                if purchase.kind == .expense, !purchase.shares.isEmpty {
                     Section("Friends") {
                         ForEach(purchase.shares.enumerated(), id: \.element.id) { index, share in
                             let remaining = purchase.remaining(for: share.id)
@@ -58,7 +80,7 @@ struct PurchaseDetailView: View {
                     .listRowBackground(Color.financeCard)
                 }
 
-                if !purchase.repayments.isEmpty {
+                if purchase.kind == .expense, !purchase.repayments.isEmpty {
                     Section {
                         ForEach(purchase.repayments.enumerated(), id: \.element.id) { index, payment in
                             let name = purchase.shares.first { $0.id == payment.shareID }?.name ?? "Friend"
@@ -88,7 +110,7 @@ struct PurchaseDetailView: View {
                 }
 
                 Section {
-                    Button("Delete expense", role: .destructive) { confirmingDelete = true }
+                    Button("Delete transaction", role: .destructive) { confirmingDelete = true }
                         .disabled(!purchase.repayments.isEmpty)
                         .accessibilityIdentifier("detail.delete")
                 }
@@ -109,7 +131,7 @@ struct PurchaseDetailView: View {
             .sheet(item: $selectedShare) { share in
                 RepaymentSheet(purchaseID: purchaseID, shareID: share.id)
             }
-            .alert("Delete this expense?", isPresented: $confirmingDelete) {
+            .alert("Delete this transaction?", isPresented: $confirmingDelete) {
                 Button("Delete", role: .destructive) {
                     do {
                         try model.deletePurchase(id: purchaseID)
@@ -121,7 +143,7 @@ struct PurchaseDetailView: View {
                 .accessibilityIdentifier("detail.deleteConfirm")
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This removes the \(model.money(purchase.total)) charge from \(model.accountName(purchase.accountID)) and any unpaid shares.")
+                Text(deleteMessage(for: purchase))
             }
             .alert("Undo repayment?", isPresented: Binding(
                 get: { pendingUndo != nil },
@@ -140,7 +162,7 @@ struct PurchaseDetailView: View {
                 let name = purchase.shares.first { $0.id == payment.shareID }?.name ?? "Friend"
                 Text("This removes the \(model.money(payment.amount)) credit to \(model.accountName(payment.accountID)) on \(payment.date, style: .date). \(name) will owe that amount again.")
             }
-            .alert("Couldn’t update expense", isPresented: Binding(
+            .alert("Couldn’t update transaction", isPresented: Binding(
                 get: { errorMessage != nil },
                 set: { if !$0 { errorMessage = nil } }
             )) {
@@ -149,7 +171,26 @@ struct PurchaseDetailView: View {
                 Text(errorMessage ?? "")
             }
         } else {
-            ContentUnavailableView("Expense unavailable", systemImage: "receipt")
+            ContentUnavailableView("Transaction unavailable", systemImage: "receipt")
+        }
+    }
+
+    private func sectionTitle(for kind: Purchase.Kind) -> String {
+        switch kind {
+        case .expense: "Full charge"
+        case .income: "Income"
+        case .transfer: "Transfer"
+        }
+    }
+
+    private func deleteMessage(for purchase: Purchase) -> String {
+        switch purchase.kind {
+        case .expense:
+            "This removes the \(model.money(purchase.total)) charge from \(model.accountName(purchase.accountID)) and any unpaid shares."
+        case .income:
+            "This removes the \(model.money(purchase.total)) income from \(model.accountName(purchase.accountID))."
+        case .transfer:
+            "This removes the \(model.money(purchase.total)) transfer from \(model.accountName(purchase.accountID)) to \(purchase.destinationAccountID.map(model.accountName) ?? "Unknown")."
         }
     }
 }

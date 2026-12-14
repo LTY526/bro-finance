@@ -24,7 +24,7 @@ struct HomeView: View {
                 if summary.purchases.isEmpty {
                     emptyMonth
                 } else {
-                    expenses(summary.purchases)
+                    transactions(summary.purchases)
                 }
             }
             .padding(.horizontal, 20)
@@ -116,9 +116,9 @@ struct HomeView: View {
         }
     }
 
-    private func expenses(_ purchases: [Purchase]) -> some View {
+    private func transactions(_ purchases: [Purchase]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Expenses")
+            Text("Transactions")
                 .font(.title3.bold())
                 .accessibilityAddTraits(.isHeader)
             LazyVStack(spacing: 0) {
@@ -127,15 +127,8 @@ struct HomeView: View {
                     NavigationLink {
                         PurchaseDetailView(purchaseID: item.id)
                     } label: {
-                        let date = item.date.formatted(.dateTime.month(.abbreviated).day())
-                        let detail = item.shares.isEmpty ? model.accountName(item.accountID) : "\(model.money(item.total)) split"
-                        TransactionRow(
-                            title: Text(item.title),
-                            subtitle: Text("\(date) · \(detail)"),
-                            amount: Text(model.money(item.personalShare)),
-                            systemImage: ExpenseCategory.icon(for: item.category)
-                        )
-                        .padding(.vertical, 15)
+                        transactionRow(for: item)
+                            .padding(.vertical, 15)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("home.expense.\(index)")
@@ -143,6 +136,37 @@ struct HomeView: View {
             }
             .padding(.horizontal, 16)
             .registrySurface()
+        }
+    }
+
+    @ViewBuilder
+    private func transactionRow(for item: Purchase) -> some View {
+        let date = item.date.formatted(.dateTime.month(.abbreviated).day())
+        switch item.kind {
+        case .expense:
+            let detail = item.shares.isEmpty ? model.accountName(item.accountID) : "\(model.money(item.total)) split"
+            TransactionRow(
+                title: Text(item.title),
+                subtitle: Text("\(date) · \(detail)"),
+                amount: Text(model.money(item.personalShare)),
+                systemImage: CategoryCatalog.icon(for: item.category)
+            )
+        case .income:
+            TransactionRow(
+                title: Text(item.title),
+                subtitle: Text("\(date) · \(model.accountName(item.accountID))"),
+                amount: Text("+\(model.money(item.total))"),
+                systemImage: CategoryCatalog.icon(for: item.category)
+            )
+            .registryTone(.positive)
+        case .transfer:
+            let destination = item.destinationAccountID.map(model.accountName) ?? "Unknown"
+            TransactionRow(
+                title: Text(item.title),
+                subtitle: Text("\(date) · \(model.accountName(item.accountID)) → \(destination)"),
+                amount: Text(model.money(item.total)),
+                systemImage: "arrow.left.arrow.right"
+            )
         }
     }
 
@@ -154,9 +178,9 @@ struct HomeView: View {
                 .frame(width: 74, height: 74)
                 .background(Color.financeAccent.opacity(0.09), in: Circle())
                 .accessibilityHidden(true)
-            Text("No expenses this month")
+            Text("No transactions this month")
                 .font(.title3.bold())
-            Text("Log a purchase, then split it if someone owes you a share.")
+            Text("Log an expense, income, or transfer.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: 270)
@@ -164,7 +188,7 @@ struct HomeView: View {
                 Button("Back to this month") { selectedMonth = nil }
                     .buttonStyle(.registryOutline)
             } else {
-                Button("Add expense") { adding = true }
+                Button("Add transaction") { adding = true }
                     .buttonStyle(.registry)
                     .controlSize(.large)
                     .padding(.top, 6)

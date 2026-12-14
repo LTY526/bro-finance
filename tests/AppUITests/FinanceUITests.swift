@@ -20,7 +20,7 @@ final class FinanceUITests: XCTestCase {
         app.tabBars.buttons["Accounts"].tap()
         XCTAssertTrue(app.buttons["accounts.Card"].waitForExistence(timeout: 3))
         app.tabBars.buttons["Home"].tap()
-        XCTAssertTrue(app.staticTexts["No expenses this month"].exists)
+        XCTAssertTrue(app.staticTexts["No transactions this month"].exists)
     }
 
     func testSpendingCardAndFloatingAddButtons() {
@@ -353,5 +353,103 @@ extension FinanceUITests {
         app.tabBars.buttons["Accounts"].tap()
         XCTAssertTrue(app.buttons["accounts.Business"].label.contains("$123.45"))
         XCTAssertFalse(app.buttons["accounts.Travel"].exists)
+    }
+
+    func testTrayModeTransportationBusAndCalculator() {
+        launch()
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 6))
+        app.buttons["home.add"].tap()
+
+        let modeToggle = app.segmentedControls["expense.inputMode"]
+        XCTAssertTrue(modeToggle.waitForExistence(timeout: 3))
+        modeToggle.buttons["Tray"].tap()
+
+        // Use calculator keypad: 12 + 3.50 = 15.50
+        XCTAssertTrue(app.buttons["calc.key.1"].waitForExistence(timeout: 3))
+        for key in [
+            "calc.key.1", "calc.key.2", "calc.key.plus",
+            "calc.key.3", "calc.key.dot", "calc.key.5", "calc.key.0",
+            "calc.key.eq"
+        ] {
+            app.buttons[key].tap()
+        }
+        XCTAssertTrue(app.buttons["tray.field.amount"].label.contains("15.50"))
+
+        // Step backward from Amount -> Category -> Account using tray.prev
+        app.buttons["tray.prev"].tap()
+        XCTAssertTrue(app.buttons["tray.category.Transportation"].waitForExistence(timeout: 3))
+        app.buttons["tray.prev"].tap()
+        XCTAssertTrue(app.buttons["tray.account.Wallet"].waitForExistence(timeout: 3))
+
+        // Pick Wallet (auto-advances to Category)
+        app.buttons["tray.account.Wallet"].tap()
+        XCTAssertTrue(app.buttons["tray.category.Transportation"].waitForExistence(timeout: 3))
+
+        // Expand Transportation inline sub-grid and select Bus -> Transportation/Bus
+        app.buttons["tray.category.Transportation"].tap()
+        let bus = app.buttons["tray.subcategory.Bus"]
+        XCTAssertTrue(bus.waitForExistence(timeout: 3))
+        bus.tap()
+        XCTAssertTrue(app.buttons["tray.field.category"].label.contains("Transportation/Bus"))
+
+        // Step forward from Amount -> Note using tray.next and type note
+        XCTAssertTrue(app.buttons["tray.next"].waitForExistence(timeout: 3))
+        app.buttons["tray.next"].tap()
+        let note = app.textFields["tray.field.note"]
+        XCTAssertTrue(note.waitForExistence(timeout: 3))
+        note.tap()
+        note.typeText("Airport bus")
+
+        app.buttons["expense.save"].tap()
+
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$15.50")
+        let row = app.buttons["home.expense.0"]
+        XCTAssertTrue(row.waitForExistence(timeout: 3))
+        XCTAssertTrue(row.label.contains("Airport bus"))
+        XCTAssertTrue(row.label.contains("Wallet"))
+
+        row.tap()
+        let categoryPredicate = NSPredicate(format: "label CONTAINS %@", "Transportation/Bus")
+        XCTAssertTrue(app.staticTexts.matching(categoryPredicate).firstMatch.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["detail.delete"].waitForExistence(timeout: 3))
+    }
+
+    func testIncomeAndTransferFlows() {
+        launch()
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 6))
+
+        // Record $500.00 Income into Bank
+        app.buttons["home.add"].tap()
+        let kindPicker = app.segmentedControls["expense.kind"]
+        XCTAssertTrue(kindPicker.waitForExistence(timeout: 3))
+        kindPicker.buttons["Income"].tap()
+        field("expense.amount", "500")
+        field("expense.title", "Paycheck")
+        app.buttons["expense.save"].tap()
+
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$0.00")
+        let income = app.staticTexts["home.income"]
+        XCTAssertTrue(income.waitForExistence(timeout: 3))
+        XCTAssertTrue(income.label.contains("+$500.00"))
+
+        // Record $120.00 Transfer from Bank to Wallet
+        app.buttons["home.add"].tap()
+        XCTAssertTrue(kindPicker.waitForExistence(timeout: 3))
+        kindPicker.buttons["Transfer"].tap()
+        field("expense.amount", "120")
+        field("expense.title", "ATM withdrawal")
+        app.buttons["expense.save"].tap()
+
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$0.00")
+        XCTAssertTrue(app.staticTexts["home.income"].label.contains("+$500.00"))
+
+        // Verify Accounts tab reflects Bank = $380.00 and Wallet = $120.00
+        app.tabBars.buttons["Accounts"].tap()
+        XCTAssertTrue(app.buttons["accounts.Bank"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["accounts.Bank"].label.contains("$380.00"))
+        XCTAssertTrue(app.buttons["accounts.Wallet"].label.contains("$120.00"))
     }
 }

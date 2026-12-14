@@ -31,6 +31,14 @@ struct SpendingCard: View {
                     .foregroundStyle(Color("Lime"))
                     .accessibilityIdentifier("home.spent")
                     .contentTransition(.numericText())
+                if summary.income > 0 {
+                    Text("Income · +\(model.money(summary.income))")
+                        .font(.footnote.weight(.medium))
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.82))
+                        .padding(.top, 2)
+                        .accessibilityIdentifier("home.income")
+                }
             }
         }
         .foregroundStyle(.white)
