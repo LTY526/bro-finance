@@ -1,6 +1,42 @@
 import Domain
 import Foundation
 import SwiftUI
+import UIKit
+
+@MainActor
+final class TrayHaptics {
+    static let shared = TrayHaptics()
+
+    private let selectionGenerator = UISelectionFeedbackGenerator()
+    private let keyImpactGenerator = UIImpactFeedbackGenerator(style: .light)
+
+    private init() {}
+
+    func prepare() {
+        selectionGenerator.prepare()
+        keyImpactGenerator.prepare()
+    }
+
+    func selection() {
+        selectionGenerator.selectionChanged()
+        selectionGenerator.prepare()
+    }
+
+    func keyTap() {
+        keyImpactGenerator.impactOccurred()
+        keyImpactGenerator.prepare()
+    }
+}
+
+enum TrayLayout {
+    static let headerHeight: CGFloat = 44
+    /// Matches the native iPhone keyboard height (~292–300pt from the screen bottom,
+    /// excluding the 44pt Prev/Next header bar) once paired with the ~34pt home-indicator safe area.
+    static let bodyHeight: CGFloat = 264
+    static let keypadBottomPadding: CGFloat = 22
+    static let scrollBottomPadding: CGFloat = 24
+    static let dateBottomPadding: CGFloat = 16
+}
 
 enum TransactionTrayField: Hashable, Sendable {
     case date
@@ -59,70 +95,34 @@ struct TransactionInputTray: View {
     var body: some View {
         VStack(spacing: 0) {
             Divider()
-            headerBar
+            TrayHeaderBar(
+                title: activeField.title,
+                canStepPrevious: canStepPrevious,
+                canStepNext: canStepNext,
+                identifierPrefix: "tray",
+                onPrevious: onPrevious,
+                onNext: onNext,
+                onClose: onClose
+            )
             Divider()
             trayBody
-                .frame(height: 264)
+                .frame(height: TrayLayout.bodyHeight)
         }
-        .background(Color.financeCard)
+        .background {
+            Color.financeCard
+                .ignoresSafeArea(edges: .bottom)
+        }
         .onAppear {
+            TrayHaptics.shared.prepare()
             syncExpandedGroup()
         }
         .onChange(of: activeField) { _, _ in
+            TrayHaptics.shared.prepare()
             syncExpandedGroup()
         }
         .onChange(of: purchase.kind) { _, _ in
             expandedGroup = nil
         }
-    }
-
-    private var headerBar: some View {
-        HStack(spacing: 6) {
-            Text(activeField.title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.primary)
-                .padding(.leading, 4)
-
-            Spacer()
-
-            Button(action: onPrevious) {
-                Image(systemName: "chevron.left")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(width: 38, height: 34)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(canStepPrevious ? Color.primary : Color.secondary.opacity(0.35))
-            .disabled(!canStepPrevious)
-            .accessibilityLabel("Previous field")
-            .accessibilityIdentifier("tray.prev")
-
-            Button(action: onNext) {
-                Image(systemName: "chevron.right")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(width: 38, height: 34)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(canStepNext ? Color.primary : Color.secondary.opacity(0.35))
-            .disabled(!canStepNext)
-            .accessibilityLabel("Next field")
-            .accessibilityIdentifier("tray.next")
-
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(width: 38, height: 34)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .accessibilityLabel("Close tray")
-            .accessibilityIdentifier("tray.close")
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 44)
-        .background(Color.financeCard)
     }
 
     @ViewBuilder
@@ -135,7 +135,7 @@ struct TransactionInputTray: View {
         case .category:
             categoryTray
         case .amount:
-            calculatorTray
+            CalculatorKeypadView(calculator: $calculator, onConfirm: onAmountConfirmed)
         case .note:
             EmptyView()
         }
@@ -144,7 +144,7 @@ struct TransactionInputTray: View {
     // MARK: - Date Tray
 
     private var dateTray: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             HStack(spacing: 10) {
                 dateQuickChip("Today", isSelected: calendar.isDateInToday(purchase.date), id: "tray.date.today") {
                     purchase.date = .now
@@ -162,27 +162,34 @@ struct TransactionInputTray: View {
             DatePicker("Date", selection: $purchase.date, displayedComponents: .date)
                 .datePickerStyle(.wheel)
                 .labelsHidden()
-                .frame(maxWidth: .infinity, maxHeight: 204)
+                .frame(maxWidth: .infinity, maxHeight: 198)
                 .clipped()
+                .padding(.bottom, TrayLayout.dateBottomPadding)
         }
     }
 
     private func dateQuickChip(_ title: String, isSelected: Bool, id: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
-            .foregroundStyle(isSelected ? theme.onAccent : Color.primary)
-            .background(
-                Capsule()
-                    .fill(isSelected ? Color.financeAccent : Color.financePaper)
-            )
-            .overlay(
-                Capsule()
-                    .stroke(isSelected ? Color.financeAccent : Color.primary.opacity(0.1), lineWidth: 1)
-            )
-            .buttonStyle(.plain)
-            .accessibilityIdentifier(id)
+        Button {
+            TrayHaptics.shared.selection()
+            action()
+        } label: {
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .foregroundStyle(isSelected ? theme.onAccent : Color.primary)
+                .background(
+                    Capsule()
+                        .fill(isSelected ? Color.financeAccent : Color.financePaper)
+                )
+                .overlay(
+                    Capsule()
+                        .stroke(isSelected ? Color.financeAccent : Color.primary.opacity(0.1), lineWidth: 1)
+                )
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
     }
 
     // MARK: - Account / From / To Tray
@@ -195,6 +202,7 @@ struct TransactionInputTray: View {
                     let selected = isAccountSelected(account.id)
                     let badge = transferOppositeBadge(for: account.id)
                     Button {
+                        TrayHaptics.shared.selection()
                         onSelectAccount(account.id)
                     } label: {
                         VStack(spacing: 5) {
@@ -228,7 +236,10 @@ struct TransactionInputTray: View {
                     .accessibilityIdentifier("tray.account.\(account.name)")
                 }
 
-                Button(action: onAddAccount) {
+                Button {
+                    TrayHaptics.shared.selection()
+                    onAddAccount()
+                } label: {
                     VStack(spacing: 5) {
                         Image(systemName: "plus.circle.fill")
                             .font(.body.weight(.semibold))
@@ -252,7 +263,9 @@ struct TransactionInputTray: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("tray.account.add")
             }
-            .padding(12)
+            .padding(.horizontal, 12)
+            .padding(.top, 12)
+            .padding(.bottom, TrayLayout.scrollBottomPadding)
         }
     }
 
@@ -308,7 +321,9 @@ struct TransactionInputTray: View {
                     }
                 }
             }
-            .padding(12)
+            .padding(.horizontal, 12)
+            .padding(.top, 12)
+            .padding(.bottom, TrayLayout.scrollBottomPadding)
         }
     }
 
@@ -318,6 +333,7 @@ struct TransactionInputTray: View {
         let hasSubs = !group.subcategories.isEmpty
 
         return Button {
+            TrayHaptics.shared.selection()
             if hasSubs {
                 purchase.category = group.name
                 withAnimation(.snappy(duration: 0.2)) {
@@ -370,6 +386,7 @@ struct TransactionInputTray: View {
                 let isSelected = parsed.parent.caseInsensitiveCompare(group.name) == .orderedSame
                     && parsed.sub?.caseInsensitiveCompare(sub) == .orderedSame
                 Button {
+                    TrayHaptics.shared.selection()
                     purchase.category = fullValue
                     withAnimation(.snappy(duration: 0.2)) {
                         expandedGroup = nil
@@ -423,8 +440,119 @@ struct TransactionInputTray: View {
             expandedGroup = group.name
         }
     }
+}
 
-    // MARK: - Amount Calculator Tray
+struct TrayHeaderBar: View {
+    let title: String
+    let canStepPrevious: Bool
+    let canStepNext: Bool
+    let identifierPrefix: String
+    let onPrevious: () -> Void
+    let onNext: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .padding(.leading, 4)
+
+            Spacer()
+
+            Button {
+                TrayHaptics.shared.selection()
+                onPrevious()
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 38, height: 34)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(canStepPrevious ? Color.primary : Color.secondary.opacity(0.35))
+            .disabled(!canStepPrevious)
+            .accessibilityLabel("Previous field")
+            .accessibilityIdentifier("\(identifierPrefix).prev")
+
+            Button {
+                TrayHaptics.shared.selection()
+                onNext()
+            } label: {
+                Image(systemName: "chevron.right")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 38, height: 34)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(canStepNext ? Color.primary : Color.secondary.opacity(0.35))
+            .disabled(!canStepNext)
+            .accessibilityLabel("Next field")
+            .accessibilityIdentifier("\(identifierPrefix).next")
+
+            Button {
+                TrayHaptics.shared.selection()
+                onClose()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 38, height: 34)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Close tray")
+            .accessibilityIdentifier("\(identifierPrefix).close")
+        }
+        .padding(.horizontal, 12)
+        .frame(height: TrayLayout.headerHeight)
+        .background(Color.financeCard)
+    }
+}
+
+struct CalculatorTrayView: View {
+    let title: String
+    @Binding var calculator: CalculatorEngine
+    let canStepPrevious: Bool
+    let canStepNext: Bool
+    let identifierPrefix: String
+    let onPrevious: () -> Void
+    let onNext: () -> Void
+    let onClose: () -> Void
+    let onConfirm: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider()
+            TrayHeaderBar(
+                title: title,
+                canStepPrevious: canStepPrevious,
+                canStepNext: canStepNext,
+                identifierPrefix: identifierPrefix,
+                onPrevious: onPrevious,
+                onNext: onNext,
+                onClose: onClose
+            )
+            Divider()
+            CalculatorKeypadView(calculator: $calculator, onConfirm: onConfirm)
+                .frame(height: TrayLayout.bodyHeight)
+        }
+        .background {
+            Color.financeCard
+                .ignoresSafeArea(edges: .bottom)
+        }
+        .onAppear {
+            TrayHaptics.shared.prepare()
+        }
+    }
+}
+
+struct CalculatorKeypadView: View {
+    @Environment(\.registryTheme) private var theme
+
+    @Binding var calculator: CalculatorEngine
+    let onConfirm: () -> Void
 
     private enum KeyStyle {
         case digit
@@ -432,7 +560,7 @@ struct TransactionInputTray: View {
         case accent
     }
 
-    private var calculatorTray: some View {
+    var body: some View {
         VStack(spacing: 6) {
             HStack(spacing: 6) {
                 calcButton("+", label: "Add", id: "calc.key.plus", style: .secondary) {
@@ -480,12 +608,16 @@ struct TransactionInputTray: View {
                 calcButton("00", id: "calc.key.00", style: .digit) { calculator.press(.doubleZero) }
                 calcButton("OK", label: "OK", id: "calc.key.ok", style: .accent) {
                     calculator.press(.equals)
-                    onAmountConfirmed()
+                    onConfirm()
                 }
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.top, 10)
+        .padding(.bottom, TrayLayout.keypadBottomPadding)
+        .onAppear {
+            TrayHaptics.shared.prepare()
+        }
     }
 
     private func calcButton(
@@ -495,7 +627,10 @@ struct TransactionInputTray: View {
         style: KeyStyle,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        Button {
+            TrayHaptics.shared.keyTap()
+            action()
+        } label: {
             Text(title)
                 .font(style == .digit ? .title3.weight(.semibold).monospacedDigit() : .headline.weight(.semibold))
                 .foregroundStyle(foreground(for: style))
