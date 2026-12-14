@@ -204,11 +204,12 @@ private struct Fixture {
     let bill = Purchase(title: "Dinner", category: "Food", accountID: bank.id,
                         total: 10_000, date: instant, shares: [Share(name: "Group", amount: 7_500)])
     let ledger = Ledger(accounts: [bank], purchases: [bill])
-    #expect(ledger.spent(in: january, calendar: utc) == 2_500)
+    #expect(ledger.spent(in: january, calendar: utc) == 10_000)
     #expect(ledger.spent(in: january, calendar: malaysia) == 0)
     let month = ledger.summary(in: february, calendar: malaysia)
-    #expect(month.spent == 2_500)
+    #expect(month.spent == 10_000)
     #expect(month.paid == 10_000)
+    #expect(month.balance == -10_000)
     #expect(month.purchases == [bill])
 }
 
@@ -249,8 +250,18 @@ private struct Fixture {
         try session.savePurchase(tx)
     }
 
-    // Repayments (in Jan and Feb) must not count as income
+    let janBeforeRepayments = session.ledger.summary(in: jan10, calendar: calendar)
+    #expect(janBeforeRepayments.paid == 10_450)
+    #expect(janBeforeRepayments.spent == 10_450)
+    #expect(janBeforeRepayments.income == 500_000)
+    #expect(janBeforeRepayments.balance == 489_550)
+
+    // Repayments (in Jan and Feb) reduce spending in the purchase's month and never count as income
     try session.record(Repayment(shareID: friend.id, accountID: bank.id, amount: 2_000, date: jan25), for: dinner.id)
+    let janAfterPartial = session.ledger.summary(in: jan10, calendar: calendar)
+    #expect(janAfterPartial.spent == 8_450)
+    #expect(janAfterPartial.balance == 491_550)
+
     try session.record(Repayment(shareID: friend.id, accountID: wallet.id, amount: 4_000, date: feb02), for: dinner.id)
 
     #expect(session.ledger.balance(for: bank.id) == 592_000)   // 100_000 + 500_000 - 10_000 + 2_000
@@ -261,6 +272,7 @@ private struct Fixture {
     #expect(jan.paid == 10_450)
     #expect(jan.spent == 4_450)
     #expect(jan.income == 500_000)
+    #expect(jan.balance == 495_550)
     #expect(jan.purchases.count == 4)
     #expect(jan.purchases.map(\.id) == [payoff.id, bus.id, dinner.id, salary.id])
 
@@ -268,7 +280,62 @@ private struct Fixture {
     #expect(feb.paid == 0)
     #expect(feb.spent == 0)
     #expect(feb.income == 0)
+    #expect(feb.balance == 0)
     #expect(feb.purchases.isEmpty)
+}
+
+@Test func monthlyNetCostTracksRepaymentsUndoAndCrossMonthSettlement() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    let jan15 = try #require(calendar.date(from: DateComponents(year: 2026, month: 1, day: 15, hour: 12)))
+    let feb05 = try #require(calendar.date(from: DateComponents(year: 2026, month: 2, day: 5, hour: 12)))
+
+    let card = Account(name: "Card", kind: .creditCard)
+    let bank = Account(name: "Bank", kind: .bank)
+    let session = try LedgerSession(store: MemoryStore())
+    try session.saveAccount(card)
+    try session.saveAccount(bank)
+
+    let a = Share(name: "A", amount: 2_500)
+    let b = Share(name: "B", amount: 2_500)
+    let c = Share(name: "C", amount: 2_500)
+    let dinner = Purchase(title: "Dinner", category: "Food", accountID: card.id,
+                          total: 10_000, date: jan15, shares: [a, b, c], splitMethod: .equal)
+    try session.savePurchase(dinner)
+
+    #expect(session.ledger.summary(in: jan15, calendar: calendar).spent == 10_000)
+    #expect(session.ledger.summary(in: jan15, calendar: calendar).balance == -10_000)
+
+    let payA = Repayment(shareID: a.id, accountID: bank.id, amount: 2_500, date: jan15)
+    try session.record(payA, for: dinner.id)
+    #expect(session.ledger.summary(in: jan15, calendar: calendar).spent == 7_500)
+    #expect(session.ledger.summary(in: jan15, calendar: calendar).balance == -7_500)
+
+    let payBPartial = Repayment(shareID: b.id, accountID: bank.id, amount: 1_000, date: jan15)
+    try session.record(payBPartial, for: dinner.id)
+    #expect(session.ledger.summary(in: jan15, calendar: calendar).spent == 6_500)
+
+    let payBRest = Repayment(shareID: b.id, accountID: bank.id, amount: 1_500, date: feb05)
+    let payC = Repayment(shareID: c.id, accountID: bank.id, amount: 2_500, date: feb05)
+    try session.record(payBRest, for: dinner.id)
+    try session.record(payC, for: dinner.id)
+
+    let janSettled = session.ledger.summary(in: jan15, calendar: calendar)
+    #expect(janSettled.spent == 2_500)
+    #expect(janSettled.balance == -2_500)
+    #expect(janSettled.purchases[0].netCost == 2_500)
+    #expect(janSettled.purchases[0].personalShare == 2_500)
+
+    let feb = session.ledger.summary(in: feb05, calendar: calendar)
+    #expect(feb.spent == 0)
+    #expect(feb.income == 0)
+    #expect(feb.balance == 0)
+
+    try session.undo(repaymentID: payC.id, for: dinner.id)
+    let janAfterUndo = session.ledger.summary(in: jan15, calendar: calendar)
+    #expect(janAfterUndo.spent == 5_000)
+    #expect(janAfterUndo.balance == -5_000)
+    #expect(janAfterUndo.purchases[0].netCost == 5_000)
 }
 
 @Test func repaidExpenseCannotChangeKindOrDestination() throws {

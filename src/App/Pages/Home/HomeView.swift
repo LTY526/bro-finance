@@ -148,7 +148,7 @@ struct HomeView: View {
             TransactionRow(
                 title: Text(item.title),
                 subtitle: Text("\(date) · \(detail)"),
-                amount: Text(model.money(item.personalShare)),
+                amount: Text(model.money(item.netCost)),
                 systemImage: CategoryCatalog.icon(for: item.category)
             )
         case .income:
