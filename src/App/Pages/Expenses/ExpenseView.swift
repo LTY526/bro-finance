@@ -43,6 +43,7 @@ private struct ExpenseForm: View {
     private static let maxAmountCents: Int64 = CalculatorEngine.maxMoneyCents
 
     @Environment(AppModel.self) private var model
+    @Environment(StyleDebugStore.self) private var styleDebug
     @Environment(\.dismiss) private var dismiss
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
@@ -187,6 +188,11 @@ private struct ExpenseForm: View {
                 }
             }
             .background(Color.financePaper)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if focus != nil {
+                    floatingKeyboardBar
+                }
+            }
             .navigationTitle(navigationTitleText)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -218,9 +224,6 @@ private struct ExpenseForm: View {
                     }
                     .disabled(saved || (try? preview?.get()) == nil)
                     .accessibilityIdentifier("expense.save")
-                }
-                ToolbarItemGroup(placement: .keyboard) {
-                    keyboardToolbarButtons
                 }
             }
             .task {
@@ -255,6 +258,7 @@ private struct ExpenseForm: View {
                 Text(saveError ?? "")
             }
         }
+        .withStyleDebugOverlay()
         .interactiveDismissDisabled()
     }
 
@@ -271,54 +275,78 @@ private struct ExpenseForm: View {
         .accessibilityIdentifier("expense.kind")
     }
 
-    @ViewBuilder
-    private var keyboardToolbarButtons: some View {
+    private var floatingKeyboardBar: some View {
         let isNative = entryMode == .native
-        HStack(spacing: 12) {
-            Button {
-                if isNative {
-                    focus = .amount
-                } else {
-                    TrayHaptics.shared.selection()
-                    stepTray(-1)
+        let prevDisabled = isNative ? (focus != .title || locked) : !canStepTray(-1)
+        let nextDisabled = isNative ? (focus != .amount) : !canStepTray(1)
+
+        return HStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button {
+                    if isNative {
+                        focus = .amount
+                    } else {
+                        TrayHaptics.shared.selection()
+                        stepTray(-1)
+                    }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minWidth: 36, minHeight: 34)
+                        .contentShape(Rectangle())
                 }
-            } label: {
-                Image(systemName: "chevron.left")
-                    .frame(minWidth: 36, minHeight: 32)
-                    .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .foregroundStyle(prevDisabled ? Color.secondary.opacity(0.4) : Color.primary)
+                .disabled(prevDisabled)
+                .accessibilityLabel("Previous field")
+                .accessibilityIdentifier("keyboard.prev")
+
+                Button {
+                    if isNative {
+                        focus = .title
+                    } else {
+                        TrayHaptics.shared.selection()
+                        stepTray(1)
+                    }
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minWidth: 36, minHeight: 34)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(nextDisabled ? Color.secondary.opacity(0.4) : Color.primary)
+                .disabled(nextDisabled)
+                .accessibilityLabel("Next field")
+                .accessibilityIdentifier("keyboard.next")
             }
-            .disabled(isNative ? (focus != .title || locked) : !canStepTray(-1))
-            .accessibilityLabel("Previous field")
-            .accessibilityIdentifier("keyboard.prev")
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .glassEffect(.regular.interactive(), in: .capsule)
+
+            Spacer()
 
             Button {
-                if isNative {
-                    focus = .title
-                } else {
+                if !isNative {
                     TrayHaptics.shared.selection()
-                    stepTray(1)
+                    activeTrayField = nil
                 }
+                focus = nil
             } label: {
-                Image(systemName: "chevron.right")
-                    .frame(minWidth: 36, minHeight: 32)
-                    .contentShape(Rectangle())
+                Text("Done")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.financeAccent)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 40)
+                    .contentShape(Capsule())
             }
-            .disabled(isNative ? (focus != .amount) : !canStepTray(1))
-            .accessibilityLabel("Next field")
-            .accessibilityIdentifier("keyboard.next")
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .accessibilityIdentifier("keyboard.done")
         }
-        .fixedSize()
-
-        Spacer()
-
-        Button("Done") {
-            if !isNative {
-                TrayHaptics.shared.selection()
-                activeTrayField = nil
-            }
-            focus = nil
-        }
-        .accessibilityIdentifier("keyboard.done")
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .padding(.bottom, styleDebug.keyboardBarGap)
     }
 
     // MARK: - Mode A: Native Form
@@ -398,7 +426,7 @@ private struct ExpenseForm: View {
                     } label: {
                         HStack {
                             Label(split.friends.isEmpty ? "Split this bill" : "Edit split", systemImage: "person.2")
-                                .foregroundStyle(locked || candidate == nil ? .secondary : Color.financeAccent)
+                                .foregroundStyle(candidate == nil ? .secondary : Color.financeAccent)
                             Spacer()
                             if !split.friends.isEmpty {
                                 Text(split.people)
@@ -412,7 +440,7 @@ private struct ExpenseForm: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(locked || candidate == nil)
+                    .disabled(candidate == nil)
                     .accessibilityIdentifier("expense.split")
 
                     if !split.friends.isEmpty {
@@ -495,7 +523,7 @@ private struct ExpenseForm: View {
                             disabled: locked
                         ) {
                             Text(formattedTrayDate(purchase.date))
-                                .font(.body.weight(.medium))
+                                .font(.system(size: styleDebug.fieldValueSize, weight: .medium))
                                 .foregroundStyle(locked ? .secondary : .primary)
                         }
 
@@ -518,7 +546,7 @@ private struct ExpenseForm: View {
                                     accountValueLabel(for: dest)
                                 } else {
                                     Text("Select account")
-                                        .font(.body)
+                                        .font(.system(size: styleDebug.fieldValueSize, weight: .medium))
                                         .foregroundStyle(.secondary)
                                 }
                             }
@@ -539,10 +567,10 @@ private struct ExpenseForm: View {
                             ) {
                                 HStack(spacing: 6) {
                                     Image(systemName: CategoryCatalog.icon(for: purchase.category))
-                                        .font(.subheadline.weight(.semibold))
+                                        .font(.system(size: styleDebug.fieldValueSize, weight: .semibold))
                                         .foregroundStyle(Color.financeAccent)
                                     Text(purchase.category)
-                                        .font(.body.weight(.medium))
+                                        .font(.system(size: styleDebug.fieldValueSize, weight: .medium))
                                         .foregroundStyle(.primary)
                                         .lineLimit(1)
                                 }
@@ -557,10 +585,10 @@ private struct ExpenseForm: View {
                         ) {
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
                                 Text(model.currencyCode)
-                                    .font(.subheadline.weight(.semibold))
+                                    .font(.system(size: max(12, styleDebug.fieldLabelSize - 2), weight: .semibold))
                                     .foregroundStyle(.secondary)
                                 Text(locked ? MoneyInput.edit(purchase.total) : calculator.displayText)
-                                    .font(.title3.bold().monospacedDigit())
+                                    .font(.system(size: styleDebug.amountValueSize, weight: .semibold).monospacedDigit())
                                     .foregroundStyle(amountForegroundColor)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.75)
@@ -634,16 +662,20 @@ private struct ExpenseForm: View {
         return calculator.evaluatedCents == nil ? .red : .primary
     }
 
+    private var trayLabelWidth: CGFloat {
+        max(74, CGFloat(styleDebug.fieldLabelSize) * 5)
+    }
+
     private func accountValueLabel(for accountID: UUID) -> some View {
         let account = model.ledger.accounts.first(where: { $0.id == accountID })
         return HStack(spacing: 6) {
             if let account {
                 Image(systemName: account.kind.icon)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(size: styleDebug.fieldValueSize, weight: .semibold))
                     .foregroundStyle(Color.financeAccent)
             }
             Text(account?.name ?? "Unknown account")
-                .font(.body.weight(.medium))
+                .font(.system(size: styleDebug.fieldValueSize, weight: .medium))
                 .foregroundStyle(locked ? .secondary : .primary)
                 .lineLimit(1)
         }
@@ -668,13 +700,14 @@ private struct ExpenseForm: View {
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
                     Text(label)
-                        .font(.subheadline)
+                        .font(.system(size: styleDebug.fieldLabelSize, weight: .medium))
                         .foregroundStyle(isActive ? Color.financeAccent : .secondary)
-                        .frame(width: 72, alignment: .leading)
+                        .lineLimit(1)
+                        .frame(width: trayLabelWidth, alignment: .leading)
                     value()
                     Spacer(minLength: 0)
                 }
-                .frame(minHeight: 46)
+                .frame(minHeight: styleDebug.formRowHeight)
                 Rectangle()
                     .fill(isActive ? Color.financeAccent : Color.primary.opacity(0.1))
                     .frame(height: isActive ? 2 : 1)
@@ -691,11 +724,12 @@ private struct ExpenseForm: View {
         return VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Text("Note")
-                    .font(.subheadline)
+                    .font(.system(size: styleDebug.fieldLabelSize, weight: .medium))
                     .foregroundStyle(isActive ? Color.financeAccent : .secondary)
-                    .frame(width: 72, alignment: .leading)
+                    .lineLimit(1)
+                    .frame(width: trayLabelWidth, alignment: .leading)
                 TextField("Optional note", text: $purchase.title)
-                    .font(.body)
+                    .font(.system(size: styleDebug.fieldValueSize, weight: .medium))
                     .submitLabel(.done)
                     .onSubmit {
                         focus = nil
@@ -704,7 +738,7 @@ private struct ExpenseForm: View {
                     .focused($focus, equals: .trayNote)
                     .accessibilityIdentifier("tray.field.note")
             }
-            .frame(minHeight: 46)
+            .frame(minHeight: styleDebug.formRowHeight)
             Rectangle()
                 .fill(isActive ? Color.financeAccent : Color.clear)
                 .frame(height: isActive ? 2 : 0)
@@ -733,12 +767,12 @@ private struct ExpenseForm: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.tertiary)
                 }
-                .foregroundStyle(locked || candidate == nil ? .secondary : Color.financeAccent)
+                .foregroundStyle(candidate == nil ? .secondary : Color.financeAccent)
                 .frame(minHeight: 40)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(locked || candidate == nil)
+            .disabled(candidate == nil)
             .accessibilityIdentifier("expense.split")
 
             if !split.friends.isEmpty {
@@ -925,7 +959,7 @@ private struct ExpenseForm: View {
         let names = purchase.shares.filter { share in
             purchase.repayments.contains { $0.shareID == share.id }
         }.map(\.name).formatted()
-        return "Undo repayments from \(names) to change the type, amount, account, date or split."
+        return "Undo repayments from \(names) to change the amount, account or date. You can still edit the title, category or split."
     }
 }
 

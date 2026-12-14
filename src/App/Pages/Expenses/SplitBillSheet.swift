@@ -4,6 +4,7 @@ import SwiftUI
 
 struct SplitBillSheet: View {
     @Environment(AppModel.self) private var model
+    @Environment(StyleDebugStore.self) private var styleDebug
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @Binding private var split: SplitDraft
@@ -97,6 +98,7 @@ struct SplitBillSheet: View {
                             .accessibilityIdentifier("split.me")
                         ForEach(Array(draft.friends.enumerated()), id: \.element.id) { index, friend in
                             let friendID = friend.id
+                            let hasRepayments = purchase.repayments.contains { $0.shareID == friendID }
                             Group {
                                 if draft.mode == .custom {
                                     customFriendRow(friend: friend, index: index)
@@ -107,18 +109,24 @@ struct SplitBillSheet: View {
                                 }
                             }
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                Button("Remove", systemImage: "trash", role: .destructive) {
-                                    if activeFriendID == friendID {
-                                        activeFriendID = nil
+                                if !hasRepayments {
+                                    Button("Remove", systemImage: "trash", role: .destructive) {
+                                        if activeFriendID == friendID {
+                                            activeFriendID = nil
+                                        }
+                                        draft.friends.removeAll { $0.id == friendID }
                                     }
-                                    draft.friends.removeAll { $0.id == friendID }
                                 }
                             }
                         }
                     } header: {
                         Text(draft.people).textCase(nil)
                     } footer: {
-                        if draft.mode == .custom {
+                        if !purchase.repayments.isEmpty {
+                            Text(draft.mode == .custom
+                                 ? "Enter each friend’s share. You pay the rest. Friends with recorded repayments can’t be removed until their repayments are undone."
+                                 : "Friends with recorded repayments can’t be removed until their repayments are undone.")
+                        } else if draft.mode == .custom {
                             Text("Enter each friend’s share. You pay the rest.")
                         }
                     }
@@ -142,6 +150,7 @@ struct SplitBillSheet: View {
                         KeyboardDismissButton { focus = nil }
                             .glassEffect()
                             .padding(.trailing, 20)
+                            .padding(.bottom, styleDebug.keyboardBarGap)
                     }
                 }
 
@@ -184,6 +193,7 @@ struct SplitBillSheet: View {
                 }
             }
         }
+        .withStyleDebugOverlay()
         .interactiveDismissDisabled()
     }
 
@@ -201,16 +211,17 @@ struct SplitBillSheet: View {
                     : AnyLayout(HStackLayout(spacing: 8))
                 layout {
                     Text(friend.name)
+                        .font(.system(size: styleDebug.fieldLabelSize, weight: .medium))
                         .foregroundStyle(isActive ? Color.financeAccent : .primary)
                     if !typeSize.isAccessibilitySize {
                         Spacer(minLength: 8)
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(model.currencyCode)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.system(size: max(12, styleDebug.fieldLabelSize - 2), weight: .semibold))
                             .foregroundStyle(.secondary)
                         Text(displayAmount)
-                            .font(.body.weight(.semibold).monospacedDigit())
+                            .font(.system(size: styleDebug.amountValueSize, weight: .semibold).monospacedDigit())
                             .foregroundStyle(amountColor)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)

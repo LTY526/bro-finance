@@ -63,26 +63,33 @@ struct SplitDraft {
     }
 
     func applying(to purchase: Purchase) throws -> Purchase {
-        guard purchase.repayments.isEmpty else { return purchase }
         guard name.isEmpty else { throw InvalidSplit(nameError ?? "Add or clear the name before finishing.") }
         return try preview(for: purchase)
     }
 
     func preview(for purchase: Purchase) throws -> Purchase {
+        let friendIDs = Set(friends.map(\.id))
+        if purchase.repayments.contains(where: { !friendIDs.contains($0.shareID) }) {
+            throw InvalidSplit("Undo a friend’s repayments before removing them from the split.")
+        }
+        let settledByID = Dictionary(
+            purchase.shares.map { ($0.id, $0.isSettled) },
+            uniquingKeysWith: { first, _ in first }
+        )
         var result = purchase
         result.splitMethod = friends.isEmpty ? nil : mode
         switch mode {
         case .equal:
             let amounts = try Purchase.equalAmounts(total: purchase.total, count: friends.count + 1)
             result.shares = zip(friends, amounts.dropFirst()).map { friend, amount in
-                Share(id: friend.id, name: friend.name, amount: amount)
+                Share(id: friend.id, name: friend.name, amount: amount, isSettled: settledByID[friend.id] ?? false)
             }
         case .custom:
             result.shares = try friends.map { friend in
                 guard let amount = MoneyInput.parse(friend.amount), amount > 0 else {
                     throw InvalidSplit("Enter a positive amount for \(friend.name).")
                 }
-                return Share(id: friend.id, name: friend.name, amount: amount)
+                return Share(id: friend.id, name: friend.name, amount: amount, isSettled: settledByID[friend.id] ?? false)
             }
             guard result.personalShare >= 0 else {
                 throw InvalidSplit("Your friends’ shares exceed the bill total.")

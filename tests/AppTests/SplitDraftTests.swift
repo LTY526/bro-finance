@@ -128,13 +128,30 @@ struct SplitDraftTests {
         #expect(result.shares.map(\.name) == ["A", "B"])
     }
 
-    @Test func paidBillKeepsTheOriginalAllocationAndOutstandingBalance() throws {
-        let share = Share(name: "A", amount: 5_000)
+    @Test func paidBillAllowsSplitEditsWhenRepaidFriendsRemain() throws {
+        let share = Share(name: "A", amount: 5_000, isSettled: true)
         let payment = Repayment(shareID: share.id, accountID: bill.accountID, amount: 1_000, date: .now)
         let paid = Purchase(title: bill.title, category: bill.category, accountID: bill.accountID,
-                            total: bill.total, date: bill.date, shares: [share], repayments: [payment])
-        let result = try split(["B"]).applying(to: paid)
-        #expect(result == paid)
-        #expect(result.outstanding == 4_000)
+                            total: bill.total, date: bill.date, shares: [share],
+                            splitMethod: .custom, repayments: [payment])
+
+        #expect(throws: (any Error).self) { try split(["B"]).applying(to: paid) }
+
+        var draft = SplitDraft(purchase: paid)
+        draft.friends[0].amount = "40"
+        draft.pendingName = "B"
+        draft.add()
+        draft.friends[1].amount = "25"
+
+        let updated = try draft.applying(to: paid)
+        #expect(updated.shares.count == 2)
+        #expect(updated.shares[0].id == share.id)
+        #expect(updated.shares[0].amount == 4_000)
+        #expect(updated.shares[0].isSettled == true)
+        #expect(updated.shares[1].name == "B")
+        #expect(updated.shares[1].amount == 2_500)
+        #expect(updated.shares[1].isSettled == false)
+        #expect(updated.repayments == [payment])
+        #expect(updated.outstanding == 2_500)
     }
 }

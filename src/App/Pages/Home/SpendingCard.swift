@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SpendingCard: View {
     @Environment(AppModel.self) private var model
+    @Environment(StyleDebugStore.self) private var styleDebug
     @Environment(\.calendar) private var calendar
     @Environment(\.dynamicTypeSize) private var typeSize
     let summary: MonthSummary
@@ -67,7 +68,7 @@ struct SpendingCard: View {
                     .offset(x: 64)
                     .accessibilityHidden(true)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: styleDebug.cardCornerRadius, style: .continuous))
         }
     }
 

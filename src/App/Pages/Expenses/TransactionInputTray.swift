@@ -30,12 +30,6 @@ final class TrayHaptics {
 
 enum TrayLayout {
     static let headerHeight: CGFloat = 44
-    /// Matches the native iPhone keyboard height (~292–300pt from the screen bottom,
-    /// excluding the 44pt Prev/Next header bar) once paired with the ~34pt home-indicator safe area.
-    static let bodyHeight: CGFloat = 264
-    static let keypadBottomPadding: CGFloat = 22
-    static let scrollBottomPadding: CGFloat = 24
-    static let dateBottomPadding: CGFloat = 16
 }
 
 enum TransactionTrayField: Hashable, Sendable {
@@ -74,6 +68,7 @@ enum TransactionTrayField: Hashable, Sendable {
 
 struct TransactionInputTray: View {
     @Environment(AppModel.self) private var model
+    @Environment(StyleDebugStore.self) private var styleDebug
     @Environment(\.calendar) private var calendar
     @Environment(\.registryTheme) private var theme
 
@@ -106,7 +101,7 @@ struct TransactionInputTray: View {
             )
             Divider()
             trayBody
-                .frame(height: TrayLayout.bodyHeight)
+                .frame(height: styleDebug.trayHeight)
         }
         .background {
             Color.financeCard
@@ -162,9 +157,9 @@ struct TransactionInputTray: View {
             DatePicker("Date", selection: $purchase.date, displayedComponents: .date)
                 .datePickerStyle(.wheel)
                 .labelsHidden()
-                .frame(maxWidth: .infinity, maxHeight: 198)
+                .frame(maxWidth: .infinity, maxHeight: max(120, styleDebug.trayHeight - 54 - styleDebug.trayBottomPadding))
                 .clipped()
-                .padding(.bottom, TrayLayout.dateBottomPadding)
+                .padding(.bottom, styleDebug.trayBottomPadding)
         }
     }
 
@@ -265,7 +260,7 @@ struct TransactionInputTray: View {
             }
             .padding(.horizontal, 12)
             .padding(.top, 12)
-            .padding(.bottom, TrayLayout.scrollBottomPadding)
+            .padding(.bottom, styleDebug.trayBottomPadding)
         }
     }
 
@@ -323,7 +318,7 @@ struct TransactionInputTray: View {
             }
             .padding(.horizontal, 12)
             .padding(.top, 12)
-            .padding(.bottom, TrayLayout.scrollBottomPadding)
+            .padding(.bottom, styleDebug.trayBottomPadding)
         }
     }
 
@@ -512,6 +507,8 @@ struct TrayHeaderBar: View {
 }
 
 struct CalculatorTrayView: View {
+    @Environment(StyleDebugStore.self) private var styleDebug
+
     let title: String
     @Binding var calculator: CalculatorEngine
     let canStepPrevious: Bool
@@ -536,7 +533,7 @@ struct CalculatorTrayView: View {
             )
             Divider()
             CalculatorKeypadView(calculator: $calculator, onConfirm: onConfirm)
-                .frame(height: TrayLayout.bodyHeight)
+                .frame(height: styleDebug.trayHeight)
         }
         .background {
             Color.financeCard
@@ -549,6 +546,7 @@ struct CalculatorTrayView: View {
 }
 
 struct CalculatorKeypadView: View {
+    @Environment(StyleDebugStore.self) private var styleDebug
     @Environment(\.registryTheme) private var theme
 
     @Binding var calculator: CalculatorEngine
@@ -614,7 +612,7 @@ struct CalculatorKeypadView: View {
         }
         .padding(.horizontal, 10)
         .padding(.top, 10)
-        .padding(.bottom, TrayLayout.keypadBottomPadding)
+        .padding(.bottom, styleDebug.trayBottomPadding)
         .onAppear {
             TrayHaptics.shared.prepare()
         }

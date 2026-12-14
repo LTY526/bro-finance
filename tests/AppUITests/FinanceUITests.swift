@@ -318,9 +318,10 @@ extension FinanceUITests {
         XCTAssertEqual(app.staticTexts["home.owed"].label, "$80.00")
         app.buttons["home.moreShares"].tap()
         app.buttons["home.repay.3"].tap()
-        field("repayment.amount", "21", replacing: true)
+        field("repayment.amount", "0", replacing: true)
         XCTAssertFalse(app.buttons["repayment.save"].isEnabled)
         field("repayment.amount", "20", replacing: true)
+        XCTAssertTrue(app.buttons["repayment.save"].isEnabled)
         app.buttons["repayment.save"].tap()
         XCTAssertEqual(app.staticTexts["home.spent"].label, "$0.00")
         XCTAssertEqual(app.staticTexts["home.income"].label, "$0.00")
@@ -333,8 +334,94 @@ extension FinanceUITests {
         app.buttons["home.expense.0"].tap()
         app.buttons["detail.edit"].tap()
         XCTAssertFalse(app.textFields["expense.amount"].isEnabled)
-        XCTAssertFalse(app.buttons["expense.split"].isEnabled)
+        XCTAssertTrue(app.buttons["expense.split"].isEnabled)
         XCTAssertTrue(app.textFields["expense.title"].isEnabled)
+    }
+
+    func testPartialSettleReopenAndOverpayment() {
+        launch()
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 6))
+
+        // Create a $90 expense split equally among You, A, and B ($30 each)
+        app.buttons["home.add"].tap()
+        field("expense.amount", "90")
+        field("expense.title", "Dinner")
+        choose("expense.account", "Card")
+        splitDinner(friends: ["A", "B"])
+
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$90.00")
+        XCTAssertEqual(app.staticTexts["home.owed"].label, "$60.00")
+
+        // Record a partial $20 repayment from A with Settle remaining toggled ON
+        app.buttons["home.repay.0"].tap()
+        field("repayment.amount", "20", replacing: true)
+        let settleToggle = app.switches["repayment.settleRemaining"]
+        XCTAssertTrue(settleToggle.waitForExistence(timeout: 3))
+        if (settleToggle.value as? String) != "1" {
+            settleToggle.tap()
+        }
+        if (settleToggle.value as? String) != "1" {
+            settleToggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        }
+        XCTAssertEqual(settleToggle.value as? String, "1")
+        app.buttons["repayment.save"].tap()
+
+        // Verify A disappears from Owed to you, home.owed drops from $60 to $30, and home.spent is $70.00
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$70.00")
+        XCTAssertEqual(app.staticTexts["home.owed"].label, "$30.00")
+        XCTAssertTrue(app.buttons["home.repay.0"].label.contains("B"))
+        XCTAssertFalse(app.buttons["home.repay.1"].exists)
+
+        // Open purchase detail, verify A shows "Settled", swipe A left to reopen, verify "$10.00 left"
+        app.buttons["home.expense.0"].tap()
+        let settledBadge = app.staticTexts["Settled"]
+        XCTAssertTrue(settledBadge.waitForExistence(timeout: 3))
+
+        let window = app.windows.firstMatch
+        let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0))
+            .withOffset(CGVector(dx: 0, dy: settledBadge.frame.midY))
+        let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.10, dy: 0))
+            .withOffset(CGVector(dx: 0, dy: settledBadge.frame.midY))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        let reopenButton = app.buttons["detail.reopen.0"].exists
+            ? app.buttons["detail.reopen.0"]
+            : app.buttons["Reopen"]
+        if reopenButton.waitForExistence(timeout: 2) {
+            reopenButton.tap()
+        }
+        XCTAssertTrue(app.staticTexts["$10.00 left"].waitForExistence(timeout: 3))
+
+        // Record an overpayment of $35 from B (who owes $30)
+        app.buttons["detail.repay.1"].tap()
+        field("repayment.amount", "35", replacing: true)
+        XCTAssertTrue(app.buttons["repayment.save"].isEnabled)
+        app.buttons["repayment.save"].tap()
+
+        let overpaidPredicate = NSPredicate(
+            format: "label CONTAINS %@ OR label CONTAINS %@",
+            "Paid +$5.00",
+            "Paid in full, $5.00 extra"
+        )
+        XCTAssertTrue(app.staticTexts.matching(overpaidPredicate).firstMatch.waitForExistence(timeout: 3))
+
+        // Verify Home spending dropped by $35 (to $35.00) and remaining owed is A's $10.00
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$35.00")
+        XCTAssertEqual(app.staticTexts["home.owed"].label, "$10.00")
+
+        // Verify Bank received +$35.00 (total $55.00 with A's $20.00 repayment)
+        app.tabBars.buttons["Accounts"].tap()
+        let bank = app.buttons["accounts.Bank"]
+        XCTAssertTrue(bank.waitForExistence(timeout: 3))
+        XCTAssertTrue(bank.label.contains("$55.00"))
+        bank.tap()
+        let latestReceipt = app.buttons["account.entry.0"]
+        XCTAssertTrue(latestReceipt.waitForExistence(timeout: 3))
+        XCTAssertTrue(latestReceipt.label.contains("+$35.00"))
+        XCTAssertTrue(latestReceipt.label.contains("B"))
     }
 
     func testFixedShareSurvivesRelaunchAndRepaymentFromDetails() {
