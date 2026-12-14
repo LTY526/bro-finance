@@ -6,15 +6,16 @@ import SwiftUI
 struct AccountsView: View {
     @Environment(AppModel.self) private var model
     @State private var adding = false
-    @State private var currencyError: String?
 
     var body: some View {
         let summary = AccountSummary(model.ledger)
         List {
-            MetricCard(
-                "Net balance",
-                value: Text(summary.net.map(model.money) ?? "Out of range"),
-                detail: Text("Card debt · \(summary.debt.map(model.money) ?? "Out of range")"),
+            AccountHeroCard(
+                title: "Net balance",
+                value: summary.net.map(model.money) ?? "Out of range",
+                badge: model.currencyCode,
+                footerLabel: "Card debt",
+                footerValue: summary.debt.map(model.money) ?? "Out of range",
                 systemImage: "wallet.bifold.fill"
             )
             .listRowInsets(EdgeInsets())
@@ -27,35 +28,13 @@ struct AccountsView: View {
                     } label: {
                         TransactionRow(
                             title: Text(item.account.name),
-                            subtitle: Text(item.account.kind == .creditCard ? item.label : item.account.kind.title),
-                            amount: Text(model.money(item.displayAmount)),
+                            subtitle: Text(rowSubtitle(for: item)),
+                            amount: Text(MoneyInput.display(item.displayAmount, currency: item.currencyCode)),
                             systemImage: item.account.kind.icon
                         )
                     }
                     .accessibilityIdentifier("accounts.\(item.account.name)")
                 }
-            }
-            .listRowBackground(Color.financeCard)
-
-            Section {
-                if model.canChangeCurrency {
-                    Picker("Currency", selection: Binding(
-                        get: { model.currencyCode },
-                        set: { code in
-                            do { try model.changeCurrency(code) }
-                            catch { currencyError = error.localizedDescription }
-                        }
-                    )) {
-                        ForEach(Ledger.supportedCurrencies, id: \.self) { Text($0) }
-                    }
-                    .accessibilityIdentifier("accounts.currency")
-                } else {
-                    LabeledContent("Currency", value: model.currencyCode)
-                }
-            } footer: {
-                Text(model.canChangeCurrency
-                     ? "One currency applies to all accounts."
-                     : "Currency is locked while you have purchases or nonzero opening balances.")
             }
             .listRowBackground(Color.financeCard)
         }
@@ -71,14 +50,85 @@ struct AccountsView: View {
         }
         .tint(Color.financeAccent)
         .navigationTitle("Accounts")
-        .sheet(isPresented: $adding) { AccountEditor(account: nil) }
-        .alert("Couldn’t change currency", isPresented: Binding(
-            get: { currencyError != nil }, set: { if !$0 { currencyError = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(currencyError ?? "")
+        .sheet(isPresented: $adding) {
+            AccountEditor(account: nil, defaultCurrency: model.currencyCode)
         }
+    }
+
+    private func rowSubtitle(for item: AccountBalance) -> String {
+        let base = item.account.kind == .creditCard ? item.label : item.account.kind.title
+        guard item.isForeign else { return base }
+        let baseAmount = item.owed > 0 ? item.baseOwed : item.baseBalance
+        return "\(base) · \(item.currencyCode) · ≈ \(model.money(baseAmount))"
+    }
+}
+
+private struct AccountHeroCard: View {
+    @Environment(StyleDebugStore.self) private var styleDebug
+    let title: String
+    let value: String
+    let badge: String
+    let footerLabel: String
+    let footerValue: String
+    let systemImage: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .center, spacing: 8) {
+                    Text(title)
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.78))
+                    Spacer(minLength: 4)
+                    Text(badge)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.88))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(.white.opacity(0.14), in: Capsule())
+                }
+                Text(value)
+                    .font(.system(.title, design: .rounded, weight: .bold))
+                    .fontWidth(.expanded)
+                    .monospacedDigit()
+                    .minimumScaleFactor(0.6)
+                    .lineLimit(1)
+                    .foregroundStyle(Color("Lime"))
+                    .contentTransition(.numericText())
+            }
+            Divider().overlay(.white.opacity(0.16))
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(footerLabel)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.75))
+                Spacer(minLength: 4)
+                Text(footerValue)
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+                    .minimumScaleFactor(0.75)
+                    .lineLimit(1)
+                    .foregroundStyle(.white)
+                    .contentTransition(.numericText())
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .background {
+            ZStack(alignment: .trailing) {
+                Color("Evergreen")
+                Image(systemName: systemImage)
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(.white.opacity(0.042))
+                    .frame(width: 176)
+                    .rotationEffect(.degrees(-12))
+                    .offset(x: 52)
+                    .accessibilityHidden(true)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: styleDebug.cardCornerRadius, style: .continuous))
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -92,10 +142,15 @@ private struct AccountHistoryView: View {
         if let account = model.ledger.accounts.first(where: { $0.id == accountID }) {
             let summary = AccountBalance(account, in: model.ledger)
             let entries = AccountActivity.history(for: accountID, in: model.ledger, search: search)
+            let baseEquivalent = summary.owed > 0 ? summary.baseOwed : summary.baseBalance
             List {
-                MetricCard(
-                    "\(summary.label)", value: Text(model.money(summary.displayAmount)),
-                    detail: Text(account.kind.title), systemImage: account.kind.icon
+                AccountHeroCard(
+                    title: summary.label,
+                    value: MoneyInput.display(summary.displayAmount, currency: summary.currencyCode),
+                    badge: summary.currencyCode,
+                    footerLabel: account.kind.title,
+                    footerValue: summary.isForeign ? "≈ \(model.money(baseEquivalent))" : summary.currencyCode,
+                    systemImage: account.kind.icon
                 )
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
@@ -110,12 +165,14 @@ private struct AccountHistoryView: View {
                         }
                     }
                     ForEach(entries.enumerated(), id: \.element.id) { index, entry in
+                        let formattedAmount = MoneyInput.display(entry.amount, currency: entry.currencyCode)
                         NavigationLink {
                             PurchaseDetailView(purchaseID: entry.purchaseID)
                         } label: {
                             TransactionRow(
-                                title: Text(entry.title), subtitle: Text(entry.subtitle),
-                                amount: Text(entry.amount > 0 ? "+\(model.money(entry.amount))" : model.money(entry.amount)),
+                                title: Text(entry.title),
+                                subtitle: Text(entry.subtitle),
+                                amount: Text(entry.amount > 0 ? "+\(formattedAmount)" : formattedAmount),
                                 systemImage: entry.amount > 0 ? "arrow.down.left" : ExpenseCategory.icon(for: entry.category)
                             )
                             .registryTone(entry.amount > 0 ? .positive : .negative)

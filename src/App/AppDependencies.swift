@@ -10,12 +10,14 @@ extension LedgerSession {
     var canChangeCurrency: Bool { ledger.canChangeCurrency }
 
     convenience init(store: any PurchaseStore, locale: Locale) throws {
-        let accounts = [
-            Account(name: "Bank", kind: .bank), Account(name: "Wallet", kind: .wallet),
-            Account(name: "Cash", kind: .cash), Account(name: "Card", kind: .creditCard)
-        ]
         let local = locale.currency?.identifier ?? "USD"
         let code = Ledger.supportedCurrencies.contains(local) ? local : "USD"
+        let accounts = [
+            Account(name: "Bank", kind: .bank, currencyCode: code),
+            Account(name: "Wallet", kind: .wallet, currencyCode: code),
+            Account(name: "Cash", kind: .cash, currencyCode: code),
+            Account(name: "Card", kind: .creditCard, currencyCode: code)
+        ]
         try self.init(store: store, initial: Ledger(accounts: accounts, currencyCode: code))
     }
 
@@ -32,6 +34,14 @@ extension LedgerSession {
 
     func money(_ cents: Int64) -> String {
         MoneyInput.display(cents, currency: currencyCode)
+    }
+
+    func money(_ cents: Int64, currency: String) -> String {
+        MoneyInput.display(cents, currency: currency)
+    }
+
+    func accountCurrency(_ id: UUID) -> String {
+        ledger.currency(for: id)
     }
 
     func accountName(_ id: UUID) -> String {

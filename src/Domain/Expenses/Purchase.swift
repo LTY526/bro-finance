@@ -54,6 +54,7 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case id, kind, title, category, accountID, destinationAccountID
         case total, date, shares, splitMethod, repayments, revision
+        case originalCurrency, originalTotal, exchangeRate, destinationTotal
     }
 
     public let id: UUID
@@ -67,11 +68,17 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
     public var shares: [Share]
     public var splitMethod: SplitMethod?
     public internal(set) var repayments: [Repayment]
+    public var originalCurrency: String?
+    public var originalTotal: Int64?
+    public var exchangeRate: Double?
+    public var destinationTotal: Int64?
     var revision: UUID?
 
     public init(id: UUID = UUID(), kind: Kind = .expense, title: String, category: String,
                 accountID: UUID, destinationAccountID: UUID? = nil, total: Int64, date: Date,
-                shares: [Share] = [], splitMethod: SplitMethod? = nil, repayments: [Repayment] = []) {
+                shares: [Share] = [], splitMethod: SplitMethod? = nil, repayments: [Repayment] = [],
+                originalCurrency: String? = nil, originalTotal: Int64? = nil,
+                exchangeRate: Double? = nil, destinationTotal: Int64? = nil) {
         self.id = id
         self.kind = kind
         self.title = title
@@ -83,6 +90,10 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
         self.shares = shares
         self.splitMethod = splitMethod
         self.repayments = repayments
+        self.originalCurrency = originalCurrency
+        self.originalTotal = originalTotal
+        self.exchangeRate = exchangeRate
+        self.destinationTotal = destinationTotal
     }
 
     public init(from decoder: any Decoder) throws {
@@ -98,6 +109,10 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
         shares = try container.decode([Share].self, forKey: .shares)
         splitMethod = try container.decodeIfPresent(SplitMethod.self, forKey: .splitMethod)
         repayments = try container.decode([Repayment].self, forKey: .repayments)
+        originalCurrency = try container.decodeIfPresent(String.self, forKey: .originalCurrency)
+        originalTotal = try container.decodeIfPresent(Int64.self, forKey: .originalTotal)
+        exchangeRate = try container.decodeIfPresent(Double.self, forKey: .exchangeRate)
+        destinationTotal = try container.decodeIfPresent(Int64.self, forKey: .destinationTotal)
         revision = try container.decodeIfPresent(UUID.self, forKey: .revision)
     }
 
@@ -172,6 +187,28 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
         }
         guard (1...moneyLimit).contains(total), friendsTotal <= total else {
             throw LedgerError.invalid("Enter a positive total that covers all shares and fits the amount limit.")
+        }
+        if let originalCurrency {
+            guard Ledger.supportedCurrencies.contains(originalCurrency) else {
+                throw LedgerError.invalid("Choose a supported original currency.")
+            }
+            guard let originalTotal, (1...moneyLimit).contains(originalTotal) else {
+                throw LedgerError.invalid("Enter a positive original amount within the amount limit.")
+            }
+        } else {
+            guard originalTotal == nil else {
+                throw LedgerError.invalid("Specify the original currency when setting an original amount.")
+            }
+        }
+        if let exchangeRate {
+            guard exchangeRate.isFinite, exchangeRate > 0 else {
+                throw LedgerError.invalid("Enter a positive exchange rate.")
+            }
+        }
+        if let destinationTotal {
+            guard kind == .transfer, (1...moneyLimit).contains(destinationTotal) else {
+                throw LedgerError.invalid("Only transfers can have a positive destination amount within the amount limit.")
+            }
         }
         switch kind {
         case .expense:

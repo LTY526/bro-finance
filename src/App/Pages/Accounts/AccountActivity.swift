@@ -17,6 +17,7 @@ struct AccountActivity: Identifiable {
     let category: String
     let date: Date
     let amount: Int64
+    let currencyCode: String
     let description: String
     private let accountNames: [String]
 
@@ -38,6 +39,7 @@ struct AccountActivity: Identifiable {
             ledger.accounts.map { ($0.id, $0.name) },
             uniquingKeysWith: { first, _ in first }
         )
+        let accountCurrency = ledger.currency(for: accountID)
         func accountName(_ id: UUID?) -> String {
             id.flatMap { names[$0] } ?? "Unknown account"
         }
@@ -52,6 +54,7 @@ struct AccountActivity: Identifiable {
                         id: .charge(purchase.id), purchaseID: purchase.id,
                         title: purchase.title, category: purchase.category,
                         date: purchase.date, amount: -purchase.total,
+                        currencyCode: accountCurrency,
                         description: friends.isEmpty ? "Paid" : "Paid · Split with \(friends)",
                         accountNames: [accountName(purchase.accountID)]
                     ))
@@ -62,6 +65,7 @@ struct AccountActivity: Identifiable {
                         id: .repayment(receipt.id), purchaseID: purchase.id,
                         title: purchase.title, category: purchase.category,
                         date: receipt.date, amount: receipt.amount,
+                        currencyCode: accountCurrency,
                         description: "Received from \(friend.name)",
                         accountNames: [accountName(receipt.accountID)]
                     ))
@@ -72,6 +76,7 @@ struct AccountActivity: Identifiable {
                         id: .income(purchase.id), purchaseID: purchase.id,
                         title: purchase.title, category: purchase.category,
                         date: purchase.date, amount: purchase.total,
+                        currencyCode: accountCurrency,
                         description: "Received",
                         accountNames: [accountName(purchase.accountID)]
                     ))
@@ -84,6 +89,7 @@ struct AccountActivity: Identifiable {
                         id: .transferOut(purchase.id), purchaseID: purchase.id,
                         title: purchase.title, category: purchase.category,
                         date: purchase.date, amount: -purchase.total,
+                        currencyCode: accountCurrency,
                         description: "Transfer to \(destName)",
                         accountNames: [sourceName, destName]
                     ))
@@ -92,7 +98,8 @@ struct AccountActivity: Identifiable {
                     entries.append(Self(
                         id: .transferIn(purchase.id), purchaseID: purchase.id,
                         title: purchase.title, category: purchase.category,
-                        date: purchase.date, amount: purchase.total,
+                        date: purchase.date, amount: purchase.destinationTotal ?? purchase.total,
+                        currencyCode: accountCurrency,
                         description: "Transfer from \(sourceName)",
                         accountNames: [sourceName, destName]
                     ))
@@ -103,7 +110,7 @@ struct AccountActivity: Identifiable {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         if !query.isEmpty {
             entries = entries.filter { entry in
-                let amount = MoneyInput.display(entry.amount, currency: ledger.currencyCode)
+                let amount = MoneyInput.display(entry.amount, currency: entry.currencyCode)
                 let categoryTerms = entry.category.replacingOccurrences(of: "/", with: " ")
                 let accounts = entry.accountNames.joined(separator: " ")
                 let metadata = "\(entry.title) \(entry.category) \(categoryTerms) \(entry.subtitle) \(accounts) \(amount) \(entry.searchKind)"
@@ -117,11 +124,20 @@ struct AccountActivity: Identifiable {
 struct AccountBalance: Identifiable {
     let account: Account
     let balance: Int64
+    let currencyCode: String
+    let baseBalance: Int64
+    let baseOwed: Int64
+    let isForeign: Bool
     var id: UUID { account.id }
 
     init(_ account: Account, in ledger: Ledger) {
         self.account = account
         balance = ledger.balance(for: account.id)
+        currencyCode = ledger.currency(for: account)
+        isForeign = currencyCode != ledger.currencyCode
+        baseBalance = ledger.convert(balance, from: currencyCode, to: ledger.currencyCode)
+        let nativeOwed: Int64 = account.kind == .creditCard && balance < 0 ? -balance : 0
+        baseOwed = ledger.convert(nativeOwed, from: currencyCode, to: ledger.currencyCode)
     }
 
     var owed: Int64 {
@@ -143,7 +159,7 @@ struct AccountSummary {
 
     init(_ ledger: Ledger) {
         balances = ledger.accounts.map { AccountBalance($0, in: ledger) }
-        net = Int64(exactly: balances.reduce(Int128(0)) { $0 + Int128($1.balance) })
-        debt = Int64(exactly: balances.reduce(Int128(0)) { $0 + Int128($1.owed) })
+        net = Int64(exactly: balances.reduce(Int128(0)) { $0 + Int128($1.baseBalance) })
+        debt = Int64(exactly: balances.reduce(Int128(0)) { $0 + Int128($1.baseOwed) })
     }
 }

@@ -7,32 +7,170 @@ extension String {
 }
 
 public struct Ledger: Codable, Sendable, Equatable {
+    private enum CodingKeys: String, CodingKey {
+        case currencyCode, accounts, purchases, exchangeRates, retiredIDs
+    }
+
     private static let chargeLimitAllowingForOpeningBalance = Int128(Int64.max - moneyLimit)
-    public static let supportedCurrencies = ["MYR", "USD", "SGD", "AUD", "CAD", "EUR", "GBP", "HKD", "THB", "INR", "CNY", "NZD", "PHP"]
+    public static let supportedCurrencies = [
+        "MYR", "USD", "SGD", "AUD", "CAD", "EUR", "GBP", "HKD", "THB", "INR", "CNY", "NZD", "PHP", "JPY", "IDR"
+    ]
+    private static let defaultUnitsPerUSD: [String: Double] = [
+        "USD": 1.0,
+        "MYR": 4.45,
+        "SGD": 1.34,
+        "AUD": 1.54,
+        "CAD": 1.40,
+        "EUR": 0.92,
+        "GBP": 0.79,
+        "HKD": 7.78,
+        "THB": 34.5,
+        "INR": 84.5,
+        "CNY": 7.25,
+        "NZD": 1.68,
+        "PHP": 58.0,
+        "JPY": 154.0,
+        "IDR": 15_900.0
+    ]
+
     public private(set) var currencyCode: String
     public private(set) var accounts: [Account]
     public private(set) var purchases: [Purchase]
+    public private(set) var exchangeRates: [String: Double]
     private var retiredIDs: Set<UUID> = []
 
-    public init(accounts: [Account] = [], purchases: [Purchase] = [], currencyCode: String = "USD") {
+    public init(
+        accounts: [Account] = [],
+        purchases: [Purchase] = [],
+        currencyCode: String = "USD",
+        exchangeRates: [String: Double] = [:]
+    ) {
         self.currencyCode = currencyCode
         self.accounts = accounts
         self.purchases = purchases
+        self.exchangeRates = exchangeRates
     }
 
-    public var canChangeCurrency: Bool {
-        purchases.isEmpty && accounts.allSatisfy { $0.openingBalance == 0 }
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        currencyCode = try container.decode(String.self, forKey: .currencyCode)
+        accounts = try container.decode([Account].self, forKey: .accounts)
+        purchases = try container.decode([Purchase].self, forKey: .purchases)
+        exchangeRates = try container.decodeIfPresent([String: Double].self, forKey: .exchangeRates) ?? [:]
+        retiredIDs = try container.decodeIfPresent(Set<UUID>.self, forKey: .retiredIDs) ?? []
+    }
+
+    public var canChangeCurrency: Bool { true }
+
+    public static func defaultRate(from source: String, to target: String) -> Double {
+        guard source != target else { return 1.0 }
+        guard let sourcePerUSD = defaultUnitsPerUSD[source],
+              let targetPerUSD = defaultUnitsPerUSD[target],
+              sourcePerUSD > 0, targetPerUSD > 0 else {
+            return 1.0
+        }
+        return targetPerUSD / sourcePerUSD
+    }
+
+    public func currency(for account: Account) -> String {
+        account.currencyCode
+    }
+
+    public func currency(for accountID: UUID) -> String {
+        accounts.first(where: { $0.id == accountID })?.currencyCode ?? currencyCode
+    }
+
+    public func hasActivity(for accountID: UUID) -> Bool {
+        purchases.contains { purchase in
+            purchase.accountID == accountID
+                || purchase.destinationAccountID == accountID
+                || purchase.repayments.contains { $0.accountID == accountID }
+        }
+    }
+
+    private func rateToBase(from currency: String) -> Double {
+        guard currency != currencyCode else { return 1.0 }
+        if let custom = exchangeRates[currency], custom.isFinite, custom > 0 {
+            return custom
+        }
+        return Self.defaultRate(from: currency, to: currencyCode)
+    }
+
+    public func rate(from source: String, to target: String) -> Double {
+        guard source != target else { return 1.0 }
+        if target == currencyCode { return rateToBase(from: source) }
+        if source == currencyCode { return 1.0 / rateToBase(from: target) }
+        return rateToBase(from: source) / rateToBase(from: target)
+    }
+
+    public func convert(_ cents: Int64, from source: String, to target: String) -> Int64 {
+        guard source != target, cents != 0 else { return cents }
+        let converted = (Double(cents) * rate(from: source, to: target)).rounded(.toNearestOrAwayFromZero)
+        guard converted.isFinite else { return cents >= 0 ? .max : .min }
+        if converted >= Double(Int64.max) { return .max }
+        if converted <= Double(Int64.min) { return .min }
+        return Int64(converted)
     }
 
     package mutating func changeCurrency(_ code: String) throws {
-        guard canChangeCurrency else {
-            throw LedgerError.currencyLocked
+        guard Self.supportedCurrencies.contains(code) else {
+            throw LedgerError.invalid("Choose a supported currency.")
+        }
+        guard code != currencyCode else { return }
+        let oldBase = currencyCode
+        let newBaseInOldBase = rate(from: code, to: oldBase)
+        var rebased: [String: Double] = [:]
+        if newBaseInOldBase.isFinite, newBaseInOldBase > 0 {
+            for (currency, oldRate) in exchangeRates where currency != code && currency != oldBase {
+                let nextRate = oldRate / newBaseInOldBase
+                if nextRate.isFinite, nextRate > 0 {
+                    rebased[currency] = nextRate
+                }
+            }
+            if exchangeRates[code] != nil {
+                let oldBaseInNewBase = 1.0 / newBaseInOldBase
+                if oldBaseInNewBase.isFinite, oldBaseInNewBase > 0 {
+                    rebased[oldBase] = oldBaseInNewBase
+                }
+            }
         }
         currencyCode = code
+        exchangeRates = rebased
+    }
+
+    package mutating func setExchangeRate(_ rate: Double, for currency: String) throws {
+        guard Self.supportedCurrencies.contains(currency) else {
+            throw LedgerError.invalid("Choose a supported currency.")
+        }
+        guard rate.isFinite, rate > 0 else {
+            throw LedgerError.invalid("Enter a positive exchange rate.")
+        }
+        if currency == currencyCode {
+            guard rate == 1.0 else {
+                throw LedgerError.invalid("Base currency exchange rate must be 1.")
+            }
+            exchangeRates.removeValue(forKey: currency)
+            return
+        }
+        exchangeRates[currency] = rate
+    }
+
+    package mutating func resetExchangeRate(for currency: String) {
+        exchangeRates.removeValue(forKey: currency)
     }
 
     package func validate() throws {
         guard Self.supportedCurrencies.contains(currencyCode) else { throw LedgerError.invalid("Choose a supported currency.") }
+        for (code, rate) in exchangeRates {
+            guard Self.supportedCurrencies.contains(code), rate.isFinite, rate > 0 else {
+                throw LedgerError.invalid("Check the configured exchange rates.")
+            }
+            if code == currencyCode {
+                guard rate == 1.0 else {
+                    throw LedgerError.invalid("Base currency exchange rate must be 1.")
+                }
+            }
+        }
         var names = Set<String>()
         var ids = retiredIDs
         for account in accounts {
@@ -43,12 +181,15 @@ public struct Ledger: Codable, Sendable, Equatable {
                   (-moneyLimit...moneyLimit).contains(account.openingBalance) else {
                 throw LedgerError.invalid("Check the account name, unique ID and opening balance.")
             }
+            guard Self.supportedCurrencies.contains(account.currencyCode) else {
+                throw LedgerError.invalid("Choose a supported currency for this account.")
+            }
         }
         let accountIDs = Set(accounts.map(\.id))
         var charges: Int128 = 0
         for purchase in purchases {
             try purchase.validate(accounts: accountIDs, ids: &ids)
-            charges += Int128(purchase.total)
+            charges += Int128(max(purchase.total, purchase.destinationTotal ?? 0))
         }
         guard charges <= Self.chargeLimitAllowingForOpeningBalance else {
             throw LedgerError.invalid("The ledger is too large to calculate balances safely.")
@@ -62,6 +203,9 @@ public struct Ledger: Codable, Sendable, Equatable {
         }
         guard accounts[index] != account else { return }
         guard accounts[index].revision == account.revision else { throw LedgerError.staleEdit }
+        if accounts[index].currencyCode != account.currencyCode, hasActivity(for: account.id) {
+            throw LedgerError.invalid("Account currency cannot be changed after transactions or repayments are recorded on it.")
+        }
         accounts[index] = account
         accounts[index].revision = UUID()
     }
@@ -82,7 +226,11 @@ public struct Ledger: Codable, Sendable, Equatable {
                 old.destinationAccountID != purchase.destinationAccountID ||
                 old.total != purchase.total ||
                 old.accountID != purchase.accountID ||
-                old.date != purchase.date
+                old.date != purchase.date ||
+                old.originalCurrency != purchase.originalCurrency ||
+                old.originalTotal != purchase.originalTotal ||
+                old.exchangeRate != purchase.exchangeRate ||
+                old.destinationTotal != purchase.destinationTotal
             let updatedShareIDs = Set(purchase.shares.map(\.id))
             let removedRepaidFriend = old.repayments.contains { !updatedShareIDs.contains($0.shareID) }
             if lockedFieldChanged || removedRepaidFriend {

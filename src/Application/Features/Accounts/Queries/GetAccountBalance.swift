@@ -16,7 +16,9 @@ public extension Ledger {
                 if purchase.accountID == accountID { balance += Int128(purchase.total) }
             case .transfer:
                 if purchase.accountID == accountID { balance -= Int128(purchase.total) }
-                if purchase.destinationAccountID == accountID { balance += Int128(purchase.total) }
+                if purchase.destinationAccountID == accountID {
+                    balance += Int128(purchase.destinationTotal ?? purchase.total)
+                }
             }
         }
         return Int64(clamping: balance)

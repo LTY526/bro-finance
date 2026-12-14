@@ -114,3 +114,79 @@ import Testing
         #expect(AccountActivity.history(for: bank.id, in: ledger, search: query).map(\.purchaseID) == [bus.id])
     }
 }
+
+@Test func multiCurrencyAccountSummaryAndCrossCurrencyTransferActivity() {
+    let myrBank = Account(name: "MYR Bank", kind: .bank, openingBalance: 50_000, currencyCode: "MYR")
+    let sgdWallet = Account(name: "SGD Wallet", kind: .wallet, openingBalance: 0, currencyCode: "SGD")
+    let sgdCard = Account(name: "SGD Card", kind: .creditCard, openingBalance: -2_000, currencyCode: "SGD")
+    let date = Date(timeIntervalSince1970: 1_700_000_000)
+
+    let transfer = Purchase(
+        kind: .transfer, title: "SG trip fund", category: "Transfer",
+        accountID: myrBank.id, destinationAccountID: sgdWallet.id,
+        total: 35_000, date: date, exchangeRate: 3.50, destinationTotal: 10_000
+    )
+    let ledger = Ledger(
+        accounts: [myrBank, sgdWallet, sgdCard],
+        purchases: [transfer],
+        currencyCode: "MYR",
+        exchangeRates: ["SGD": 3.50]
+    )
+
+    let summary = AccountSummary(ledger)
+    // MYR Bank: 50_000 - 35_000 = 15_000 MYR
+    // SGD Wallet: +10_000 SGD -> 35_000 MYR
+    // SGD Card: -2_000 SGD -> -7_000 MYR (debt: 7_000 MYR)
+    #expect(summary.net == 43_000)
+    #expect(summary.debt == 7_000)
+
+    #expect(summary.balances[0].currencyCode == "MYR")
+    #expect(summary.balances[0].isForeign == false)
+    #expect(summary.balances[0].balance == 15_000)
+    #expect(summary.balances[0].baseBalance == 15_000)
+
+    #expect(summary.balances[1].currencyCode == "SGD")
+    #expect(summary.balances[1].isForeign == true)
+    #expect(summary.balances[1].balance == 10_000)
+    #expect(summary.balances[1].baseBalance == 35_000)
+
+    #expect(summary.balances[2].currencyCode == "SGD")
+    #expect(summary.balances[2].isForeign == true)
+    #expect(summary.balances[2].owed == 2_000)
+    #expect(summary.balances[2].displayAmount == 2_000)
+    #expect(summary.balances[2].baseBalance == -7_000)
+    #expect(summary.balances[2].baseOwed == 7_000)
+
+    let bankHistory = AccountActivity.history(for: myrBank.id, in: ledger)
+    #expect(bankHistory.count == 1)
+    #expect(bankHistory[0].amount == -35_000)
+    #expect(bankHistory[0].currencyCode == "MYR")
+
+    let walletHistory = AccountActivity.history(for: sgdWallet.id, in: ledger)
+    #expect(walletHistory.count == 1)
+    #expect(walletHistory[0].amount == 10_000)
+    #expect(walletHistory[0].currencyCode == "SGD")
+}
+
+@Test func accountDraftCurrencyAndRateFormatting() {
+    var draft = AccountDraft(nil, defaultCurrency: "MYR")
+    #expect(draft.account.currencyCode == "MYR")
+    draft.account.name = "Wise"
+    draft.account.currencyCode = "SGD"
+    draft.opening = "250.00"
+    let saved = draft.result
+    #expect(saved?.currencyCode == "SGD")
+    #expect(saved?.openingBalance == 25_000)
+
+    let edit = AccountDraft(saved)
+    #expect(edit.account.currencyCode == "SGD")
+
+    let us = Locale(identifier: "en_US")
+    #expect(RateFormat.parse("3.54", locale: us) == 3.54)
+    #expect(RateFormat.parse(" 0.0065 ", locale: us) == 0.0065)
+    #expect(RateFormat.parse("0", locale: us) == nil)
+    #expect(RateFormat.parse("-2.5", locale: us) == nil)
+    #expect(RateFormat.parse("abc", locale: us) == nil)
+    #expect(RateFormat.display(3.54, locale: us) == "3.54")
+    #expect(RateFormat.display(3573.25, locale: us) == "3573.25")
+}
