@@ -329,6 +329,11 @@ public struct Ledger: Codable, Sendable, Equatable {
         return index
     }
 
+    package mutating func clearTransactions() {
+        retiredIDs.formUnion(purchases.map(\.id))
+        purchases.removeAll()
+    }
+
     package mutating func deletePurchase(id: UUID) throws {
         let index = try index(of: id)
         guard purchases[index].repayments.isEmpty else { throw purchases[index].paymentBlock }

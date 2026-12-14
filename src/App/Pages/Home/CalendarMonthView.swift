@@ -3,6 +3,7 @@ import Domain
 import SwiftUI
 
 struct CalendarMonthView: View {
+    @Environment(PrivacyLock.self) private var privacy
     @Environment(AppModel.self) private var model
     @Environment(\.calendar) private var calendar
     let month: Date
@@ -79,7 +80,7 @@ struct CalendarMonthView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(day, style: .date))
-        .accessibilityValue(summary.map { "Spent \(model.money($0.spent)), income \(model.money($0.income))" } ?? "No transactions")
+        .accessibilityValue(summary.map { "Spent \(privacy.accessibilityAmount(model.money($0.spent))), income \(privacy.accessibilityAmount(model.money($0.income)))" } ?? "No transactions")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier(today ? "calendar.today" : "calendar.day.\(calendar.component(.day, from: day))")
     }
@@ -89,6 +90,6 @@ struct CalendarMonthView: View {
         let text = value >= 1000
             ? value.formatted(.number.notation(.compactName).precision(.significantDigits(1...3)))
             : value.formatted(.number.precision(.fractionLength(0...2)))
-        return Text(sign + text).font(.caption2.weight(.medium)).foregroundStyle(color)
+        return privacy.amountText(sign + text).font(.caption2.weight(.medium)).foregroundStyle(color)
     }
 }

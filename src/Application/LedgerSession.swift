@@ -27,9 +27,17 @@ public final class LedgerSession {
         var next = ledger
         let result = try change(&next)
         guard next != ledger else { return result }
+        try replaceLedger(next)
+        return result
+    }
+
+    public func clearTransactions() throws {
+        try commit { $0.clearTransactions() }
+    }
+
+    public func replaceLedger(_ next: Ledger) throws {
         try next.validate()
         try store.save(next)
         ledger = next
-        return result
     }
 }

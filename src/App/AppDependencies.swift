@@ -12,13 +12,17 @@ extension LedgerSession {
     convenience init(store: any PurchaseStore, locale: Locale) throws {
         let local = locale.currency?.identifier ?? "USD"
         let code = Ledger.supportedCurrencies.contains(local) ? local : "USD"
+        try self.init(store: store, initial: Self.freshLedger(currency: code))
+    }
+
+    static func freshLedger(currency code: String) -> Ledger {
         let accounts = [
             Account(name: "Bank", kind: .bank, currencyCode: code),
             Account(name: "Wallet", kind: .wallet, currencyCode: code),
             Account(name: "Cash", kind: .cash, currencyCode: code),
             Account(name: "Card", kind: .creditCard, currencyCode: code)
         ]
-        try self.init(store: store, initial: Ledger(accounts: accounts, currencyCode: code))
+        return Ledger(accounts: accounts, currencyCode: code)
     }
 
     static func open() throws -> AppModel {
