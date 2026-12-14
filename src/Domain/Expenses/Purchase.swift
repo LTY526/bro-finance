@@ -29,14 +29,25 @@ public struct Repayment: Identifiable, Codable, Sendable, Equatable {
 }
 
 public struct Purchase: Identifiable, Codable, Sendable, Equatable {
+    public enum Kind: String, Codable, Sendable, CaseIterable {
+        case expense, income, transfer
+    }
+
     public enum SplitMethod: String, Codable, Sendable {
         case equal, custom
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, title, category, accountID, destinationAccountID
+        case total, date, shares, splitMethod, repayments, revision
+    }
+
     public let id: UUID
+    public var kind: Kind
     public var title: String
     public var category: String
     public var accountID: UUID
+    public var destinationAccountID: UUID?
     public var total: Int64
     public var date: Date
     public var shares: [Share]
@@ -44,16 +55,36 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
     public internal(set) var repayments: [Repayment]
     var revision: UUID?
 
-    public init(id: UUID = UUID(), title: String, category: String, accountID: UUID,
-                total: Int64, date: Date, shares: [Share] = [], repayments: [Repayment] = []) {
+    public init(id: UUID = UUID(), kind: Kind = .expense, title: String, category: String,
+                accountID: UUID, destinationAccountID: UUID? = nil, total: Int64, date: Date,
+                shares: [Share] = [], splitMethod: SplitMethod? = nil, repayments: [Repayment] = []) {
         self.id = id
+        self.kind = kind
         self.title = title
         self.category = category
         self.accountID = accountID
+        self.destinationAccountID = destinationAccountID
         self.total = total
         self.date = date
         self.shares = shares
+        self.splitMethod = splitMethod
         self.repayments = repayments
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        kind = try container.decodeIfPresent(Kind.self, forKey: .kind) ?? .expense
+        title = try container.decode(String.self, forKey: .title)
+        category = try container.decode(String.self, forKey: .category)
+        accountID = try container.decode(UUID.self, forKey: .accountID)
+        destinationAccountID = try container.decodeIfPresent(UUID.self, forKey: .destinationAccountID)
+        total = try container.decode(Int64.self, forKey: .total)
+        date = try container.decode(Date.self, forKey: .date)
+        shares = try container.decode([Share].self, forKey: .shares)
+        splitMethod = try container.decodeIfPresent(SplitMethod.self, forKey: .splitMethod)
+        repayments = try container.decode([Repayment].self, forKey: .repayments)
+        revision = try container.decodeIfPresent(UUID.self, forKey: .revision)
     }
 
     public static func equalAmounts(total: Int64, count: Int) throws -> [Int64] {
@@ -69,7 +100,12 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
     }
 
     public var personalShare: Int64 {
-        Int64(clamping: Int128(total) - friendsTotal)
+        switch kind {
+        case .expense:
+            Int64(clamping: Int128(total) - friendsTotal)
+        case .income, .transfer:
+            0
+        }
     }
 
     public var outstanding: Int64 {
@@ -91,6 +127,28 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
         }
         guard (1...moneyLimit).contains(total), friendsTotal <= total else {
             throw LedgerError.invalid("Enter a positive total that covers all shares and fits the amount limit.")
+        }
+        switch kind {
+        case .expense:
+            guard destinationAccountID == nil else {
+                throw LedgerError.invalid("Only transfers can have a destination account.")
+            }
+        case .income:
+            guard destinationAccountID == nil else {
+                throw LedgerError.invalid("Only transfers can have a destination account.")
+            }
+            guard shares.isEmpty, repayments.isEmpty, splitMethod == nil else {
+                throw LedgerError.invalid("Income transactions cannot be split or have repayments.")
+            }
+            return
+        case .transfer:
+            guard let destinationAccountID, accounts.contains(destinationAccountID), destinationAccountID != accountID else {
+                throw LedgerError.invalid("Choose a different existing destination account for this transfer.")
+            }
+            guard shares.isEmpty, repayments.isEmpty, splitMethod == nil else {
+                throw LedgerError.invalid("Transfers cannot be split or have repayments.")
+            }
+            return
         }
         if splitMethod == .equal {
             let expected = try Self.equalAmounts(total: total, count: shares.count + 1)

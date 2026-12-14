@@ -78,6 +78,7 @@ public struct Ledger: Codable, Sendable, Equatable {
             throw LedgerError.staleEdit
         }
         if !old.repayments.isEmpty,
+           old.kind != purchase.kind || old.destinationAccountID != purchase.destinationAccountID ||
            old.shares != purchase.shares || old.splitMethod != purchase.splitMethod || old.total != purchase.total ||
            old.accountID != purchase.accountID || old.date != purchase.date {
             throw old.paymentBlock
