@@ -7,11 +7,15 @@ struct AccountDraft {
     var opening: String
     var institution: String
     var last4: String
+    var hasOpenedAt: Bool
+    var openedAt: Date
 
     init(_ existing: Account?, defaultCurrency: String = "USD") {
         account = existing ?? Account(name: "", kind: .bank, currencyCode: defaultCurrency)
         institution = account.institution ?? ""
         last4 = account.last4 ?? ""
+        hasOpenedAt = account.openedAt != nil
+        openedAt = account.openedAt ?? .now
         let cents = account.openingBalance
         opening = cents == 0 ? "" : MoneyInput.edit(account.kind.isLiability ? -cents : cents)
     }
@@ -24,6 +28,7 @@ struct AccountDraft {
         guard !edited.name.isEmpty, let amount else { return nil }
         edited.institution = institution
         edited.last4 = last4
+        edited.openedAt = hasOpenedAt ? openedAt : nil
         edited.openingBalance = edited.kind.isLiability ? -amount : amount
         return edited
     }
@@ -142,13 +147,23 @@ struct AccountEditor: View {
                 }
                 .listRowBackground(Color.financeCard)
 
-                Section("Optional details") {
+                Section {
                     TextField("Institution", text: $draft.institution)
                         .accessibilityIdentifier("account.institution")
                     TextField("Last 4 digits", text: $draft.last4)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.characters)
                         .accessibilityIdentifier("account.last4")
+                    Toggle("Set opening date", isOn: $draft.hasOpenedAt)
+                        .accessibilityIdentifier("account.hasOpenedAt")
+                    if draft.hasOpenedAt {
+                        DatePicker("Opening date", selection: $draft.openedAt, displayedComponents: .date)
+                            .accessibilityIdentifier("account.openedAt")
+                    }
+                } header: {
+                    Text("Optional details")
+                } footer: {
+                    Text("Optional opening date anchors when this account’s opening balance enters balance history.")
                 }
                 .listRowBackground(Color.financeCard)
 

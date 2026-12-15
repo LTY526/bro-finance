@@ -86,4 +86,18 @@ extension LedgerSession {
             excludingValuationID: excludingValuationID
         )
     }
+
+    func balanceHistory(
+        accountID: UUID? = nil,
+        granularity: HistoryGranularity = .month,
+        asOf now: Date = .now,
+        calendar: Calendar = .current
+    ) -> BalanceHistorySeries {
+        ledger.balanceHistory(
+            accountID: accountID,
+            granularity: granularity,
+            asOf: now,
+            calendar: calendar
+        )
+    }
 }

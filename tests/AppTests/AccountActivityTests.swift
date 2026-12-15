@@ -271,3 +271,58 @@ import Testing
     #expect(summary.available == 10_000)
     #expect(summary.net == 75_000)
 }
+
+@Test func accountDraftOpenedAtDefaultsToNilAndRoundTripsWhenEnabled() {
+    var fresh = AccountDraft(nil)
+    fresh.account.name = "Checking"
+    #expect(fresh.hasOpenedAt == false)
+    #expect(fresh.result?.openedAt == nil)
+
+    let opened = Date(timeIntervalSince1970: 1_735_689_600)
+    fresh.hasOpenedAt = true
+    fresh.openedAt = opened
+    let saved = fresh.result
+    #expect(saved?.openedAt == opened)
+
+    var edit = AccountDraft(saved)
+    #expect(edit.hasOpenedAt == true)
+    #expect(edit.openedAt == opened)
+    edit.hasOpenedAt = false
+    #expect(edit.result?.openedAt == nil)
+}
+
+@Test func balanceHistoryFinalPointMatchesAccountSummaryExactly() {
+    let bank = Account(name: "Bank", kind: .bank, openingBalance: 50_000, currencyCode: "MYR")
+    let sgdWallet = Account(name: "SGD Wallet", kind: .wallet, openingBalance: 10_000, currencyCode: "SGD")
+    let card = Account(name: "Card", kind: .creditCard, openingBalance: -3_000, currencyCode: "MYR")
+    let fund = Account(name: "VOO", kind: .investment, openingBalance: 20_000, currencyCode: "SGD")
+    let archived = Account(name: "Old Savings", kind: .savings, openingBalance: 5_000, currencyCode: "MYR", isArchived: true)
+    let deleted = Account(name: "Deleted", kind: .cash, openingBalance: 99_000, currencyCode: "MYR", isDeleted: true)
+
+    let now = Date(timeIntervalSince1970: 1_765_800_000)
+    let valuation = InvestmentValuation(accountID: fund.id, valueCents: 24_000, date: now.addingTimeInterval(-86_400), createdAt: now)
+    let goal = SavingsGoal(
+        name: "Trip",
+        currencyCode: "SGD",
+        targetCents: 15_000,
+        allocations: [GoalAllocation(accountID: sgdWallet.id, reservedCents: 3_333)],
+        events: [GoalEvent(kind: .topUp, accountID: sgdWallet.id, amount: 3_333, date: now.addingTimeInterval(-3_600))]
+    )
+
+    let ledger = Ledger(
+        accounts: [bank, sgdWallet, card, fund, archived, deleted],
+        currencyCode: "MYR",
+        exchangeRates: ["SGD": 3.333],
+        savingsGoals: [goal],
+        investmentValuations: [valuation]
+    )
+
+    let summary = AccountSummary(ledger)
+    let series = ledger.balanceHistory(accountID: nil, granularity: .month, asOf: now)
+    let last = series.points.last
+
+    #expect(series.isMultiCurrencyCombined == true)
+    #expect(last?.primaryValue == summary.net)
+    #expect(last?.availableValue == summary.available)
+    #expect(last?.secondaryValue == summary.debt)
+}
