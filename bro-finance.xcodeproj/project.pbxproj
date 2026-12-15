@@ -144,7 +144,7 @@
 		316DA4A40C6EB39F7EEE5540 /* bro-finance.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "bro-finance.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		349528DBD3A6B7A21A2B8015 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		3B7900D950107DBECFC3E21F /* PurchaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PurchaseTests.swift; sourceTree = "<group>"; };
-		43B123284E6A49FDEF2A4EC9 /* feat-v3-t05-release-har-ccbbd7dcc90bbd35 */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "feat-v3-t05-release-har-ccbbd7dcc90bbd35"; path = .; sourceTree = SOURCE_ROOT; };
+		44171699F629D81C1461EACC /* bro-finance */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "bro-finance"; path = .; sourceTree = SOURCE_ROOT; };
 		446CC5FB189B92D81797925D /* SchedulesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchedulesView.swift; sourceTree = "<group>"; };
 		462C188860A8BD9E0467EBBD /* EditorialComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorialComponents.swift; sourceTree = "<group>"; };
 		48D4EB5A611C5E02E0163305 /* SavingsGoalDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavingsGoalDetailView.swift; sourceTree = "<group>"; };
@@ -309,7 +309,7 @@
 		511309DFE5A254E7B9F1392A /* Packages */ = {
 			isa = PBXGroup;
 			children = (
-				43B123284E6A49FDEF2A4EC9 /* feat-v3-t05-release-har-ccbbd7dcc90bbd35 */,
+				44171699F629D81C1461EACC /* bro-finance */,
 			);
 			name = Packages;
 			sourceTree = "<group>";
