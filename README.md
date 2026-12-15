@@ -23,17 +23,17 @@ The seven account types are Bank, Wallet, Cash, Savings, Investment, Credit card
 
 ## Record a transaction
 
-On **Home**, tap **+** to record an **Expense**, **Income** or **Transfer**. The keypad starts at `0.00`. Type `1`, `2`, `3` to enter `1.23`. Tap a parent category to expand its subcategories and add tags such as `trip` to find the entry later. For a foreign currency, enter the rate to calculate the converted amount or enter the converted amount to derive the rate.
+On **Home**, tap **+** to record an **Expense**, **Income** or **Transfer** in the Editorial Native + Tactile Bento composer. A centered amount hero drives ATM/POS-style cent entry starting at `0.00` (type `1`, `2`, `3` to enter `1.23`), paired with an inline note pill and a 5-node icon stepper rail (**Account**, **Category**, **Date**, **Split**, **More** for expenses; **From**, **To**, **Date**, **More** for transfers). Auto-stepping advances **Amount → Note → Account → Category** (or **From → To** for transfers), keeping **Date** on-demand on the rail so routine entries stay fast. Tap a parent category to expand its subcategories, open **More** for tags (such as `trip`) and **Rep/Inst.**, or tap the currency/FX pill above the amount for foreign currencies (enter the rate to calculate the converted amount, or enter the converted amount to derive the rate).
 
-- **Receipts** — Attach images or PDFs directly from **Take Photo**, **Choose from Photos**, **Choose from Files** or **Scan Document**. Photos are downscaled and JPEG-compressed; PDFs stay raw. Files are saved under **On My iPhone › bro-finance › Receipts/YYYY/MM/** and can be browsed in **Settings → Receipts Gallery**.
-- **Schedules** — Use **Rep/Inst.** on a new entry to schedule it. Home’s Due Queue lists overdue items and today’s payments under **Due now**. With auto-post off, choose **Confirm → Post** to record a payment or **Skip** to advance the date without using an installment.
+- **Receipts** — Tap the **Receipt** pill in the summary ribbon to expand the **Receipts** card and attach images or PDFs directly from **Take Photo**, **Choose from Photos**, **Choose from Files** or **Scan Document**. Photos are downscaled and JPEG-compressed; PDFs stay raw. Files are saved under **On My iPhone › bro-finance › Receipts/YYYY/MM/** and can be browsed in **Settings → Receipts Gallery**.
+- **Schedules** — Use **More → Rep/Inst.** on a new entry to schedule it. Home’s Due Queue lists overdue items and today’s payments under **Due now**. With auto-post off, choose **Confirm → Post** to record a payment or **Skip** to advance the date without using an installment.
 - **Overspend Guard** — If an expense or outgoing transfer would drop a liquid account below its reserved savings goal funds, bro-finance prompts you to choose which pots to release before saving.
 
 ### Split a dinner
 
-Enter a $100 expense on Card, tap **Split this bill** and add three friends. An equal split assigns $25 to each person, including you. Choose **Custom** to set individual amounts.
+Enter a $100 expense on Card, tap **Split** on the stepper rail and add three friends. The split sheet summarizes **Your share** and **Owed to you** in Bento tiles above inset participant cards: **Equal** assigns $25 to each person including you, while **Custom** lets you tap each friend to enter individual shares on the shared calculator tray.
 
-Card takes the full $100 charge. Home initially shows $100 spent and $75 to collect. If a friend pays $10 into Wallet, Home shows $90 spent and $65 to collect. You can settle that friend’s remaining $15 or reopen it later. Neither action moves money. Once all three friends have paid $25 each, your out-of-pocket cost is $25.
+Card takes the full $100 charge. Home initially shows $100 spent and $75 to collect. Open the expense to view the unified **Split & Repayments** card, where each friend appears as an inset sub-card with **Pending**, **Settled** or **Paid** status pills, inline **+ Repay** (opening the repayment sheet with the shared calculator, account grid, date and FX trays), **Mark settled** / **Reopen** actions, and nested repayment audit rows with inline **Undo**. If a friend pays $10 into Wallet, Home shows $90 spent and $65 to collect. You can settle that friend’s remaining $15 or reopen it later; neither action moves money. Once all three friends have paid $25 each, your out-of-pocket cost is $25.
 
 ## Savings goals, investments and history
 

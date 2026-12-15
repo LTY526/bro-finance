@@ -4,7 +4,7 @@ Use a disposable USD ledger with zero opening balances for these checks. Start e
 
 ## Home · Split a dinner
 
-From **Home → List**, tap **+** and choose **Expense**. Enter $100 on Card using the bottom keypad. Check that typing five digits, `10000`, produces `100.00`. Expand **Food**, choose **Dinner** and add the tag `trip`. Tap **Split this bill**, add three friends and save an equal split. Each row builds on the previous one.
+From **Home → List**, tap **+** and choose **Expense**. Enter $100 using the bottom keypad (typing five digits, `10000`, produces `100.00`), step through **Note → Account** (Card) **→ Category** (expand **Food**, choose **Dinner**), and confirm **Date** stays on-demand on the 5-node stepper rail. Tap **More** on the rail to add the tag `trip`, then tap **Split**, add three friends, verify **Your share** ($25) and **Owed to you** ($75) in the summary tiles, and save an **Equal** split. Open the saved expense and check the unified **Split & Repayments** inset sub-cards (**Pending** pills, inline **+ Repay**, `…` → **Mark settled**, **Reopen**, and nested audit rows with inline **Undo**). Each row builds on the previous one.
 
 | Action | Home spending | Still owed | Wallet balance |
 | --- | ---: | ---: | ---: |
@@ -25,14 +25,14 @@ Card shows $100 owed throughout. Undo the last $25 repayment and verify that Wal
 
 ### Corrections and overpayments
 
-- Record a partial payment and choose **Settle remaining** when saving it. In the expense details, use **Reopen** and **Settle** to toggle the outstanding remainder without creating another credit.
+- Record a partial payment via **+ Repay** and toggle **Settle remaining** when saving it. In the expense’s **Split & Repayments** card, use the inline **Reopen** pill and the friend’s `…` menu (**Mark settled**) to toggle the outstanding remainder without creating another credit.
 - Edit the title, category or split after a payment. Keep friends with recorded repayments in the split. Undo their payments before removing them. Undo all repayments before changing the bill amount, paying account or date.
 - On a separate $100 bill, record $110 in total repayments. The receiving accounts should gain $110. The bill contributes $0 to spending and $10 to income. A friend exceeding their own share alone does not trigger income.
 
 ## Receipts · Attachments and Gallery
 
-1. In a new expense, expand the **Receipts** card and tap **Add Receipt**. Confirm all four sources (**Take Photo**, **Choose from Photos**, **Choose from Files**, **Scan Document**) appear, with hardware-dependent sources cleanly guarded on devices without a camera.
-2. Attach an image or PDF, save the transaction and tap the attachment thumbnail to open the dismissible preview with **Done** and share controls.
+1. In a new expense, tap the **Receipt** pill in the summary ribbon to expand the **Receipts** card and tap **+ Add**. Confirm all four sources (**Take Photo**, **Choose from Photos**, **Choose from Files**, **Scan Document**) appear, with hardware-dependent sources cleanly guarded on devices without a camera.
+2. Attach an image or PDF, save the transaction and tap the receipt row in the detail **Receipt** card to open the dismissible preview with **Done** and share controls.
 3. Open **Settings → Receipts Gallery** and check the Files path (`On My iPhone › bro-finance › Receipts`), total file count, storage size and `YYYY / MM` grouping.
 4. Edit the transaction, attach a second receipt and tap **Cancel**. Verify the unsaved receipt file is deleted while the original saved receipt remains intact.
 
@@ -71,12 +71,12 @@ Check that the account editor offers Bank, Wallet, Cash, Savings, Investment, Cr
 1. Record **Income** and verify that the receiving balance and monthly income both increase.
 2. Create a EUR bank account with a €5 opening balance. Under **Settings → Currency & Exchange Rates**, set 1 EUR to 1.10 USD with USD as the base. A €10 expense from that account should contribute $11 to the monthly summary.
 3. Transfer $11 to the EUR account for €10. Check both account balances and verify that spending and income stay unchanged.
-4. Split a $44 Card expense equally with one friend. Collect their $22 share into the EUR account. Try a rate of 0.90 EUR per USD, then enter €20 directly and check that the rate updates. Save and relaunch. The share should be paid in full and the account should show €25. Undo the repayment and verify that the balance returns to €5 and the debt reopens.
+4. Split a $44 Card expense equally with one friend. In **Split & Repayments**, tap **+ Repay** on that friend’s **Pending** sub-card, tap **Received in** to pick the EUR account from the shared account tray, then tap **Edit FX** to open the FX tray. Try an **Exchange Rate** of `0.90` EUR per USD, then tap **Credited Amount**, enter `€20` directly and check that the rate updates. Save and relaunch. The friend’s pill should read **Paid**, the inline audit row should list `€20` (`$22`) with an **Undo** pill and the EUR account should show €25. Tap **Undo** on the repayment and verify that the balance returns to €5 and the share returns to **Pending**.
 5. Search the EUR account’s activity, then delete it. Verify that both Net worth and Available fall by $5.50, its name remains on saved transactions and new account selections exclude it. The last active account cannot be deleted or archived.
 
 ## Settings · Recurring & Installments
 
-1. Start a $45 expense due today. Tap **Rep/Inst.**, select **Installment**, choose three monthly payments and leave **Auto-post** off. Saving should add a **Due now** entry to Home’s Due Queue with no expense posted yet.
+1. Start a $45 expense due today. Tap **More → Rep/Inst.**, select **Installment**, choose three monthly payments and leave **Auto-post** off. Saving should add a **Due now** entry to Home’s Due Queue with no expense posted yet.
 2. Select **Confirm → Post**. Check for one $45 charge and two installments left under **Settings → Recurring & Installments**. Deleting the schedule should leave that charge in place.
 3. Create another plan due today and choose **Skip**. Verify that the next due date advances, the installment count stays unchanged and spending stays at $45.
 4. Create a repeating expense due today with **Auto-post** on. Reopen the unlocked app and check that exactly one transaction exists for that occurrence. Archive the account and check that the plan pauses.
@@ -89,7 +89,7 @@ Use a normal launch without `BRO_FINANCE_TEST_LEDGER` for device preferences and
 - **Shortcuts** — Open **Settings → Shortcuts**, inspect the **Open Shortcuts** button, the 2 ready-made shortcuts and the 4 Action Catalog cards. Choose a Default Shortcut Account, then disable that account’s Shortcuts toggle and verify Default resets to **Ask Each Time**.
 - **Privacy** — Tap the eye on Home. Check **Hide balances** in Settings, masked amounts in Accounts, Insights, Balance History and Receipts Gallery, and the “Hidden amount” accessibility label. Turn masking off from Insights. On a configured iPhone, enable **Face ID / Passcode lock**, background the app and return. Cancel authentication, verify the ledger stays locked and retry **Unlock**.
 - **Data & Backup** — Tap **Export Backup** (produces `.zip` with `ledger.json` + `Receipts/`) and **Export Transactions (CSV)** with balances hidden. Check that the files contain actual unmasked amounts. Cancel a restore (confirm staged temp files are cleaned up), then try importing the CSV and verify neither changes the ledger or existing receipts. Run **Clear transactions** and verify transactions, receipts, goal allocations/movements and valuations are removed while active goals, accounts, budgets and schedules stay. Restore the `.zip` backup (and verify plain `.json` v1/v2 restore works too), review the v2 entity counts and confirm both ledger data and receipt files return. **Reset all data** requires two confirmations, removes receipt files and restores the four default accounts.
-- **Developer & Version** — On a fresh Release install, verify **Style Debug overlay** is off, zero floating style button appears and the bottom Settings footer reads `bro-finance v0.2.0 (build 7)`. Turn Style Debug on, open the panel, change a style and tap **Reset**. The panel stays open. Relaunch and verify the button returns with the panel closed, then disable it again.
+- **Developer & Version** — On a fresh Release install, verify **Style Debug overlay** is off, zero floating style button appears and the bottom Settings footer reads `bro-finance v0.3.0 (build 8)`. Turn Style Debug on, open the panel, change a style and tap **Reset**. The panel stays open. Relaunch and verify the button returns with the panel closed, then disable it again.
 
 ## Automated checks
 
