@@ -73,6 +73,7 @@ private struct ExpenseForm: View {
     private static let maxAmountCents: Int64 = CalculatorEngine.maxMoneyCents
 
     @Environment(AppModel.self) private var model
+    @Environment(PrivacyLock.self) private var privacy
     @Environment(StyleDebugStore.self) private var styleDebug
     @Environment(\.dismiss) private var dismiss
     @Environment(\.calendar) private var calendar
@@ -454,6 +455,14 @@ private struct ExpenseForm: View {
 
                     summaryRibbon(candidate: candidate, preview: preview)
 
+                    if locked {
+                        Text(lockedFooterText)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 2)
+                    }
+
                     if showingMore {
                         moreOptionsCard(candidate: candidate, preview: preview)
                             .transition(.opacity.combined(with: .move(edge: .top)))
@@ -572,11 +581,16 @@ private struct ExpenseForm: View {
     @ViewBuilder
     private var currencyAndFXPill: some View {
         if locked {
+            let lockedLabel: String = if hasFX, let converted = conversion.converted(calculator.evaluatedCents ?? 0) {
+                "\(selectedCurrency) ≈ \(targetCurrency) \(MoneyInput.edit(converted)) · Locked"
+            } else {
+                "\(selectedCurrency) · Locked by repayments"
+            }
             HStack(spacing: 5) {
                 Image(systemName: "lock.fill")
                     .font(.caption2.weight(.semibold))
-                Text("\(selectedCurrency) · Locked by repayments")
-                    .font(.caption.weight(.semibold))
+                Text(lockedLabel)
+                    .font(.caption.weight(.semibold).monospacedDigit())
             }
             .foregroundStyle(.secondary)
             .padding(.horizontal, 12)
@@ -711,17 +725,20 @@ private struct ExpenseForm: View {
 
         return HStack(alignment: .top, spacing: 6) {
             // Node 1: Account / From
+            let accountBalance = MoneyInput.compactDisplay(model.availableBalance(for: purchase.accountID), currency: accountCurrency)
+            let accountTitle = fromAccount?.name ?? "Account"
             railNode(
                 icon: fromAccount?.kind.icon ?? "building.columns.fill",
-                title: fromAccount?.name ?? "Account",
-                subtitle: purchase.kind == .transfer
-                    ? "From"
-                    : MoneyInput.compactDisplay(model.availableBalance(for: purchase.accountID), currency: accountCurrency),
+                title: accountTitle,
+                subtitle: purchase.kind == .transfer ? "From" : privacy.mask(accountBalance),
                 isSelected: activeTrayField == .account || activeTrayField == .from,
                 isHighlighted: false,
                 isDisabled: locked,
                 badgeCount: nil,
-                identifier: purchase.kind == .transfer ? "tray.field.from" : "tray.field.account"
+                identifier: purchase.kind == .transfer ? "tray.field.from" : "tray.field.account",
+                accessibilityLabel: purchase.kind == .transfer
+                    ? "\(accountTitle), From"
+                    : "\(accountTitle), \(privacy.accessibilityAmount(accountBalance))"
             ) {
                 focusTrayField(purchase.kind == .transfer ? .from : .account)
             }
@@ -812,7 +829,9 @@ private struct ExpenseForm: View {
                 badgeCount: moreBadge > 0 ? moreBadge : nil,
                 identifier: "expense.more"
             ) {
-                TrayHaptics.shared.selection()
+                if !tagInput.isEmpty {
+                    commitTags()
+                }
                 noteFocused = false
                 tagsFocused = false
                 withAnimation(.snappy(duration: 0.2)) {
@@ -925,11 +944,6 @@ private struct ExpenseForm: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(candidate == nil)
-                } else if locked {
-                    Text(lockedFooterText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
                 } else if purchase.kind == .transfer && purchase.destinationAccountID == nil && model.ledger.activeAccounts.count < 2 {
                     Text("Add a second account to record a transfer.")
                         .font(.caption)

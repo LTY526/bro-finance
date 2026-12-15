@@ -196,6 +196,7 @@ struct SplitBillSheet: View {
             ForEach([SplitDraft.Mode.equal, .custom], id: \.self) { mode in
                 let selected = draft.mode == mode
                 Button {
+                    guard draft.mode != mode else { return }
                     TrayHaptics.shared.selection()
                     withAnimation(.snappy(duration: 0.22)) {
                         draft.select(mode, total: purchase.total)
