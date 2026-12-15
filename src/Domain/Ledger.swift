@@ -96,37 +96,44 @@ public struct Ledger: Codable, Sendable, Equatable {
     public var archivedAccounts: [Account] { accounts.filter { !$0.isDeleted && $0.isArchived } }
 
     public func canonicalCategory(for raw: String?, kind: Purchase.Kind = .expense) -> String {
-        guard let trimmed = raw?.trimmed,
-              !trimmed.isEmpty,
-              !trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/")).trimmed.isEmpty else {
+        guard let stripped = raw?.trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/")).trimmed,
+              !stripped.isEmpty else {
             return Purchase.uncategorizedCategory
         }
-        if Purchase.isUncategorizedCategory(trimmed) {
+        if Purchase.isUncategorizedCategory(stripped) {
             return Purchase.uncategorizedCategory
         }
         let kindGroups = categories.filter { $0.kind == kind }
         for group in kindGroups {
-            for path in group.paths where path.caseInsensitiveCompare(trimmed) == .orderedSame {
+            for path in group.paths where path.caseInsensitiveCompare(stripped) == .orderedSame {
                 return path
             }
         }
         for group in kindGroups {
-            for sub in group.subcategories where sub.caseInsensitiveCompare(trimmed) == .orderedSame {
+            for sub in group.subcategories where sub.caseInsensitiveCompare(stripped) == .orderedSame {
                 return group.name + "/" + sub
             }
         }
-        let parts = trimmed.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
+        let parts = stripped.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
         if parts.count == 2 {
             let parent = String(parts[0]).trimmed
-            let sub = String(parts[1]).trimmed
+            let sub = String(parts[1]).trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/")).trimmed
+            if parent.isEmpty {
+                return sub.isEmpty ? Purchase.uncategorizedCategory : canonicalCategory(for: sub, kind: kind)
+            }
+            if Purchase.isUncategorizedCategory(parent) {
+                return Purchase.uncategorizedCategory
+            }
             for group in kindGroups where group.name.caseInsensitiveCompare(parent) == .orderedSame {
                 if sub.isEmpty { return group.name }
                 if let match = group.subcategories.first(where: { $0.caseInsensitiveCompare(sub) == .orderedSame }) {
                     return group.name + "/" + match
                 }
+                return group.name + "/" + sub
             }
+            return sub.isEmpty ? parent : parent + "/" + sub
         }
-        return trimmed
+        return stripped
     }
 
     public func canArchiveAccount(id: UUID) -> Bool {

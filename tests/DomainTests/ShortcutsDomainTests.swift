@@ -152,4 +152,7 @@ import Testing
     #expect(ledger.canonicalCategory(for: "food / dinner") == "Food/Dinner")
     #expect(ledger.canonicalCategory(for: "salary", kind: .income) == "Salary")
     #expect(ledger.canonicalCategory(for: "Custom Tag") == "Custom Tag")
+    #expect(ledger.canonicalCategory(for: "food/brunch") == "Food/brunch")
+    #expect(ledger.canonicalCategory(for: "/Food") == "Food")
+    #expect(ledger.canonicalCategory(for: "Uncategorized/Sub") == Purchase.uncategorizedCategory)
 }

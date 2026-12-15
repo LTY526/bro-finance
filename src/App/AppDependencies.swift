@@ -8,6 +8,10 @@ typealias AppModel = LedgerSession
 struct ShortcutPrivacySettings: Sendable, Equatable {
     let hideBalances: Bool
     let biometricLockEnabled: Bool
+
+    var masksAccountBalances: Bool {
+        hideBalances || biometricLockEnabled
+    }
 }
 
 @MainActor

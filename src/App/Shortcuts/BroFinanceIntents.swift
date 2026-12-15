@@ -418,7 +418,7 @@ struct LogTransactionIntent: AppIntent {
                 accountName: targetAccount.name,
                 available: MoneyInput.display(available, currency: targetAccount.currencyCode),
                 reserved: MoneyInput.display(reserved, currency: targetAccount.currencyCode),
-                hideBalances: privacy.hideBalances
+                hideBalances: privacy.masksAccountBalances
             )
         }
 
@@ -755,7 +755,7 @@ struct ContributeToSavingsGoalIntent: AppIntent {
             throw ShortcutIntentError.insufficientAvailableForGoal(
                 accountName: sourceAccount.name,
                 available: MoneyInput.display(available, currency: sourceAccount.currencyCode),
-                hideBalances: privacy.hideBalances
+                hideBalances: privacy.masksAccountBalances
             )
         }
 

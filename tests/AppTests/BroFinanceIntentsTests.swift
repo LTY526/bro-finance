@@ -324,3 +324,46 @@ private func makeTempLedgerURL() -> URL {
     #expect(!Purchase.isUncategorizedCategory(sanitizedIncome))
     #expect(sanitizedIncome == "Salary")
 }
+
+@MainActor
+@Test func biometricLockMasksAccountBalancesInWriteIntentErrors() throws {
+    let bank = Account(name: "Bank", kind: .bank, openingBalance: 10_000, displayAtShortcut: true)
+    let session = try AppModel(store: LocalPurchaseStore(url: makeTempLedgerURL()), initial: Ledger(accounts: [bank]))
+    let goal = SavingsGoal(name: "Trip", targetCents: 20_000)
+    try session.saveSavingsGoal(goal)
+    try session.topUpSavingsGoal(goalID: goal.id, accountID: bank.id, amount: 7_000)
+    let lockedOnly = ShortcutPrivacySettings(hideBalances: false, biometricLockEnabled: true)
+
+    do {
+        _ = try LogTransactionIntent.execute(
+            amount: 50,
+            accountID: bank.id,
+            note: "Overspend",
+            category: nil,
+            date: .now,
+            session: session,
+            privacy: lockedOnly
+        )
+        Issue.record("Expected overspend error")
+    } catch let error as ShortcutIntentError {
+        let message = String(localized: error.localizedStringResource)
+        #expect(!message.contains("30.00"))
+        #expect(!message.contains("70.00"))
+    }
+
+    do {
+        _ = try ContributeToSavingsGoalIntent.execute(
+            goalID: goal.id,
+            amount: 50,
+            accountID: bank.id,
+            note: nil,
+            date: .now,
+            session: session,
+            privacy: lockedOnly
+        )
+        Issue.record("Expected insufficient available balance error")
+    } catch let error as ShortcutIntentError {
+        let message = String(localized: error.localizedStringResource)
+        #expect(!message.contains("30.00"))
+    }
+}
