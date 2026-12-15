@@ -17,6 +17,7 @@ struct InsightsView: View {
             VStack(spacing: 22) {
                 InsightsHeader(month: month, summary: insights.summary, selectedMonth: $selectedMonth)
                 budgets(insights.budgets)
+                SavingsGoalsSection()
                 SpendingBreakdownCard(month: month, categories: insights.categories, total: insights.summary.spent)
                 CashFlowCard(month: month)
             }

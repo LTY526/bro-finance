@@ -465,3 +465,60 @@ import Testing
     #expect(input.press(.decimal, currentRate: 0) == 0)
     #expect(input.press(.digit(5), currentRate: 0) == 0.5)
 }
+
+@Test func calculatorZeroValueSupportPreservesPositiveDefault() {
+    let empty = CalculatorEngine()
+    #expect(empty.evaluatedCents == nil)
+    #expect(empty.evaluatedCentsAllowingZero == 0)
+
+    var zeroInit = CalculatorEngine(initialCents: 0, allowsZero: true)
+    #expect(zeroInit.displayText == "0.00")
+    #expect(zeroInit.evaluatedCents == nil)
+    #expect(zeroInit.evaluatedCentsAllowingZero == 0)
+
+    // 5.00 - 5.00 evaluates to 0 with evaluatedCentsAllowingZero, while evaluatedCents stays nil
+    for key: CalculatorEngine.Key in [.digit(5), .doubleZero, .op(.subtract), .digit(5), .doubleZero] {
+        zeroInit.press(key)
+    }
+    #expect(zeroInit.evaluatedCents == nil)
+    #expect(zeroInit.evaluatedCentsAllowingZero == 0)
+
+    // Pressing equals with allowsZero == true collapses cleanly to 0.00
+    zeroInit.press(.equals)
+    #expect(zeroInit.displayText == "0.00")
+    #expect(zeroInit.evaluatedCentsAllowingZero == 0)
+
+    // Rounding down to 0.00 (1.00 ÷ 1000) returns 0 for evaluatedCentsAllowingZero and nil for evaluatedCents
+    var tiny = CalculatorEngine(allowsZero: true)
+    for key: CalculatorEngine.Key in [.digit(1), .doubleZero, .op(.divide), .digit(1), .digit(0), .digit(0), .digit(0)] {
+        tiny.press(key)
+    }
+    #expect(tiny.evaluatedCents == nil)
+    #expect(tiny.evaluatedCentsAllowingZero == 0)
+
+    // Negative results, division by zero, and overflow still return nil even when allowing zero
+    var negative = CalculatorEngine(allowsZero: true)
+    for key: CalculatorEngine.Key in [.digit(3), .doubleZero, .op(.subtract), .digit(8), .doubleZero] {
+        negative.press(key)
+    }
+    #expect(negative.evaluatedCents == nil)
+    #expect(negative.evaluatedCentsAllowingZero == nil)
+
+    var divByZero = CalculatorEngine(allowsZero: true)
+    for key: CalculatorEngine.Key in [.digit(1), .doubleZero, .op(.divide), .digit(0)] {
+        divByZero.press(key)
+    }
+    #expect(divByZero.evaluatedCents == nil)
+    #expect(divByZero.evaluatedCentsAllowingZero == nil)
+
+    var overflow = CalculatorEngine(initialCents: CalculatorEngine.maxMoneyCents, allowsZero: true)
+    overflow.press(.op(.multiply))
+    overflow.press(.digit(2))
+    #expect(overflow.evaluatedCents == nil)
+    #expect(overflow.evaluatedCentsAllowingZero == nil)
+
+    // Positive values match identically
+    let positive = CalculatorEngine(initialCents: 12_345, allowsZero: true)
+    #expect(positive.evaluatedCents == 12_345)
+    #expect(positive.evaluatedCentsAllowingZero == 12_345)
+}

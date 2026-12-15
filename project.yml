@@ -23,17 +23,28 @@ targets:
       - path: src/App
         excludes:
           - "**/*.md"
+          - "Info.plist"
+    info:
+      path: src/App/Info.plist
+      properties:
+        CFBundleDisplayName: bro-finance
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSApplicationCategoryType: public.app-category.finance
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        NSCameraUsageDescription: "Take photos of receipts to attach to your transactions."
+        NSPhotoLibraryUsageDescription: "Choose receipt photos from your library to attach to transactions."
+        NSFaceIDUsageDescription: "Unlock bro-finance to view your balances and transactions."
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: local.bro-finance.ios
         TARGETED_DEVICE_FAMILY: "1"
         PRODUCT_MODULE_NAME: BroFinance
-        INFOPLIST_KEY_NSFaceIDUsageDescription: "Unlock bro-finance to view your balances and transactions."
-        INFOPLIST_KEY_CFBundleDisplayName: bro-finance
-        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.finance
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
-        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         SUPPORTS_MACCATALYST: NO

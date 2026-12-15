@@ -37,7 +37,13 @@ public struct Ledger: Codable, Sendable, Equatable {
     public private(set) var categories: [CategoryGroupDefinition]
     public private(set) var monthStartDay: Int
     public private(set) var budgets: [Budget]
+    public private(set) var savingsGoals: [SavingsGoal]
+    public private(set) var investmentValuations: [InvestmentValuation]
     private var retiredIDs: Set<UUID> = []
+
+    private enum CodingKeys: String, CodingKey {
+        case currencyCode, accounts, purchases, schedules, exchangeRates, categories, monthStartDay, budgets, savingsGoals, investmentValuations, retiredIDs
+    }
 
     public init(
         accounts: [Account] = [],
@@ -47,7 +53,9 @@ public struct Ledger: Codable, Sendable, Equatable {
         exchangeRates: [String: Double] = [:],
         categories: [CategoryGroupDefinition] = CategoryGroupDefinition.defaultGroups,
         monthStartDay: Int = 1,
-        budgets: [Budget] = []
+        budgets: [Budget] = [],
+        savingsGoals: [SavingsGoal] = [],
+        investmentValuations: [InvestmentValuation] = []
     ) {
         self.currencyCode = currencyCode
         self.accounts = accounts
@@ -57,6 +65,23 @@ public struct Ledger: Codable, Sendable, Equatable {
         self.categories = categories
         self.monthStartDay = monthStartDay
         self.budgets = budgets
+        self.savingsGoals = savingsGoals
+        self.investmentValuations = investmentValuations
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        currencyCode = try container.decode(String.self, forKey: .currencyCode)
+        accounts = try container.decode([Account].self, forKey: .accounts)
+        purchases = try container.decode([Purchase].self, forKey: .purchases)
+        schedules = try container.decode([RecurringSchedule].self, forKey: .schedules)
+        exchangeRates = try container.decode([String: Double].self, forKey: .exchangeRates)
+        categories = try container.decode([CategoryGroupDefinition].self, forKey: .categories)
+        monthStartDay = try container.decode(Int.self, forKey: .monthStartDay)
+        budgets = try container.decode([Budget].self, forKey: .budgets)
+        savingsGoals = try container.decodeIfPresent([SavingsGoal].self, forKey: .savingsGoals) ?? []
+        investmentValuations = try container.decodeIfPresent([InvestmentValuation].self, forKey: .investmentValuations) ?? []
+        retiredIDs = try container.decodeIfPresent(Set<UUID>.self, forKey: .retiredIDs) ?? []
     }
 
     public var canChangeCurrency: Bool { true }
@@ -66,12 +91,34 @@ public struct Ledger: Codable, Sendable, Equatable {
 
     public func canArchiveAccount(id: UUID) -> Bool {
         let active = activeAccounts
-        return active.count > 1 && active.contains { $0.id == id }
+        return active.count > 1 && active.contains { $0.id == id } && reservedAmount(for: id) == 0
     }
 
     public func canDeleteAccount(id: UUID) -> Bool {
         guard let account = accounts.first(where: { $0.id == id && !$0.isDeleted }) else { return false }
-        return account.isArchived || activeAccounts.count > 1
+        return (account.isArchived || activeAccounts.count > 1) && reservedAmount(for: id) == 0
+    }
+
+    public func cashFlowBalance(for accountID: UUID) -> Int64 {
+        guard let account = accounts.first(where: { $0.id == accountID }) else { return 0 }
+        var balance = Int128(account.openingBalance)
+        for purchase in purchases {
+            switch purchase.kind {
+            case .expense:
+                if purchase.accountID == accountID { balance -= Int128(purchase.total) }
+                for payment in purchase.repayments where payment.accountID == accountID {
+                    balance += Int128(payment.creditedAmount ?? payment.amount)
+                }
+            case .income:
+                if purchase.accountID == accountID { balance += Int128(purchase.total) }
+            case .transfer:
+                if purchase.accountID == accountID { balance -= Int128(purchase.total) }
+                if purchase.destinationAccountID == accountID {
+                    balance += Int128(purchase.destinationTotal ?? purchase.total)
+                }
+            }
+        }
+        return Int64(clamping: balance)
     }
 
     public static func defaultRate(from source: String, to target: String) -> Double {
@@ -92,8 +139,20 @@ public struct Ledger: Codable, Sendable, Equatable {
         accounts.first(where: { $0.id == accountID })?.currencyCode ?? currencyCode
     }
 
+    public func hasInvestmentValuations(for accountID: UUID) -> Bool {
+        investmentValuations.contains { $0.accountID == accountID }
+    }
+
     public func hasActivity(for accountID: UUID) -> Bool {
+        if hasInvestmentValuations(for: accountID) { return true }
         if schedules.contains(where: { $0.accountID == accountID || $0.destinationAccountID == accountID }) { return true }
+        if savingsGoals.contains(where: { goal in
+            goal.allocations.contains { $0.accountID == accountID }
+                || goal.events.contains { event in
+                    event.accountID == accountID
+                        || event.releasedAllocations.contains { $0.accountID == accountID }
+                }
+        }) { return true }
         return purchases.contains { purchase in
             purchase.accountID == accountID
                 || purchase.destinationAccountID == accountID
@@ -200,7 +259,7 @@ public struct Ledger: Codable, Sendable, Equatable {
         monthStartDay = day
     }
 
-    package func validate() throws {
+    public func validate() throws {
         try Self.validateMonthStartDay(monthStartDay)
         try CategoryGroupDefinition.validate(categories)
         guard Self.supportedCurrencies.contains(currencyCode) else { throw LedgerError.invalid("Choose a supported currency.") }
@@ -238,8 +297,12 @@ public struct Ledger: Codable, Sendable, Equatable {
             }
         }
         let accountIDs = Set(accounts.map(\.id))
+        let accountKinds = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.kind) })
         let accountCurrencies = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.currencyCode) })
         let activeIDs = Set(activeAccounts.map(\.id))
+        for valuation in investmentValuations {
+            try valuation.validate(accountKinds: accountKinds, ids: &ids)
+        }
         for schedule in schedules {
             try schedule.validate(accounts: schedule.isActive ? activeIDs : accountIDs,
                                   currencies: accountCurrencies, ids: &ids)
@@ -265,6 +328,26 @@ public struct Ledger: Codable, Sendable, Equatable {
         guard charges <= Self.chargeLimitAllowingForOpeningBalance else {
             throw LedgerError.invalid("The ledger is too large to calculate balances safely.")
         }
+        let allAccountsByID = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
+        let activeLiquidAccountsByID = Dictionary(
+            uniqueKeysWithValues: activeAccounts.filter { $0.kind.isLiquid }.map { ($0.id, $0) }
+        )
+        var reservedByAccount: [UUID: Int128] = [:]
+        for goal in savingsGoals {
+            try goal.validate(activeLiquidAccounts: activeLiquidAccountsByID, allAccounts: allAccountsByID, ids: &ids)
+            if goal.status == .active {
+                for allocation in goal.allocations {
+                    reservedByAccount[allocation.accountID, default: 0] += Int128(allocation.reservedCents)
+                }
+            }
+        }
+        for (accountID, reserved) in reservedByAccount where reserved > 0 {
+            let balance = Int128(cashFlowBalance(for: accountID))
+            if reserved > max(Int128(0), balance) {
+                let name = allAccountsByID[accountID]?.name ?? "This account"
+                throw LedgerError.invalid("\(name) has savings goal funds reserved that exceed its available balance.")
+            }
+        }
     }
 
     package mutating func saveBudget(_ budget: Budget) throws {
@@ -285,6 +368,33 @@ public struct Ledger: Codable, Sendable, Equatable {
         retiredIDs.insert(id)
     }
 
+    package mutating func saveInvestmentValuation(_ valuation: InvestmentValuation) throws {
+        guard let account = accounts.first(where: { $0.id == valuation.accountID && !$0.isDeleted }) else {
+            throw LedgerError.unknownAccount
+        }
+        guard account.kind == .investment else {
+            throw LedgerError.invalid("Valuations can only be recorded on investment accounts.")
+        }
+        guard let index = investmentValuations.firstIndex(where: { $0.id == valuation.id }) else {
+            guard !retiredIDs.contains(valuation.id) else { throw LedgerError.staleEdit }
+            investmentValuations.append(valuation)
+            return
+        }
+        guard investmentValuations[index] != valuation else { return }
+        guard investmentValuations[index].revision == valuation.revision,
+              investmentValuations[index].accountID == valuation.accountID else {
+            throw LedgerError.staleEdit
+        }
+        investmentValuations[index] = valuation
+        investmentValuations[index].revision = UUID()
+    }
+
+    package mutating func deleteInvestmentValuation(id: UUID) throws {
+        guard let index = investmentValuations.firstIndex(where: { $0.id == id }) else { throw LedgerError.staleEdit }
+        investmentValuations.remove(at: index)
+        retiredIDs.insert(id)
+    }
+
     package mutating func save(_ account: Account) throws {
         guard let index = accounts.firstIndex(where: { $0.id == account.id }) else {
             accounts.append(account)
@@ -294,10 +404,19 @@ public struct Ledger: Codable, Sendable, Equatable {
         guard accounts[index] != account else { return }
         guard accounts[index].revision == account.revision else { throw LedgerError.staleEdit }
         if accounts[index].currencyCode != account.currencyCode, hasActivity(for: account.id) {
-            throw LedgerError.invalid("This account’s currency is in use by transactions, repayments or schedules.")
+            throw LedgerError.invalid("This account’s currency is in use by transactions, repayments, schedules, savings goals or investment valuations.")
         }
-        accounts[index] = account
-        accounts[index].revision = UUID()
+        if accounts[index].kind == .investment, account.kind != .investment, hasInvestmentValuations(for: account.id) {
+            throw LedgerError.invalid("Remove investment valuations before changing this account’s type.")
+        }
+        if accounts[index].kind != account.kind, !account.kind.isLiquid, reservedAmount(for: account.id) > 0 {
+            throw LedgerError.invalid("Release or withdraw savings goals reserved in this account before changing its type.")
+        }
+        var next = self
+        next.accounts[index] = account
+        next.accounts[index].revision = UUID()
+        try next.ensureReservesBacked(for: [account.id])
+        self = next
     }
 
     package mutating func setAccountArchived(_ archived: Bool, id: UUID) throws {
@@ -305,6 +424,9 @@ public struct Ledger: Codable, Sendable, Equatable {
             throw LedgerError.unknownAccount
         }
         guard accounts[index].isArchived != archived else { return }
+        if archived && reservedAmount(for: id) > 0 {
+            throw LedgerError.invalid("Release or withdraw savings goals reserved in this account before archiving it.")
+        }
         guard !archived || canArchiveAccount(id: id) else {
             throw LedgerError.invalid("Keep at least one active account.")
         }
@@ -328,6 +450,9 @@ public struct Ledger: Codable, Sendable, Equatable {
         guard let index = accounts.firstIndex(where: { $0.id == id && !$0.isDeleted }) else {
             throw LedgerError.unknownAccount
         }
+        if reservedAmount(for: id) > 0 {
+            throw LedgerError.invalid("Release or withdraw savings goals reserved in this account before deleting it.")
+        }
         guard canDeleteAccount(id: id) else {
             throw LedgerError.invalid("Keep at least one active account.")
         }
@@ -337,12 +462,18 @@ public struct Ledger: Codable, Sendable, Equatable {
     }
 
     package mutating func save(_ purchase: Purchase) throws {
-        guard let index = purchases.firstIndex(where: { $0.id == purchase.id }) else {
+        var next = self
+        var affected: [UUID] = [purchase.accountID]
+        if let dest = purchase.destinationAccountID { affected.append(dest) }
+
+        guard let index = next.purchases.firstIndex(where: { $0.id == purchase.id }) else {
             guard purchase.repayments.isEmpty else { throw LedgerError.staleEdit }
-            purchases.append(purchase)
+            next.purchases.append(purchase)
+            try next.ensureReservesBacked(for: affected)
+            self = next
             return
         }
-        let old = purchases[index]
+        let old = next.purchases[index]
         guard old != purchase else { return }
         guard old.revision == purchase.revision, old.repayments == purchase.repayments else {
             throw LedgerError.staleEdit
@@ -363,9 +494,13 @@ public struct Ledger: Codable, Sendable, Equatable {
                 throw old.paymentBlock
             }
         }
-        purchases[index] = purchase
-        purchases[index].scheduledOccurrence = old.scheduledOccurrence
-        purchases[index].revision = UUID()
+        affected.append(old.accountID)
+        if let oldDest = old.destinationAccountID { affected.append(oldDest) }
+        next.purchases[index] = purchase
+        next.purchases[index].scheduledOccurrence = old.scheduledOccurrence
+        next.purchases[index].revision = UUID()
+        try next.ensureReservesBacked(for: affected)
+        self = next
     }
 
     private func index(of id: UUID) throws -> Int {
@@ -376,13 +511,36 @@ public struct Ledger: Codable, Sendable, Equatable {
     package mutating func clearTransactions() {
         retiredIDs.formUnion(purchases.map(\.id))
         purchases.removeAll()
+        var preservedGoals: [SavingsGoal] = []
+        for var goal in savingsGoals {
+            retiredIDs.formUnion(goal.events.map(\.id))
+            if goal.status == .active {
+                goal.allocations = []
+                goal.events = []
+                goal.finalSavedCents = 0
+                goal.closedAt = nil
+                goal.closedSummary = nil
+                goal.revision = UUID()
+                preservedGoals.append(goal)
+            } else {
+                retiredIDs.insert(goal.id)
+            }
+        }
+        savingsGoals = preservedGoals
+        retiredIDs.formUnion(investmentValuations.map(\.id))
+        investmentValuations.removeAll()
     }
 
     package mutating func deletePurchase(id: UUID) throws {
-        let index = try index(of: id)
-        guard purchases[index].repayments.isEmpty else { throw purchases[index].paymentBlock }
-        purchases.remove(at: index)
-        retiredIDs.insert(id)
+        var next = self
+        let index = try next.index(of: id)
+        guard next.purchases[index].repayments.isEmpty else { throw next.purchases[index].paymentBlock }
+        let removed = next.purchases.remove(at: index)
+        next.retiredIDs.insert(id)
+        var affected = [removed.accountID]
+        if let dest = removed.destinationAccountID { affected.append(dest) }
+        try next.ensureReservesBacked(for: affected)
+        self = next
     }
 
     package mutating func record(_ payment: Repayment, for id: UUID, settleShare: Bool = false) throws {
@@ -414,17 +572,19 @@ public struct Ledger: Codable, Sendable, Equatable {
     }
 
     package mutating func undo(repaymentID: UUID, for id: UUID) throws {
-        let index = try index(of: id)
-        guard let row = purchases[index].repayments.firstIndex(where: { $0.id == repaymentID }) else {
+        var next = self
+        let index = try next.index(of: id)
+        guard let row = next.purchases[index].repayments.firstIndex(where: { $0.id == repaymentID }) else {
             throw LedgerError.unknownPayment
         }
-        let shareID = purchases[index].repayments[row].shareID
-        purchases[index].repayments.remove(at: row)
-        if let shareIndex = purchases[index].shares.firstIndex(where: { $0.id == shareID }) {
-            purchases[index].shares[shareIndex].isSettled = false
+        let removed = next.purchases[index].repayments.remove(at: row)
+        if let shareIndex = next.purchases[index].shares.firstIndex(where: { $0.id == removed.shareID }) {
+            next.purchases[index].shares[shareIndex].isSettled = false
         }
-        retiredIDs.insert(repaymentID)
-        purchases[index].revision = UUID()
+        next.retiredIDs.insert(repaymentID)
+        next.purchases[index].revision = UUID()
+        try next.ensureReservesBacked(for: [removed.accountID])
+        self = next
     }
 }
 
@@ -623,7 +783,7 @@ extension Ledger {
         return (index, key)
     }
 
-    package mutating func postDueOccurrence(
+    private mutating func applyPostDueOccurrence(
         scheduleID: UUID, occurrenceDate: Date, overrideAmount: Int64? = nil,
         overrideDestinationAmount: Int64? = nil, overrideDate: Date? = nil, calendar: Calendar = .current
     ) throws -> Purchase {
@@ -659,6 +819,22 @@ extension Ledger {
         return purchase
     }
 
+    package mutating func postDueOccurrence(
+        scheduleID: UUID, occurrenceDate: Date, overrideAmount: Int64? = nil,
+        overrideDestinationAmount: Int64? = nil, overrideDate: Date? = nil, calendar: Calendar = .current
+    ) throws -> Purchase {
+        var next = self
+        let purchase = try next.applyPostDueOccurrence(
+            scheduleID: scheduleID, occurrenceDate: occurrenceDate,
+            overrideAmount: overrideAmount, overrideDestinationAmount: overrideDestinationAmount,
+            overrideDate: overrideDate, calendar: calendar
+        )
+        let affected = [purchase.accountID, purchase.destinationAccountID].compactMap { $0 }
+        try next.ensureReservesBacked(for: affected)
+        self = next
+        return purchase
+    }
+
     package mutating func skipDueOccurrence(
         scheduleID: UUID, occurrenceDate: Date, calendar: Calendar = .current
     ) throws {
@@ -675,11 +851,543 @@ extension Ledger {
                 let due = schedules[index].nextDueDate
                 guard calendar.compare(due, to: date, toGranularity: .day) != .orderedDescending,
                       !schedules[index].isFinished(calendar: calendar) else { break }
-                let purchase = try postDueOccurrence(scheduleID: schedules[index].id, occurrenceDate: due, calendar: calendar)
-                guard schedules[index].nextDueDate > due else { throw LedgerError.staleEdit }
+                var candidate = self
+                let purchase = try candidate.applyPostDueOccurrence(
+                    scheduleID: schedules[index].id, occurrenceDate: due, calendar: calendar
+                )
+                let affected = [purchase.accountID, purchase.destinationAccountID].compactMap { $0 }
+                if candidate.hasReserveBreach(for: affected) {
+                    // Defer this schedule to DueQueueBanner instead of rolling back unrelated due schedules.
+                    break
+                }
+                guard candidate.schedules[index].nextDueDate > due else { throw LedgerError.staleEdit }
+                self = candidate
                 posted.append(purchase)
             }
         }
         return posted
+    }
+}
+
+public extension Ledger {
+    var activeSavingsGoals: [SavingsGoal] {
+        savingsGoals.filter { $0.status == .active }
+    }
+
+    var closedSavingsGoals: [SavingsGoal] {
+        savingsGoals
+            .filter { $0.status != .active }
+            .sorted { ($0.closedAt ?? .distantPast) > ($1.closedAt ?? .distantPast) }
+    }
+
+    func reservedAmount(for accountID: UUID) -> Int64 {
+        Int64(clamping: activeSavingsGoals.reduce(Int128(0)) { $0 + Int128($1.reservedCents(for: accountID)) })
+    }
+
+    func totalReservedInBaseCurrency() -> Int64 {
+        Int64(clamping: activeSavingsGoals.reduce(Int128(0)) { partial, goal in
+            partial + Int128(convert(goal.savedCents, from: goal.currencyCode, to: currencyCode))
+        })
+    }
+
+    func fundingGoals(for accountID: UUID) -> [(goal: SavingsGoal, reservedCents: Int64)] {
+        activeSavingsGoals.compactMap { goal in
+            let reserved = goal.reservedCents(for: accountID)
+            return reserved > 0 ? (goal: goal, reservedCents: reserved) : nil
+        }
+    }
+
+    func goalMovements(for accountID: UUID? = nil) -> [GoalMovement] {
+        let names = Dictionary(accounts.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        var movements: [GoalMovement] = []
+        for goal in savingsGoals {
+            for event in goal.events {
+                let kind: GoalMovementKind
+                switch event.kind {
+                case .topUp: kind = .goalReserve
+                case .withdraw: kind = .goalRelease
+                case .closeRelease, .closeConsolidate: continue
+                }
+                guard let eventAccountID = event.accountID else { continue }
+                if let accountID, eventAccountID != accountID { continue }
+                movements.append(GoalMovement(
+                    id: event.id,
+                    goalID: goal.id,
+                    goalName: goal.name,
+                    goalIcon: goal.icon,
+                    goalColorName: goal.colorName,
+                    isGoalActive: goal.status == .active,
+                    accountID: eventAccountID,
+                    accountName: names[eventAccountID] ?? "Unknown account",
+                    currencyCode: goal.currencyCode,
+                    kind: kind,
+                    amount: event.amount,
+                    date: event.date,
+                    note: event.note
+                ))
+            }
+        }
+        return movements.sorted { lhs, rhs in
+            if lhs.date != rhs.date { return lhs.date > rhs.date }
+            return lhs.id.uuidString > rhs.id.uuidString
+        }
+    }
+}
+
+extension Ledger {
+    func hasReserveBreach(for accountIDs: some Sequence<UUID>) -> Bool {
+        for accountID in Set(accountIDs) {
+            let reserved = reservedAmount(for: accountID)
+            guard reserved > 0 else { continue }
+            let balance = cashFlowBalance(for: accountID)
+            if Int128(reserved) > max(Int128(0), Int128(balance)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    func ensureReservesBacked(for accountIDs: some Sequence<UUID>) throws {
+        for accountID in Set(accountIDs) {
+            let reserved = reservedAmount(for: accountID)
+            guard reserved > 0 else { continue }
+            let balance = cashFlowBalance(for: accountID)
+            if Int128(reserved) > max(Int128(0), Int128(balance)) {
+                let name = accounts.first(where: { $0.id == accountID })?.name ?? "This account"
+                throw LedgerError.invalid("\(name) has savings goal funds reserved that exceed its remaining balance. Release funds from a savings goal first.")
+            }
+        }
+    }
+
+    package mutating func saveSavingsGoal(_ goal: SavingsGoal) throws {
+        var draft = goal
+        draft.name = draft.name.trimmed
+        try draft.validate()
+
+        var next = self
+        if let index = next.savingsGoals.firstIndex(where: { $0.id == draft.id }) {
+            let current = next.savingsGoals[index]
+            guard current != draft else { return }
+            guard current.revision == draft.revision,
+                  current.allocations == draft.allocations,
+                  current.events == draft.events,
+                  current.status == draft.status,
+                  current.closedAt == draft.closedAt,
+                  current.closedSummary == draft.closedSummary,
+                  current.finalSavedCents == draft.finalSavedCents else {
+                throw LedgerError.staleEdit
+            }
+            if current.currencyCode != draft.currencyCode,
+               (!current.allocations.isEmpty || !current.events.isEmpty) {
+                throw LedgerError.invalid("Goal currency cannot be changed after funds have been moved.")
+            }
+            draft.revision = UUID()
+            next.savingsGoals[index] = draft
+        } else {
+            guard !next.retiredIDs.contains(draft.id) else { throw LedgerError.staleEdit }
+            guard draft.status == .active, draft.allocations.isEmpty, draft.events.isEmpty,
+                  draft.finalSavedCents == 0, draft.closedAt == nil else {
+                throw LedgerError.invalid("New savings goals must start active with no allocations or events.")
+            }
+            next.savingsGoals.append(draft)
+        }
+        try next.validate()
+        self = next
+    }
+
+    package mutating func deleteSavingsGoal(id: UUID) throws {
+        guard let index = savingsGoals.firstIndex(where: { $0.id == id }) else {
+            throw LedgerError.staleEdit
+        }
+        let removed = savingsGoals.remove(at: index)
+        retiredIDs.insert(removed.id)
+        retiredIDs.formUnion(removed.events.map(\.id))
+    }
+
+    @discardableResult
+    package mutating func topUpSavingsGoal(
+        goalID: UUID,
+        accountID: UUID,
+        amount: Int64,
+        date: Date = .now,
+        note: String = ""
+    ) throws -> GoalEvent {
+        var next = self
+        guard let goalIndex = next.savingsGoals.firstIndex(where: { $0.id == goalID }) else {
+            throw LedgerError.invalid("This savings goal no longer exists.")
+        }
+        guard next.savingsGoals[goalIndex].status == .active else {
+            throw LedgerError.invalid("Closed savings goals cannot be topped up.")
+        }
+        guard (1...moneyLimit).contains(amount), date.timeIntervalSinceReferenceDate.isFinite else {
+            throw LedgerError.invalid("Enter a positive amount and valid date.")
+        }
+        guard let account = next.accounts.first(where: { $0.id == accountID && !$0.isDeleted && !$0.isArchived }) else {
+            throw LedgerError.invalid("Choose an active account.")
+        }
+        guard account.kind.isLiquid else {
+            throw LedgerError.invalid("Only liquid accounts (Bank, Wallet, Cash, Savings) can fund savings goals.")
+        }
+        let goalCurrency = next.savingsGoals[goalIndex].currencyCode
+        guard account.currencyCode == goalCurrency else {
+            throw LedgerError.invalid("Choose an account in \(goalCurrency).")
+        }
+        let balance = Int128(next.cashFlowBalance(for: accountID))
+        let currentReserved = Int128(next.reservedAmount(for: accountID))
+        let available = max(Int128(0), balance - currentReserved)
+        guard Int128(amount) <= available else {
+            throw LedgerError.invalid("Not enough available balance in \(account.name).")
+        }
+        if let allocIndex = next.savingsGoals[goalIndex].allocations.firstIndex(where: { $0.accountID == accountID }) {
+            let updated = Int128(next.savingsGoals[goalIndex].allocations[allocIndex].reservedCents) + Int128(amount)
+            guard updated <= Int128(moneyLimit) else {
+                throw LedgerError.invalid("This amount exceeds the supported savings goal limit.")
+            }
+            next.savingsGoals[goalIndex].allocations[allocIndex].reservedCents = Int64(updated)
+        } else {
+            next.savingsGoals[goalIndex].allocations.append(GoalAllocation(accountID: accountID, reservedCents: amount))
+        }
+        let totalReserved = next.savingsGoals[goalIndex].allocations.reduce(Int128(0)) { $0 + Int128($1.reservedCents) }
+        guard totalReserved <= Int128(moneyLimit) else {
+            throw LedgerError.invalid("Total reserved amount in this savings goal exceeds the supported limit.")
+        }
+        let event = GoalEvent(kind: .topUp, accountID: accountID, amount: amount, date: date, note: note.trimmed)
+        next.savingsGoals[goalIndex].events.append(event)
+        next.savingsGoals[goalIndex].revision = UUID()
+        try next.ensureReservesBacked(for: [accountID])
+        self = next
+        return event
+    }
+
+    @discardableResult
+    package mutating func withdrawFromSavingsGoal(
+        goalID: UUID,
+        accountID: UUID,
+        amount: Int64,
+        date: Date = .now,
+        note: String = ""
+    ) throws -> GoalEvent {
+        var next = self
+        guard let goalIndex = next.savingsGoals.firstIndex(where: { $0.id == goalID }) else {
+            throw LedgerError.invalid("This savings goal no longer exists.")
+        }
+        guard next.savingsGoals[goalIndex].status == .active else {
+            throw LedgerError.invalid("Closed savings goals cannot be withdrawn from.")
+        }
+        guard (1...moneyLimit).contains(amount), date.timeIntervalSinceReferenceDate.isFinite else {
+            throw LedgerError.invalid("Enter a positive amount and valid date.")
+        }
+        guard let allocIndex = next.savingsGoals[goalIndex].allocations.firstIndex(where: { $0.accountID == accountID }),
+              next.savingsGoals[goalIndex].allocations[allocIndex].reservedCents >= amount else {
+            throw LedgerError.invalid("Cannot withdraw more than is reserved in this account.")
+        }
+        let remaining = next.savingsGoals[goalIndex].allocations[allocIndex].reservedCents - amount
+        if remaining == 0 {
+            next.savingsGoals[goalIndex].allocations.remove(at: allocIndex)
+        } else {
+            next.savingsGoals[goalIndex].allocations[allocIndex].reservedCents = remaining
+        }
+        let event = GoalEvent(kind: .withdraw, accountID: accountID, amount: amount, date: date, note: note.trimmed)
+        next.savingsGoals[goalIndex].events.append(event)
+        guard Self.hasNonNegativeTimeline(events: next.savingsGoals[goalIndex].events, for: accountID) else {
+            throw LedgerError.invalid("Withdrawal date can’t precede the top-up funds it draws from.")
+        }
+        next.savingsGoals[goalIndex].revision = UUID()
+        self = next
+        return event
+    }
+
+    private static func hasNonNegativeTimeline(events: [GoalEvent], for accountID: UUID) -> Bool {
+        let forAccount = events
+            .filter { $0.accountID == accountID && ($0.kind == .topUp || $0.kind == .withdraw) }
+            .sorted { lhs, rhs in
+                if lhs.date != rhs.date { return lhs.date < rhs.date }
+                return lhs.id.uuidString < rhs.id.uuidString
+            }
+        var running: Int128 = 0
+        for item in forAccount {
+            switch item.kind {
+            case .topUp: running += Int128(item.amount)
+            case .withdraw: running -= Int128(item.amount)
+            case .closeRelease, .closeConsolidate: break
+            }
+            if running < 0 {
+                return false
+            }
+        }
+        return true
+    }
+
+    private static func effectiveReleaseDate(_ requested: Date, after events: [GoalEvent], accountID: UUID? = nil) -> Date {
+        let latest = events
+            .filter { event in
+                guard let accountID else { return true }
+                return event.accountID == accountID && (event.kind == .topUp || event.kind == .withdraw)
+            }
+            .map(\.date)
+            .max()
+        guard let latest, requested <= latest else { return requested }
+        return latest.addingTimeInterval(0.001)
+    }
+
+    package mutating func deleteGoalMovement(goalID: UUID, eventID: UUID) throws {
+        var next = self
+        guard let goalIndex = next.savingsGoals.firstIndex(where: { $0.id == goalID }) else {
+            throw LedgerError.invalid("This savings goal no longer exists.")
+        }
+        guard next.savingsGoals[goalIndex].status == .active else {
+            throw LedgerError.invalid("Movements on closed savings goals cannot be undone.")
+        }
+        guard let eventIndex = next.savingsGoals[goalIndex].events.firstIndex(where: { $0.id == eventID }) else {
+            throw LedgerError.staleEdit
+        }
+        let event = next.savingsGoals[goalIndex].events[eventIndex]
+        guard let accountID = event.accountID else {
+            throw LedgerError.invalid("Only top-up and withdrawal movements can be undone.")
+        }
+        switch event.kind {
+        case .topUp:
+            // (a) Check this specific account's current allocation covers the undone top-up.
+            guard let allocIndex = next.savingsGoals[goalIndex].allocations.firstIndex(where: { $0.accountID == accountID }),
+                  next.savingsGoals[goalIndex].allocations[allocIndex].reservedCents >= event.amount else {
+                throw LedgerError.invalid("Can’t undo this top-up because part of its funds in this account has already been withdrawn.")
+            }
+            next.savingsGoals[goalIndex].events.remove(at: eventIndex)
+            // (b) Chronological replay of remaining events for event.accountID in (date, id) order must never dip below 0.
+            guard Self.hasNonNegativeTimeline(events: next.savingsGoals[goalIndex].events, for: accountID) else {
+                throw LedgerError.invalid("Can’t undo this top-up because a later withdrawal from this account depends on it.")
+            }
+            let updatedReserved = next.savingsGoals[goalIndex].allocations[allocIndex].reservedCents - event.amount
+            if updatedReserved == 0 {
+                next.savingsGoals[goalIndex].allocations.remove(at: allocIndex)
+            } else {
+                next.savingsGoals[goalIndex].allocations[allocIndex].reservedCents = updatedReserved
+            }
+        case .withdraw:
+            guard let account = next.accounts.first(where: { $0.id == accountID && !$0.isDeleted && !$0.isArchived }),
+                  account.kind.isLiquid,
+                  account.currencyCode == next.savingsGoals[goalIndex].currencyCode else {
+                throw LedgerError.invalid("This account is no longer an active liquid account in \(next.savingsGoals[goalIndex].currencyCode).")
+            }
+            let balance = Int128(next.cashFlowBalance(for: accountID))
+            let currentReserved = Int128(next.reservedAmount(for: accountID))
+            let available = max(Int128(0), balance - currentReserved)
+            guard Int128(event.amount) <= available else {
+                throw LedgerError.invalid("Not enough available balance in \(account.name) to undo this withdrawal.")
+            }
+            next.savingsGoals[goalIndex].events.remove(at: eventIndex)
+            if let allocIndex = next.savingsGoals[goalIndex].allocations.firstIndex(where: { $0.accountID == accountID }) {
+                let updated = Int128(next.savingsGoals[goalIndex].allocations[allocIndex].reservedCents) + Int128(event.amount)
+                guard updated <= Int128(moneyLimit) else {
+                    throw LedgerError.invalid("Undoing this withdrawal exceeds the supported savings goal limit.")
+                }
+                next.savingsGoals[goalIndex].allocations[allocIndex].reservedCents = Int64(updated)
+            } else {
+                next.savingsGoals[goalIndex].allocations.append(GoalAllocation(accountID: accountID, reservedCents: event.amount))
+            }
+            let totalReserved = next.savingsGoals[goalIndex].allocations.reduce(Int128(0)) { $0 + Int128($1.reservedCents) }
+            guard totalReserved <= Int128(moneyLimit) else {
+                throw LedgerError.invalid("Total reserved amount in this savings goal exceeds the supported limit.")
+            }
+            try next.ensureReservesBacked(for: [accountID])
+        case .closeRelease, .closeConsolidate:
+            throw LedgerError.invalid("Close events cannot be undone.")
+        }
+        next.retiredIDs.insert(eventID)
+        next.savingsGoals[goalIndex].revision = UUID()
+        self = next
+    }
+
+    package mutating func closeSavingsGoalToRespectiveAccounts(
+        id: UUID,
+        status: GoalStatus? = nil,
+        date: Date = .now
+    ) throws {
+        var next = self
+        guard let goalIndex = next.savingsGoals.firstIndex(where: { $0.id == id }) else {
+            throw LedgerError.invalid("This savings goal no longer exists.")
+        }
+        guard next.savingsGoals[goalIndex].status == .active else {
+            throw LedgerError.invalid("This savings goal is already closed.")
+        }
+        guard date.timeIntervalSinceReferenceDate.isFinite else {
+            throw LedgerError.invalid("Enter a valid date.")
+        }
+        let resolvedStatus: GoalStatus
+        if let status {
+            guard status != .active else { throw LedgerError.invalid("Choose a closed status.") }
+            resolvedStatus = status
+        } else {
+            resolvedStatus = next.savingsGoals[goalIndex].isGoalReached ? .completed : .cancelled
+        }
+        let released = next.savingsGoals[goalIndex].allocations
+        let saved = next.savingsGoals[goalIndex].savedCents
+        let summary: String
+        if released.isEmpty {
+            summary = "Closed with no reserved funds"
+        } else if released.count == 1 {
+            let name = next.accounts.first(where: { $0.id == released[0].accountID })?.name ?? "account"
+            summary = "Released to \(name)"
+        } else {
+            summary = "Released to \(released.count) accounts"
+        }
+        let effectiveDate = Self.effectiveReleaseDate(date, after: next.savingsGoals[goalIndex].events)
+        next.savingsGoals[goalIndex].finalSavedCents = saved
+        next.savingsGoals[goalIndex].allocations = []
+        next.savingsGoals[goalIndex].status = resolvedStatus
+        next.savingsGoals[goalIndex].closedAt = effectiveDate
+        next.savingsGoals[goalIndex].closedSummary = summary
+        next.savingsGoals[goalIndex].events.append(
+            GoalEvent(kind: .closeRelease, accountID: nil, amount: saved, date: effectiveDate, note: summary, releasedAllocations: released)
+        )
+        next.savingsGoals[goalIndex].revision = UUID()
+        self = next
+    }
+
+    @discardableResult
+    package mutating func closeSavingsGoalToSingleAccount(
+        id: UUID,
+        destinationAccountID: UUID,
+        status: GoalStatus? = nil,
+        date: Date = .now
+    ) throws -> [Purchase] {
+        var next = self
+        guard let goalIndex = next.savingsGoals.firstIndex(where: { $0.id == id }) else {
+            throw LedgerError.invalid("This savings goal no longer exists.")
+        }
+        guard next.savingsGoals[goalIndex].status == .active else {
+            throw LedgerError.invalid("This savings goal is already closed.")
+        }
+        guard date.timeIntervalSinceReferenceDate.isFinite else {
+            throw LedgerError.invalid("Enter a valid date.")
+        }
+        let goalCurrency = next.savingsGoals[goalIndex].currencyCode
+        guard let destination = next.accounts.first(where: {
+            $0.id == destinationAccountID && !$0.isDeleted && !$0.isArchived && $0.currencyCode == goalCurrency
+        }) else {
+            throw LedgerError.invalid("Choose an active destination account in \(goalCurrency).")
+        }
+        let resolvedStatus: GoalStatus
+        if let status {
+            guard status != .active else { throw LedgerError.invalid("Choose a closed status.") }
+            resolvedStatus = status
+        } else {
+            resolvedStatus = next.savingsGoals[goalIndex].isGoalReached ? .completed : .cancelled
+        }
+        let released = next.savingsGoals[goalIndex].allocations
+        let saved = next.savingsGoals[goalIndex].savedCents
+        let goalName = next.savingsGoals[goalIndex].name
+        let transferCategory = next.categories.first(where: { $0.kind == .transfer })?.name ?? "Transfer"
+
+        // Unlock allocations before recording transfers so this goal's own reserves don't block the transfers.
+        next.savingsGoals[goalIndex].allocations = []
+        var createdTransfers: [Purchase] = []
+        for allocation in released where allocation.accountID != destinationAccountID {
+            let transfer = Purchase(
+                kind: .transfer,
+                title: "Goal release: \(goalName)",
+                category: transferCategory,
+                accountID: allocation.accountID,
+                destinationAccountID: destinationAccountID,
+                total: allocation.reservedCents,
+                date: date
+            )
+            next.purchases.append(transfer)
+            createdTransfers.append(transfer)
+        }
+
+        let effectiveDate = Self.effectiveReleaseDate(date, after: next.savingsGoals[goalIndex].events)
+        let summary = released.isEmpty ? "Closed with no reserved funds" : "Released to \(destination.name)"
+        next.savingsGoals[goalIndex].finalSavedCents = saved
+        next.savingsGoals[goalIndex].status = resolvedStatus
+        next.savingsGoals[goalIndex].closedAt = effectiveDate
+        next.savingsGoals[goalIndex].closedSummary = summary
+        next.savingsGoals[goalIndex].events.append(
+            GoalEvent(
+                kind: .closeConsolidate,
+                accountID: destinationAccountID,
+                amount: saved,
+                date: effectiveDate,
+                note: summary,
+                releasedAllocations: released
+            )
+        )
+        next.savingsGoals[goalIndex].revision = UUID()
+        try next.ensureReservesBacked(for: released.map(\.accountID) + [destinationAccountID])
+        self = next
+        return createdTransfers
+    }
+
+    package mutating func releaseReservesAndSavePurchase(
+        _ purchase: Purchase,
+        releases: [(goalID: UUID, accountID: UUID, amount: Int64)],
+        date: Date = .now
+    ) throws {
+        var next = self
+        let label = purchase.title.trimmed.isEmpty ? purchase.category.trimmed : purchase.title.trimmed
+        let note = label.isEmpty ? "Released for transaction" : "Released for \(label)"
+        for release in releases where release.amount > 0 {
+            let existingEvents = next.savingsGoals.first(where: { $0.id == release.goalID })?.events ?? []
+            let releaseDate = Self.effectiveReleaseDate(date, after: existingEvents, accountID: release.accountID)
+            try next.withdrawFromSavingsGoal(
+                goalID: release.goalID,
+                accountID: release.accountID,
+                amount: release.amount,
+                date: releaseDate,
+                note: note
+            )
+        }
+        try next.save(purchase)
+        self = next
+    }
+
+    package mutating func releaseReservesAndSavePurchase(
+        _ purchase: Purchase,
+        accountID: UUID,
+        releases: [(goalID: UUID, amount: Int64)],
+        date: Date = .now
+    ) throws {
+        try releaseReservesAndSavePurchase(
+            purchase,
+            releases: releases.map { (goalID: $0.goalID, accountID: accountID, amount: $0.amount) },
+            date: date
+        )
+    }
+
+    @discardableResult
+    package mutating func releaseReservesAndPostDueOccurrence(
+        scheduleID: UUID,
+        occurrenceDate: Date,
+        overrideAmount: Int64? = nil,
+        overrideDestinationAmount: Int64? = nil,
+        overrideDate: Date? = nil,
+        releases: [(goalID: UUID, accountID: UUID, amount: Int64)],
+        date: Date = .now,
+        calendar: Calendar = .current
+    ) throws -> Purchase {
+        var next = self
+        let title = next.schedules.first(where: { $0.id == scheduleID })?.title.trimmed ?? "scheduled transaction"
+        let note = "Released for \(title)"
+        for release in releases where release.amount > 0 {
+            let existingEvents = next.savingsGoals.first(where: { $0.id == release.goalID })?.events ?? []
+            let releaseDate = Self.effectiveReleaseDate(date, after: existingEvents, accountID: release.accountID)
+            try next.withdrawFromSavingsGoal(
+                goalID: release.goalID,
+                accountID: release.accountID,
+                amount: release.amount,
+                date: releaseDate,
+                note: note
+            )
+        }
+        let purchase = try next.postDueOccurrence(
+            scheduleID: scheduleID,
+            occurrenceDate: occurrenceDate,
+            overrideAmount: overrideAmount,
+            overrideDestinationAmount: overrideDestinationAmount,
+            overrideDate: overrideDate,
+            calendar: calendar
+        )
+        self = next
+        return purchase
     }
 }

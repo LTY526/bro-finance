@@ -67,15 +67,24 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
     public var originalTotal: Int64?
     public var exchangeRate: Double?
     public var destinationTotal: Int64?
+    public var receipts: [ReceiptAttachment]
     // Identifies the original due day even after the posted date or amount is edited.
     var scheduledOccurrence: String?
     var revision: UUID?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, title, category, tags, accountID, destinationAccountID
+        case total, date, shares, splitMethod, repayments
+        case originalCurrency, originalTotal, exchangeRate, destinationTotal
+        case receipts, scheduledOccurrence, revision
+    }
 
     public init(id: UUID = UUID(), kind: Kind = .expense, title: String, category: String,
                 accountID: UUID, destinationAccountID: UUID? = nil, total: Int64, date: Date,
                 shares: [Share] = [], splitMethod: SplitMethod? = nil, repayments: [Repayment] = [],
                 originalCurrency: String? = nil, originalTotal: Int64? = nil,
-                exchangeRate: Double? = nil, destinationTotal: Int64? = nil, tags: [String] = []) {
+                exchangeRate: Double? = nil, destinationTotal: Int64? = nil, tags: [String] = [],
+                receipts: [ReceiptAttachment] = []) {
         self.id = id
         self.kind = kind
         self.title = title
@@ -92,6 +101,30 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
         self.originalTotal = originalTotal
         self.exchangeRate = exchangeRate
         self.destinationTotal = destinationTotal
+        self.receipts = receipts
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        kind = try container.decode(Kind.self, forKey: .kind)
+        title = try container.decode(String.self, forKey: .title)
+        category = try container.decode(String.self, forKey: .category)
+        tags = try container.decodeIfPresent([String].self, forKey: .tags) ?? []
+        accountID = try container.decode(UUID.self, forKey: .accountID)
+        destinationAccountID = try container.decodeIfPresent(UUID.self, forKey: .destinationAccountID)
+        total = try container.decode(Int64.self, forKey: .total)
+        date = try container.decode(Date.self, forKey: .date)
+        shares = try container.decode([Share].self, forKey: .shares)
+        splitMethod = try container.decodeIfPresent(SplitMethod.self, forKey: .splitMethod)
+        repayments = try container.decode([Repayment].self, forKey: .repayments)
+        originalCurrency = try container.decodeIfPresent(String.self, forKey: .originalCurrency)
+        originalTotal = try container.decodeIfPresent(Int64.self, forKey: .originalTotal)
+        exchangeRate = try container.decodeIfPresent(Double.self, forKey: .exchangeRate)
+        destinationTotal = try container.decodeIfPresent(Int64.self, forKey: .destinationTotal)
+        receipts = try container.decodeIfPresent([ReceiptAttachment].self, forKey: .receipts) ?? []
+        scheduledOccurrence = try container.decodeIfPresent(String.self, forKey: .scheduledOccurrence)
+        revision = try container.decodeIfPresent(UUID.self, forKey: .revision)
     }
 
     public static func normalizeTags(_ tags: [String]) -> [String] {
@@ -202,6 +235,9 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
             guard kind == .transfer, (1...moneyLimit).contains(destinationTotal) else {
                 throw LedgerError.invalid("Only transfers can have a positive destination amount within the amount limit.")
             }
+        }
+        for receipt in receipts {
+            try receipt.validate(ids: &ids)
         }
         switch kind {
         case .expense:

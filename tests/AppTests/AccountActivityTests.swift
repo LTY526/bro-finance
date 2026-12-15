@@ -254,4 +254,20 @@ import Testing
     #expect(summary.archivedBalances.last?.displayAmount == 1_000)
     #expect(summary.balances.last?.label == "Credit")
     #expect(summary.balances.last?.owed == 0)
+    #expect(summary.standardBalances.map(\.account) == [bank, card, credit])
+    #expect(summary.investmentBalances.map(\.account) == [fund])
+}
+
+@Test func accountSummaryNetWorthIncludesInvestmentValuationGainsWhileAvailableStaysLiquid() {
+    let bank = Account(name: "Bank", kind: .bank, openingBalance: 10_000)
+    let fund = Account(name: "VOO", kind: .investment, openingBalance: 50_000)
+    let now = Date(timeIntervalSince1970: 1_750_000_000)
+    let val = InvestmentValuation(accountID: fund.id, valueCents: 65_000, date: now, createdAt: now)
+    let summary = AccountSummary(Ledger(accounts: [bank, fund], investmentValuations: [val]))
+
+    #expect(summary.standardBalances.map(\.account) == [bank])
+    #expect(summary.investmentBalances.map(\.account) == [fund])
+    #expect(summary.investmentBalances.first?.balance == 65_000)
+    #expect(summary.available == 10_000)
+    #expect(summary.net == 75_000)
 }

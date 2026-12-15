@@ -53,18 +53,46 @@ struct AccountEditor: View {
         !isNew && model.ledger.hasActivity(for: draft.account.id)
     }
 
+    private var hasReservedSavings: Bool {
+        !isNew && model.ledger.reservedAmount(for: draft.account.id) > 0
+    }
+
+    private var hasInvestmentValuations: Bool {
+        guard !isNew,
+              let stored = model.ledger.accounts.first(where: { $0.id == draft.account.id }) else {
+            return false
+        }
+        return stored.kind == .investment && model.ledger.hasInvestmentValuations(for: stored.id)
+    }
+
+    private var isKindLocked: Bool {
+        hasInvestmentValuations
+    }
+
+    private var selectableKinds: [AccountKind] {
+        hasReservedSavings ? AccountKind.allCases.filter(\.isLiquid) : AccountKind.allCases
+    }
+
     var body: some View {
         NavigationStack {
             Form {
                 Section {
                     TextField("Account name", text: $draft.account.name)
                         .accessibilityIdentifier("account.name")
-                    Picker("Type", selection: $draft.account.kind) {
-                        ForEach(AccountKind.allCases, id: \.self) { kind in
-                            Label(kind.title, systemImage: kind.icon).tag(kind)
+                    if isKindLocked {
+                        LabeledContent("Type") {
+                            Label(draft.account.kind.title, systemImage: draft.account.kind.icon)
+                                .foregroundStyle(.secondary)
                         }
+                        .accessibilityIdentifier("account.type")
+                    } else {
+                        Picker("Type", selection: $draft.account.kind) {
+                            ForEach(selectableKinds, id: \.self) { kind in
+                                Label(kind.title, systemImage: kind.icon).tag(kind)
+                            }
+                        }
+                        .accessibilityIdentifier("account.type")
                     }
-                    .accessibilityIdentifier("account.type")
                     if isCurrencyLocked {
                         LabeledContent("Currency", value: draft.account.currencyCode)
                             .accessibilityIdentifier("account.currency")
@@ -77,8 +105,16 @@ struct AccountEditor: View {
                         .accessibilityIdentifier("account.currency")
                     }
                 } footer: {
-                    if isCurrencyLocked {
-                        Text("Currency is locked while this account has transactions, repayments or schedules.")
+                    if hasInvestmentValuations && isCurrencyLocked {
+                        Text("Type and currency are locked while this account has investment valuations.")
+                    } else if hasInvestmentValuations {
+                        Text("Type is locked while this account has investment valuations.")
+                    } else if hasReservedSavings && isCurrencyLocked {
+                        Text("Account type is limited to liquid accounts while funds are reserved in savings goals. Currency is locked while this account has activity.")
+                    } else if hasReservedSavings {
+                        Text("Account type is limited to liquid accounts while funds are reserved in savings goals.")
+                    } else if isCurrencyLocked {
+                        Text("Currency is locked while this account has transactions, repayments, schedules, savings goals or investment valuations.")
                     }
                 }
                 .listRowBackground(Color.financeCard)
@@ -136,7 +172,9 @@ struct AccountEditor: View {
                         .disabled(!canDelete)
                         .accessibilityIdentifier("account.delete")
                     } footer: {
-                        if canDelete {
+                        if hasReservedSavings {
+                            Text("Release or withdraw reserved savings goals before archiving or deleting this account.")
+                        } else if canDelete {
                             Text("Past transactions using this account will remain in your history.")
                         } else {
                             Text("Keep at least one active account.")
