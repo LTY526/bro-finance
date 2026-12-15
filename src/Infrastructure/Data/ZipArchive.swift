@@ -107,7 +107,8 @@ public enum ZipArchive {
         }
 
         var unixFileType: UInt16? {
-            guard (versionMadeBy >> 8) == 3 else { return nil }
+            let hostOS = versionMadeBy >> 8
+            guard hostOS == 3 || hostOS == 19 else { return nil }
             let mode = UInt16((externalAttributes >> 16) & 0xFFFF)
             let fileType = mode & 0o170_000
             return fileType == 0 ? nil : fileType
@@ -465,6 +466,7 @@ public enum ZipArchive {
         let records = try readCentralDirectory(from: handle, fileSize: fileSize, limits: limits)
         var seenFilePaths = Set<String>()
         var seenDirectoryPaths = Set<String>()
+        var seenImplicitDirectoryPaths = Set<String>()
         var cumulativeUncompressed: Int64 = 0
         var extractedPaths: [String] = []
 
@@ -496,6 +498,10 @@ public enum ZipArchive {
 
             try validateArchivePath(record.name, allowDirectory: record.isDirectory)
             let normalizedKey = record.name.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+            let ancestorKeys = ancestorDirectoryKeys(of: normalizedKey)
+            if ancestorKeys.contains(where: { seenFilePaths.contains($0) }) {
+                throw ZipArchiveError.duplicateEntry(record.name)
+            }
             if record.isDirectory {
                 guard !seenFilePaths.contains(normalizedKey),
                       seenDirectoryPaths.insert(normalizedKey).inserted else {
@@ -503,8 +509,12 @@ public enum ZipArchive {
                 }
             } else {
                 guard !seenDirectoryPaths.contains(normalizedKey),
+                      !seenImplicitDirectoryPaths.contains(normalizedKey),
                       seenFilePaths.insert(normalizedKey).inserted else {
                     throw ZipArchiveError.duplicateEntry(record.name)
+                }
+                for ancestor in ancestorKeys {
+                    seenImplicitDirectoryPaths.insert(ancestor)
                 }
             }
 
@@ -549,6 +559,19 @@ public enum ZipArchive {
         }
 
         return extractedPaths
+    }
+
+    private static func ancestorDirectoryKeys(of normalizedKey: String) -> [String] {
+        let components = normalizedKey.split(separator: "/")
+        guard components.count > 1 else { return [] }
+        var ancestors: [String] = []
+        ancestors.reserveCapacity(components.count - 1)
+        var current = ""
+        for idx in 0..<(components.count - 1) {
+            current = current.isEmpty ? String(components[idx]) : current + "/" + components[idx]
+            ancestors.append(current)
+        }
+        return ancestors
     }
 
     private static func readCentralDirectory(
@@ -727,7 +750,7 @@ public enum ZipArchive {
 
         let fm = FileManager.default
         if fm.fileExists(atPath: destinationURL.path) {
-            try fm.removeItem(at: destinationURL)
+            throw ZipArchiveError.duplicateEntry(record.name)
         }
         guard fm.createFile(atPath: destinationURL.path, contents: nil) else {
             throw ZipArchiveError.ioError("Unable to create extracted file for '\(record.name)'.")

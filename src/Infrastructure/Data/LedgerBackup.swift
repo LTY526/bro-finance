@@ -441,11 +441,15 @@ public struct LedgerBackup: Codable, Sendable {
             }
             prepared.cleanup()
         } catch {
-            // Rollback live Receipts directory to its exact pre-restore state.
-            if installedIncoming || fm.fileExists(atPath: liveReceiptsDir.path) {
+            // Rollback live Receipts directory to its exact pre-restore state without
+            // ever deleting an untouched live directory if staging/backup failed before swap.
+            if installedIncoming, fm.fileExists(atPath: liveReceiptsDir.path) {
                 try? fm.removeItem(at: liveReceiptsDir)
             }
             if movedLiveToBackup, fm.fileExists(atPath: backupReceiptsDir.path) {
+                if fm.fileExists(atPath: liveReceiptsDir.path) {
+                    try? fm.removeItem(at: liveReceiptsDir)
+                }
                 try? fm.moveItem(at: backupReceiptsDir, to: liveReceiptsDir)
             }
             if fm.fileExists(atPath: incomingReceiptsDir.path) {

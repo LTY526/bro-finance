@@ -604,6 +604,12 @@ private struct DocumentImportPicker: UIViewControllerRepresentable {
                 let stageDir = fm.temporaryDirectory
                     .appendingPathComponent("bro-finance-picked-\(UUID().uuidString)", isDirectory: true)
                 try fm.createDirectory(at: stageDir, withIntermediateDirectories: true)
+                var handedOff = false
+                defer {
+                    if !handedOff {
+                        try? fm.removeItem(at: stageDir)
+                    }
+                }
                 let stagedFileURL = stageDir.appendingPathComponent(
                     url.lastPathComponent.isEmpty ? "backup" : url.lastPathComponent
                 )
@@ -616,14 +622,13 @@ private struct DocumentImportPicker: UIViewControllerRepresentable {
                     }
                 }
                 if let coordinatorError {
-                    try? fm.removeItem(at: stageDir)
                     throw coordinatorError
                 }
                 guard let copyResult else {
-                    try? fm.removeItem(at: stageDir)
                     throw LedgerBackupError.unreadable
                 }
                 let finalURL = try copyResult.get()
+                handedOff = true
                 onPick(.success(finalURL))
             } catch {
                 onPick(.failure(error))

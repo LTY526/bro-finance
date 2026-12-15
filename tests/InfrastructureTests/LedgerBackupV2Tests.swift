@@ -779,3 +779,68 @@ private final class FailingPurchaseStore: PurchaseStore {
     #expect(lines.count == 2)
     #expect(lines[1] == "2025-12-15,expense,Quick Snack,Uncategorized,Bank,USD,3.25,,,,,,3.25,shortcut")
 }
+
+@Test func zipFileAndImplicitDirectoryCollisionIsRejected() throws {
+    try withTempDir { dir in
+        let validLedgerJSON = try LedgerBackup.exportJSON(Ledger(accounts: [Account(name: "Cash", kind: .cash)]))
+
+        // Case 1: file inside implicit directory followed by file with same path as that directory
+        let zip1 = dir.appendingPathComponent("collision-1.zip")
+        try buildRawZIP(
+            entries: [
+                RawZipEntrySpec(name: "ledger.json", payload: validLedgerJSON),
+                RawZipEntrySpec(name: "Receipts/2026/12/a.jpg", payload: Data("img".utf8)),
+                RawZipEntrySpec(name: "Receipts/2026/12", payload: Data("clobber".utf8))
+            ],
+            to: zip1
+        )
+        #expect(throws: LedgerBackupError.self) {
+            _ = try LedgerBackup.prepareRestore(from: zip1, stagingParentDirectory: dir)
+        }
+
+        // Case 2: reverse order — file first, then nested file under it
+        let zip2 = dir.appendingPathComponent("collision-2.zip")
+        try buildRawZIP(
+            entries: [
+                RawZipEntrySpec(name: "ledger.json", payload: validLedgerJSON),
+                RawZipEntrySpec(name: "Receipts/2026/12", payload: Data("file".utf8)),
+                RawZipEntrySpec(name: "Receipts/2026/12/a.jpg", payload: Data("img".utf8))
+            ],
+            to: zip2
+        )
+        #expect(throws: LedgerBackupError.self) {
+            _ = try LedgerBackup.prepareRestore(from: zip2, stagingParentDirectory: dir)
+        }
+    }
+}
+
+@Test func preSwapStagingFailurePreservesUntouchedLiveReceipts() throws {
+    try withTempDir { dir in
+        let sourceDocs = dir.appendingPathComponent("src-docs", isDirectory: true)
+        let fixture = try v2FullFixture(receiptsRoot: sourceDocs)
+        let zipURL = dir.appendingPathComponent("backup.zip")
+        try LedgerBackup.exportZIP(fixture.ledger, receiptsRootDirectory: sourceDocs, to: zipURL)
+
+        let liveDocs = dir.appendingPathComponent("LiveDocs", isDirectory: true)
+        let existingReceipt = liveDocs.appendingPathComponent("Receipts/2025/01/precious.jpg")
+        try FileManager.default.createDirectory(at: existingReceipt.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let existingBytes = Data("precious-receipt".utf8)
+        try existingBytes.write(to: existingReceipt)
+
+        let ledgerURL = dir.appendingPathComponent("ledger.json")
+        let session = try LedgerSession(store: LocalPurchaseStore(url: ledgerURL), initial: Ledger(accounts: [Account(name: "Existing", kind: .bank)]))
+        let prepared = try LedgerBackup.prepareRestore(from: zipURL, stagingParentDirectory: dir)
+        defer { prepared.cleanup() }
+
+        // Make liveDocs read-only so staging copyItem fails before liveReceiptsDir is moved to backup.
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: liveDocs.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: liveDocs.path) }
+
+        #expect(throws: Error.self) {
+            try LedgerBackup.applyRestore(prepared, into: session, receiptsRootDirectory: liveDocs)
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: liveDocs.path)
+        #expect(try Data(contentsOf: existingReceipt) == existingBytes)
+        #expect(session.ledger.accounts.first?.name == "Existing")
+    }
+}
