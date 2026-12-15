@@ -22,6 +22,9 @@ struct AccountsView: View {
             ) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     metric("Available", summary.available)
+                    if (summary.reserved ?? 0) > 0 {
+                        metric("Reserved", summary.reserved)
+                    }
                     metric("Debt", summary.debt)
                 }
             }
@@ -118,12 +121,19 @@ struct AccountsView: View {
         let type = account.kind.isLiability ? item.label : account.kind.title
         let details = [type, account.institution].compactMap { $0 }.joined(separator: " · ")
         let ending = account.last4.map { " ···\($0)" } ?? ""
+        let reservedSuffix = item.reserved > 0
+            ? " · Reserved \(privacy.mask(MoneyInput.display(item.reserved, currency: item.currencyCode)))"
+            : ""
+        let accessibleReservedSuffix = item.reserved > 0
+            ? " · Reserved \(privacy.accessibilityAmount(MoneyInput.display(item.reserved, currency: item.currencyCode)))"
+            : ""
         return NavigationLink {
             AccountHistoryView(accountID: item.id)
         } label: {
             TransactionRow(
                 title: Text(account.name),
-                subtitle: Text(details + ending),
+                subtitle: Text(details + ending + reservedSuffix)
+                    .accessibilityLabel(Text(details + ending + accessibleReservedSuffix)),
                 amount: privacy.amountText(MoneyInput.display(item.displayAmount, currency: item.currencyCode)),
                 systemImage: account.kind.icon
             )
@@ -221,6 +231,8 @@ private struct AccountHistoryView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
     @State private var editing = false
+    @State private var undoingMovement: GoalMovement?
+    @State private var movementError: String?
 
     var body: some View {
         if let account = model.ledger.accounts.first(where: { $0.id == accountID && !$0.isDeleted }) {
@@ -235,19 +247,7 @@ private struct AccountHistoryView: View {
                     badge: summary.currencyCode,
                     systemImage: account.kind.icon
                 ) {
-                    HStack {
-                        Text(account.kind.title)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.75))
-                        Spacer(minLength: 4)
-                        if summary.isForeign {
-                            privacy.amountText("≈ \(model.money(baseEquivalent))")
-                                .font(.subheadline.weight(.semibold))
-                                .monospacedDigit()
-                                .minimumScaleFactor(0.75)
-                                .lineLimit(1)
-                        }
-                    }
+                    accountHeroFooter(account: account, summary: summary, baseEquivalent: baseEquivalent)
                 }
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
@@ -256,25 +256,13 @@ private struct AccountHistoryView: View {
                     if entries.isEmpty {
                         if search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             ContentUnavailableView("No activity yet", systemImage: "list.bullet.rectangle",
-                                description: Text("Purchases and repayments will appear here."))
+                                description: Text("Purchases, repayments and pot movements will appear here."))
                         } else {
                             ContentUnavailableView.search(text: search)
                         }
                     }
                     ForEach(entries.enumerated(), id: \.element.id) { index, entry in
-                        let formattedAmount = MoneyInput.display(entry.amount, currency: entry.currencyCode)
-                        NavigationLink {
-                            PurchaseDetailView(purchaseID: entry.purchaseID)
-                        } label: {
-                            TransactionRow(
-                                title: Text(entry.title),
-                                subtitle: Text(entry.subtitle),
-                                amount: privacy.amountText(entry.amount > 0 ? "+\(formattedAmount)" : formattedAmount),
-                                systemImage: entry.amount > 0 ? "arrow.down.left" : CategoryCatalog.icon(for: entry.category, in: model.ledger, kind: .expense)
-                            )
-                            .registryTone(entry.amount > 0 ? .positive : .negative)
-                        }
-                        .accessibilityIdentifier("account.entry.\(index)")
+                        activityRow(entry: entry, index: index)
                     }
                 }
                 .listRowBackground(Color.financeCard)
@@ -282,7 +270,7 @@ private struct AccountHistoryView: View {
             .scrollContentBackground(.hidden)
             .background(Color.financePaper)
             .navigationTitle(account.name)
-            .searchable(text: $search, prompt: "Purchase, friend or category")
+            .searchable(text: $search, prompt: "Purchase, friend, goal or category")
             .toolbar {
                 Button("Edit") { editing = true }
                     .accessibilityIdentifier("account.edit")
@@ -292,6 +280,123 @@ private struct AccountHistoryView: View {
                     dismiss()
                 }
             }
+            .alert(
+                "Undo this movement?",
+                isPresented: Binding(
+                    get: { undoingMovement != nil },
+                    set: { if !$0 { undoingMovement = nil } }
+                ),
+                presenting: undoingMovement
+            ) { movement in
+                Button("Undo", role: .destructive) {
+                    do {
+                        try model.deleteGoalMovement(goalID: movement.goalID, eventID: movement.id)
+                    } catch {
+                        movementError = error.localizedDescription
+                    }
+                }
+                .accessibilityIdentifier("account.undoGoalMovementConfirm")
+                Button("Cancel", role: .cancel) {}
+            } message: { movement in
+                Text(movement.kind == .goalReserve
+                    ? "This reverses the top-up from \(movement.accountName) and unlocks the reserved amount."
+                    : "This reverses the withdrawal and reserves the amount back into \(movement.goalName).")
+            }
+            .alert(
+                "Couldn’t undo movement",
+                isPresented: Binding(
+                    get: { movementError != nil },
+                    set: { if !$0 { movementError = nil } }
+                )
+            ) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(movementError ?? "")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func accountHeroFooter(account: Account, summary: AccountBalance, baseEquivalent: Int64) -> some View {
+        if summary.reserved > 0 {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                heroMetric("Available", MoneyInput.display(summary.available, currency: summary.currencyCode))
+                heroMetric("Reserved", MoneyInput.display(summary.reserved, currency: summary.currencyCode))
+                if summary.isForeign {
+                    heroMetric("Base", "≈ \(model.money(baseEquivalent))")
+                }
+            }
+        } else {
+            HStack {
+                Text(account.kind.title)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.75))
+                Spacer(minLength: 4)
+                if summary.isForeign {
+                    privacy.amountText("≈ \(model.money(baseEquivalent))")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .minimumScaleFactor(0.75)
+                        .lineLimit(1)
+                }
+            }
+        }
+    }
+
+    private func heroMetric(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.white.opacity(0.75))
+            privacy.amountText(value)
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+                .contentTransition(.numericText())
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func activityRow(entry: AccountActivity, index: Int) -> some View {
+        if let movement = entry.goalMovement {
+            NavigationLink {
+                SavingsGoalDetailView(goalID: movement.goalID)
+            } label: {
+                GoalMovementRow(movement: movement)
+                    .padding(.vertical, 2)
+            }
+            .accessibilityIdentifier("account.entry.\(index)")
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                if movement.isGoalActive {
+                    Button("Undo", systemImage: "arrow.uturn.backward", role: .destructive) {
+                        undoingMovement = movement
+                    }
+                    .accessibilityIdentifier("account.undoGoalMovement.\(index)")
+                }
+            }
+            .contextMenu {
+                if movement.isGoalActive {
+                    Button("Undo movement", systemImage: "arrow.uturn.backward", role: .destructive) {
+                        undoingMovement = movement
+                    }
+                }
+            }
+        } else {
+            let formattedAmount = MoneyInput.display(entry.amount, currency: entry.currencyCode)
+            NavigationLink {
+                PurchaseDetailView(purchaseID: entry.purchaseID)
+            } label: {
+                TransactionRow(
+                    title: Text(entry.title),
+                    subtitle: Text(entry.subtitle),
+                    amount: privacy.amountText(entry.amount > 0 ? "+\(formattedAmount)" : formattedAmount),
+                    systemImage: entry.amount > 0 ? "arrow.down.left" : CategoryCatalog.icon(for: entry.category, in: model.ledger, kind: .expense)
+                )
+                .registryTone(entry.amount > 0 ? .positive : .negative)
+            }
+            .accessibilityIdentifier("account.entry.\(index)")
         }
     }
 }

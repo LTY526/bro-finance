@@ -51,4 +51,12 @@ extension LedgerSession {
     func accountName(_ id: UUID) -> String {
         ledger.accounts.first(where: { $0.id == id })?.name ?? "Unknown account"
     }
+
+    func availableBalance(for accountID: UUID) -> Int64 {
+        ledger.availableBalance(for: accountID)
+    }
+
+    func goalName(_ id: UUID) -> String {
+        ledger.savingsGoals.first(where: { $0.id == id })?.name ?? "Savings goal"
+    }
 }
