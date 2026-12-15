@@ -377,8 +377,20 @@ private final class HistoryMemoryStore: PurchaseStore {
     #expect(sgdSeries.currencyCode == "SGD")
     #expect(sgdSeries.points.last?.primaryValue == 9_000)
 
-    // Single-currency combined ledger sets isMultiCurrencyCombined = false.
+    // Single-currency combined ledger matching base currency sets isMultiCurrencyCombined = false.
     let singleLedger = Ledger(accounts: [myrBank], currencyCode: "MYR")
     let singleCombined = singleLedger.balanceHistory(accountID: nil, granularity: .month, asOf: asOf, calendar: cal)
     #expect(singleCombined.isMultiCurrencyCombined == false)
+
+    // Combined ledger whose only visible account is foreign still converts at current FX rates.
+    let foreignOnlyLedger = Ledger(
+        accounts: [sgdWallet],
+        purchases: [expenseSGD],
+        currencyCode: "MYR",
+        exchangeRates: ["SGD": 3.5]
+    )
+    let foreignCombined = foreignOnlyLedger.balanceHistory(accountID: nil, granularity: .month, asOf: asOf, calendar: cal)
+    #expect(foreignCombined.isMultiCurrencyCombined == true)
+    #expect(foreignCombined.currencyCode == "MYR")
+    #expect(foreignCombined.points.last?.primaryValue == 31_500)
 }

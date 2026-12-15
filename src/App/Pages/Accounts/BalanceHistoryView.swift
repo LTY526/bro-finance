@@ -3,6 +3,7 @@ import Charts
 import Domain
 import Foundation
 import SwiftUI
+import UIKit
 
 struct BalanceHistoryView: View {
     enum DetailTab: String, CaseIterable, Hashable {
@@ -544,24 +545,37 @@ private struct HistoryChartCard: View {
         }
         .chartOverlay { proxy in
             GeometryReader { geo in
+                let resolveIndex: (CGPoint) -> Int? = { location in
+                    guard let plotFrame = proxy.plotFrame, !visiblePoints.isEmpty else { return nil }
+                    let frame = geo[plotFrame]
+                    guard frame.width > 0 else { return nil }
+                    let xPos = min(max(0, location.x - frame.origin.x), frame.width)
+                    guard let rawX = proxy.value(atX: xPos, as: Double.self) else { return nil }
+                    return min(max(firstIdx, Int(rawX.rounded())), lastIdx)
+                }
+
                 Rectangle()
                     .fill(.clear)
                     .contentShape(Rectangle())
                     .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { value in
-                                guard let plotFrame = proxy.plotFrame, !visiblePoints.isEmpty else { return }
-                                let frame = geo[plotFrame]
-                                guard frame.width > 0 else { return }
-                                let xPos = min(max(0, value.location.x - frame.origin.x), frame.width)
-                                if let rawX = proxy.value(atX: xPos, as: Double.self) {
-                                    let snapped = Int(rawX.rounded())
-                                    let clamped = min(max(firstIdx, snapped), lastIdx)
-                                    onScrubChanged(clamped)
+                        HorizontalChartScrubGesture(
+                            onChanged: { location in
+                                if let index = resolveIndex(location) {
+                                    onScrubChanged(index)
                                 }
-                            }
-                            .onEnded { _ in
+                            },
+                            onEnded: {
                                 onScrubEnded()
+                            }
+                        )
+                    )
+                    .simultaneousGesture(
+                        SpatialTapGesture()
+                            .onEnded { value in
+                                if let index = resolveIndex(value.location) {
+                                    onScrubChanged(index)
+                                    onScrubEnded()
+                                }
                             }
                     )
             }
@@ -980,6 +994,42 @@ private struct HistoryTransactionsSection: View {
                 }
             }
             .registrySurface()
+        }
+    }
+}
+
+private struct HorizontalChartScrubGesture: UIGestureRecognizerRepresentable {
+    var onChanged: (CGPoint) -> Void
+    var onEnded: () -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let recognizer = UIPanGestureRecognizer()
+        recognizer.maximumNumberOfTouches = 1
+        recognizer.delegate = context.coordinator
+        return recognizer
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        switch recognizer.state {
+        case .began, .changed:
+            let point = context.converter.location(in: .local)
+            onChanged(point)
+        case .ended, .cancelled, .failed:
+            onEnded()
+        default:
+            break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+            let velocity = pan.velocity(in: pan.view)
+            return abs(velocity.x) > abs(velocity.y)
         }
     }
 }

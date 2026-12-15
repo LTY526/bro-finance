@@ -251,7 +251,7 @@ public extension Ledger {
         } else {
             scopedAccounts = visibleAccounts
             seriesCurrency = currencyCode
-            isMultiCurrencyCombined = Set(scopedAccounts.map(\.currencyCode)).count > 1
+            isMultiCurrencyCombined = scopedAccounts.contains { $0.currencyCode != seriesCurrency }
         }
 
         let scopedIDs = Set(scopedAccounts.map(\.id))
