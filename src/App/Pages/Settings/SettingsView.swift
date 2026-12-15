@@ -49,6 +49,15 @@ struct SettingsView: View {
             .accessibilityIdentifier("settings.appearance")
             .listRowBackground(Color.financeCard)
 
+            NavigationLink {
+                ReceiptsGalleryView()
+            } label: {
+                let receiptCount = model.ledger.purchases.reduce(0) { $0 + $1.receipts.count }
+                LabeledContent("Receipts Gallery", value: receiptCount == 0 ? "None" : "\(receiptCount)")
+            }
+            .accessibilityIdentifier("settings.receiptsGallery")
+            .listRowBackground(Color.financeCard)
+
             Section {
                 Picker("Month start day", selection: Binding(
                     get: { model.ledger.monthStartDay },
@@ -666,7 +675,10 @@ private struct BackupPresentations: ViewModifier {
                     Button("OK", role: .cancel) {}
                 case .confirmClear:
                     Button("Clear transactions", role: .destructive) {
-                        backup.perform { try model.clearTransactions() }
+                        backup.perform {
+                            try model.clearTransactions()
+                            ReceiptFileStore.shared.deleteAllReceipts()
+                        }
                     }
                     .accessibilityIdentifier("settings.clearTransactionsConfirm")
                     Button("Cancel", role: .cancel) {}
@@ -677,7 +689,10 @@ private struct BackupPresentations: ViewModifier {
                     Button("Cancel", role: .cancel) {}
                 case .confirmResetStep2:
                     Button("Reset all data", role: .destructive) {
-                        backup.perform { try model.replaceLedger(AppModel.freshLedger(currency: model.currencyCode)) }
+                        backup.perform {
+                            try model.replaceLedger(AppModel.freshLedger(currency: model.currencyCode))
+                            ReceiptFileStore.shared.deleteAllReceipts()
+                        }
                     }
                     Button("Cancel", role: .cancel) {}
                 case .error:
@@ -690,7 +705,7 @@ private struct BackupPresentations: ViewModifier {
                 case .restored(let summary):
                     Text(summary)
                 case .confirmClear:
-                    Text("Delete all transactions, splits, repayments, and savings goal allocations and movements. Active savings goals, accounts, opening balances, schedules, categories and settings will stay.")
+                    Text("Delete all transactions, receipts, splits, repayments, savings goal allocations and movements, and investment valuations. Active savings goals, accounts, opening balances, schedules, categories and settings will stay.")
                 case .confirmResetStep1:
                     Text("This will delete all accounts, transactions, schedules, categories and exchange rates. Export a backup first if you want to keep them.")
                 case .confirmResetStep2:

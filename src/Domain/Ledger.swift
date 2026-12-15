@@ -259,7 +259,7 @@ public struct Ledger: Codable, Sendable, Equatable {
         monthStartDay = day
     }
 
-    package func validate() throws {
+    public func validate() throws {
         try Self.validateMonthStartDay(monthStartDay)
         try CategoryGroupDefinition.validate(categories)
         guard Self.supportedCurrencies.contains(currencyCode) else { throw LedgerError.invalid("Choose a supported currency.") }

@@ -260,3 +260,148 @@ import Testing
     let purchase = Purchase(title: "Lunch", category: "Food", accountID: UUID(), total: 100, date: .now, tags: raw)
     #expect(purchase.tags == expected)
 }
+
+@Test func receiptAttachmentCodableAndLegacyPurchaseDecoding() throws {
+    let date = Date(timeIntervalSince1970: 1_797_310_222)
+    let jpg = ReceiptAttachment(
+        relativePath: "Receipts/2026/12/20261215-143022-a1b2c3d4.jpg",
+        fileName: "lunch.jpg",
+        mimeType: "image/jpeg",
+        byteSize: 42_000,
+        createdAt: date
+    )
+    let pdf = ReceiptAttachment(
+        relativePath: "Receipts/2026/12/20261215-143023-e5f60708.pdf",
+        fileName: "invoice.pdf",
+        mimeType: "application/pdf",
+        byteSize: 98_000,
+        createdAt: date
+    )
+
+    #expect(jpg.isPDF == false)
+    #expect(jpg.contentType == "image/jpeg")
+    #expect(jpg.monthSectionKey() == "2026 / 12")
+    #expect(pdf.isPDF == true)
+    #expect(pdf.contentType == "application/pdf")
+
+    let purchase = Purchase(
+        title: "Lunch",
+        category: "Food",
+        accountID: UUID(),
+        total: 2_500,
+        date: date,
+        receipts: [jpg, pdf]
+    )
+    let encoded = try JSONEncoder().encode(purchase)
+    let decoded = try JSONDecoder().decode(Purchase.self, from: encoded)
+    #expect(decoded == purchase)
+    #expect(decoded.receipts == [jpg, pdf])
+
+    // Legacy v0.1.5 JSON without a "receipts" key decodes cleanly to [].
+    var rawObject = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+    rawObject.removeValue(forKey: "receipts")
+    let legacyData = try JSONSerialization.data(withJSONObject: rawObject)
+    let legacyDecoded = try JSONDecoder().decode(Purchase.self, from: legacyData)
+    #expect(legacyDecoded.receipts.isEmpty)
+}
+
+@Test func receiptAttachmentValidationRejectsTraversalAndInvalidMetadata() throws {
+    let bank = Account(name: "Bank", kind: .bank)
+    let wallet = Account(name: "Wallet", kind: .wallet)
+    let validDate = Date(timeIntervalSince1970: 1_797_310_222)
+
+    let validReceipt = ReceiptAttachment(
+        relativePath: "Receipts/2026/12/20261215-143022-a1b2c3d4.jpg",
+        fileName: "20261215-143022-a1b2c3d4.jpg",
+        mimeType: "image/jpeg",
+        byteSize: 12_345,
+        createdAt: validDate
+    )
+
+    // Valid on expense, income, and transfer.
+    let validLedger = Ledger(
+        accounts: [bank, wallet],
+        purchases: [
+            Purchase(kind: .expense, title: "Coffee", category: "Food", accountID: bank.id, total: 500, date: validDate, receipts: [validReceipt]),
+            Purchase(kind: .income, title: "Rebate", category: "Salary", accountID: bank.id, total: 1000, date: validDate, receipts: [
+                ReceiptAttachment(relativePath: "Receipts/2026/12/20261215-143023-11223344.pdf", fileName: "rebate.pdf", mimeType: "application/pdf", byteSize: 512, createdAt: validDate)
+            ]),
+            Purchase(kind: .transfer, title: "Move", category: "Transfer", accountID: bank.id, destinationAccountID: wallet.id, total: 2000, date: validDate, receipts: [
+                ReceiptAttachment(relativePath: "Receipts/2026/12/20261215-143024-55667788.jpg", fileName: "slip.jpg", mimeType: "image/jpeg", byteSize: 2048, createdAt: validDate)
+            ])
+        ]
+    )
+    try validLedger.validate()
+
+    // Invalid relative paths must be rejected on expense, income, and transfer alike.
+    let badPaths = [
+        "",
+        "../secret.jpg",
+        "Receipts/../secret.jpg",
+        "Receipts/2026/../../etc/passwd",
+        "/Receipts/2026/12/a.jpg",
+        "Documents/Receipts/2026/12/a.jpg",
+        "Receipts/",
+        "Receipts//a.jpg",
+        "Receipts/./a.jpg",
+        "Receipts\\2026\\a.jpg"
+    ]
+    for badPath in badPaths {
+        #expect(ReceiptAttachment.isValidRelativePath(badPath) == false)
+        let bad = ReceiptAttachment(
+            relativePath: badPath,
+            fileName: "receipt.jpg",
+            mimeType: "image/jpeg",
+            byteSize: 100,
+            createdAt: validDate
+        )
+        let expenseLedger = Ledger(
+            accounts: [bank],
+            purchases: [Purchase(title: "Bad", category: "Food", accountID: bank.id, total: 100, date: validDate, receipts: [bad])]
+        )
+        #expect(throws: LedgerError.self) { try expenseLedger.validate() }
+
+        let incomeLedger = Ledger(
+            accounts: [bank],
+            purchases: [Purchase(kind: .income, title: "Bad", category: "Salary", accountID: bank.id, total: 100, date: validDate, receipts: [bad])]
+        )
+        #expect(throws: LedgerError.self) { try incomeLedger.validate() }
+
+        let transferLedger = Ledger(
+            accounts: [bank, wallet],
+            purchases: [Purchase(kind: .transfer, title: "Bad", category: "Transfer", accountID: bank.id, destinationAccountID: wallet.id, total: 100, date: validDate, receipts: [bad])]
+        )
+        #expect(throws: LedgerError.self) { try transferLedger.validate() }
+    }
+
+    // Duplicate receipt IDs within a purchase or across purchases must be rejected.
+    let duplicateSamePurchase = Ledger(
+        accounts: [bank],
+        purchases: [Purchase(title: "Dup", category: "Food", accountID: bank.id, total: 100, date: validDate, receipts: [validReceipt, validReceipt])]
+    )
+    #expect(throws: LedgerError.self) { try duplicateSamePurchase.validate() }
+
+    let duplicateAcrossPurchases = Ledger(
+        accounts: [bank],
+        purchases: [
+            Purchase(title: "One", category: "Food", accountID: bank.id, total: 100, date: validDate, receipts: [validReceipt]),
+            Purchase(title: "Two", category: "Food", accountID: bank.id, total: 100, date: validDate, receipts: [validReceipt])
+        ]
+    )
+    #expect(throws: LedgerError.self) { try duplicateAcrossPurchases.validate() }
+
+    // Bad metadata (empty filename, path separator in filename, negative byteSize, empty mimeType).
+    let invalidMetadata: [ReceiptAttachment] = [
+        ReceiptAttachment(relativePath: "Receipts/2026/12/a.jpg", fileName: "  ", mimeType: "image/jpeg", byteSize: 10, createdAt: validDate),
+        ReceiptAttachment(relativePath: "Receipts/2026/12/a.jpg", fileName: "../a.jpg", mimeType: "image/jpeg", byteSize: 10, createdAt: validDate),
+        ReceiptAttachment(relativePath: "Receipts/2026/12/a.jpg", fileName: "a.jpg", mimeType: "  ", byteSize: 10, createdAt: validDate),
+        ReceiptAttachment(relativePath: "Receipts/2026/12/a.jpg", fileName: "a.jpg", mimeType: "image/jpeg", byteSize: -1, createdAt: validDate)
+    ]
+    for bad in invalidMetadata {
+        let ledger = Ledger(
+            accounts: [bank],
+            purchases: [Purchase(title: "Bad", category: "Food", accountID: bank.id, total: 100, date: validDate, receipts: [bad])]
+        )
+        #expect(throws: LedgerError.self) { try ledger.validate() }
+    }
+}
