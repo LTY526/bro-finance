@@ -261,6 +261,7 @@ private struct RepaymentForm: View {
             Text(share.name)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)
+                .lineLimit(1)
 
             Text("·")
                 .foregroundStyle(.tertiary)
@@ -268,6 +269,7 @@ private struct RepaymentForm: View {
             Text(remaining > 0 ? "Pending \(MoneyInput.symbolDisplay(remaining, currency: purchaseCurrency))" : "Paid in full")
                 .font(.caption.weight(.medium))
                 .foregroundStyle(remaining > 0 ? .secondary : Color.financeAccent)
+                .lineLimit(1)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 7)
@@ -366,6 +368,7 @@ private struct RepaymentForm: View {
         return Button {
             TrayHaptics.shared.selection()
             calculator.press(.equals)
+            editingFXRate = false
             prepareFXInput()
             withAnimation(.snappy(duration: 0.2)) {
                 activeTray = .conversion
@@ -611,10 +614,10 @@ private struct RepaymentForm: View {
                 DatePicker("Date", selection: $date, displayedComponents: .date)
                     .datePickerStyle(.wheel)
                     .labelsHidden()
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.bottom, styleDebug.trayBottomPadding)
                     .frame(height: styleDebug.trayHeight)
                     .clipped()
-                    .padding(.bottom, styleDebug.trayBottomPadding)
             }
             .background {
                 Color.financeCard
@@ -789,6 +792,7 @@ private struct RepaymentForm: View {
         let target = traySequence[targetIndex]
         if target == .conversion {
             calculator.press(.equals)
+            editingFXRate = false
             prepareFXInput()
         }
         withAnimation(.snappy(duration: 0.2)) {

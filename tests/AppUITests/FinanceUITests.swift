@@ -293,7 +293,7 @@ extension FinanceUITests {
     private func enterRepaymentAmount(_ cents: Int) {
         let amountButton = app.buttons["repayment.amount"]
         XCTAssertTrue(amountButton.waitForExistence(timeout: 3))
-        if !app.buttons["calc.key.clear"].exists {
+        if !app.buttons["calc.key.plus"].exists {
             amountButton.tap()
         }
         XCTAssertTrue(app.buttons["calc.key.clear"].waitForExistence(timeout: 3))
