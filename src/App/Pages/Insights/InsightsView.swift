@@ -139,7 +139,7 @@ private struct InsightsHeader: View {
                 let net = (summary.balance > 0 ? "+" : "") + model.money(summary.balance)
                 privacy.amountText(net)
                     .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                    .foregroundStyle(summary.balance > 0 ? Color("Lime") : .white)
+                    .foregroundStyle(summary.balance > 0 ? Color.financeHeroHighlight : .white)
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.45)
@@ -151,7 +151,7 @@ private struct InsightsHeader: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
                 : AnyLayout(HStackLayout(spacing: 12))
             layout {
-                metric("Income", amount: summary.income, icon: "arrow.down.left", color: Color("Lime"))
+                metric("Income", amount: summary.income, icon: "arrow.down.left", color: Color.financeHeroHighlight)
                 metric("Spending", amount: summary.spent, icon: "arrow.up.right",
                        color: Color(red: 1, green: 0.60, blue: 0.54))
             }
@@ -161,7 +161,7 @@ private struct InsightsHeader: View {
         .padding(.vertical, 16)
         .background {
             ZStack(alignment: .trailing) {
-                Color("Evergreen")
+                Color.financeHeroSurface
                 Image(systemName: "chart.bar.xaxis")
                     .resizable()
                     .scaledToFit()

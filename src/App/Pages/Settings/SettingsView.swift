@@ -10,6 +10,7 @@ struct SettingsView: View {
     @Environment(PrivacyLock.self) private var privacy
     @Environment(AppModel.self) private var model
     @Environment(StyleDebugStore.self) private var styleDebug
+    @Environment(AppearanceStore.self) private var appearance
 
     @State private var errorMessage: String?
     @State private var backup = BackupController()
@@ -30,6 +31,22 @@ struct SettingsView: View {
                 LabeledContent("Currency & Exchange Rates", value: model.currencyCode)
             }
             .accessibilityIdentifier("settings.currencies")
+            .listRowBackground(Color.financeCard)
+
+            NavigationLink {
+                AppearanceView()
+            } label: {
+                LabeledContent("Appearance") {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(appearance.preset.accentColor)
+                            .frame(width: 10, height: 10)
+                            .accessibilityHidden(true)
+                        Text(appearance.preset.displayName)
+                    }
+                }
+            }
+            .accessibilityIdentifier("settings.appearance")
             .listRowBackground(Color.financeCard)
 
             Section {
@@ -74,6 +91,18 @@ struct SettingsView: View {
                 Text("Show floating controls to tune theme colors, typography and spacing.")
             }
             .listRowBackground(Color.financeCard)
+
+            Section {
+                Text(AppVersionInfo.formattedFooter())
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("settings.versionFooter")
+            }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 20, trailing: 16))
         }
         .modifier(BackupPresentations(backup: backup))
         .alert("Couldn’t update settings", isPresented: Binding(
@@ -87,6 +116,30 @@ struct SettingsView: View {
         .background(Color.financePaper)
         .tint(Color.financeAccent)
         .navigationTitle("Settings")
+    }
+}
+
+enum AppVersionInfo {
+    static func formattedFooter(infoDictionary: [String: Any]?) -> String {
+        let shortVersion = (infoDictionary?["CFBundleShortVersionString"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let buildString: String? = if let build = infoDictionary?["CFBundleVersion"] as? String {
+            build.trimmingCharacters(in: .whitespacesAndNewlines)
+        } else if let buildNumber = infoDictionary?["CFBundleVersion"] as? NSNumber {
+            buildNumber.stringValue
+        } else {
+            nil
+        }
+
+        let version = (shortVersion?.isEmpty == false ? shortVersion : nil) ?? "0.0"
+        if let build = buildString, !build.isEmpty {
+            return "bro-finance v\(version) (build \(build))"
+        }
+        return "bro-finance v\(version)"
+    }
+
+    static func formattedFooter(bundle: Bundle = .main) -> String {
+        formattedFooter(infoDictionary: bundle.infoDictionary)
     }
 }
 
