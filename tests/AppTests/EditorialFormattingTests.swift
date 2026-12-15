@@ -1,0 +1,121 @@
+import CoreGraphics
+import Domain
+import Foundation
+import Testing
+@testable import BroFinance
+
+@Test func heroSymbolCoversAllSupportedCurrenciesAndFallback() {
+    let expected: [String: String] = [
+        "MYR": "RM",
+        "USD": "$",
+        "SGD": "S$",
+        "AUD": "A$",
+        "CAD": "C$",
+        "EUR": "€",
+        "GBP": "£",
+        "HKD": "HK$",
+        "THB": "฿",
+        "INR": "₹",
+        "CNY": "¥",
+        "NZD": "NZ$",
+        "PHP": "₱",
+        "JPY": "¥",
+        "IDR": "Rp"
+    ]
+
+    #expect(Set(Ledger.supportedCurrencies) == Set(expected.keys))
+
+    for code in Ledger.supportedCurrencies {
+        let symbol = MoneyInput.heroSymbol(for: code)
+        #expect(symbol == expected[code])
+        #expect(MoneyInput.heroSymbol(for: code.lowercased()) == expected[code])
+    }
+
+    #expect(MoneyInput.heroSymbol(for: "chf") == "CHF")
+    #expect(MoneyInput.heroSymbol(for: " krw ") == "KRW")
+    #expect(MoneyInput.heroSymbol(for: "XYZ") == "XYZ")
+}
+
+@Test func symbolDisplayFormatsCurrenciesGroupingSignAndZero() {
+    #expect(MoneyInput.symbolDisplay(4_000, currency: "MYR") == "RM 40.00")
+    #expect(MoneyInput.symbolDisplay(2_500, currency: "USD") == "$25.00")
+    #expect(MoneyInput.symbolDisplay(2_500, currency: "SGD") == "S$ 25.00")
+    #expect(MoneyInput.symbolDisplay(2_500, currency: "EUR") == "€25.00")
+    #expect(MoneyInput.symbolDisplay(2_500, currency: "GBP") == "£25.00")
+    #expect(MoneyInput.symbolDisplay(-12_000, currency: "MYR") == "-RM 120.00")
+    #expect(MoneyInput.symbolDisplay(-2_500, currency: "USD") == "-$25.00")
+    #expect(MoneyInput.symbolDisplay(123_456_789, currency: "MYR") == "RM 1,234,567.89")
+    #expect(MoneyInput.symbolDisplay(123_456_789, currency: "USD") == "$1,234,567.89")
+    #expect(MoneyInput.symbolDisplay(0, currency: "MYR") == "RM 0.00")
+    #expect(MoneyInput.symbolDisplay(0, currency: "USD") == "$0.00")
+    #expect(MoneyInput.symbolDisplay(1_250, currency: "CHF") == "CHF 12.50")
+}
+
+@Test func compactDisplayFormatsThousandsMillionsWholeFractionalAndNegative() {
+    #expect(MoneyInput.compactDisplay(250_000, currency: "MYR") == "RM 2.5k")
+    #expect(MoneyInput.compactDisplay(100_000, currency: "USD") == "$1.0k")
+    #expect(MoneyInput.compactDisplay(150_000_000, currency: "MYR") == "RM 1.5m")
+    #expect(MoneyInput.compactDisplay(100_000_000, currency: "USD") == "$1.0m")
+    #expect(MoneyInput.compactDisplay(4_000, currency: "MYR") == "RM 40")
+    #expect(MoneyInput.compactDisplay(4_000, currency: "USD") == "$40")
+    #expect(MoneyInput.compactDisplay(1_250, currency: "USD") == "$12.50")
+    #expect(MoneyInput.compactDisplay(1_250, currency: "MYR") == "RM 12.50")
+    #expect(MoneyInput.compactDisplay(50, currency: "EUR") == "€0.50")
+    #expect(MoneyInput.compactDisplay(0, currency: "MYR") == "RM 0")
+    #expect(MoneyInput.compactDisplay(0, currency: "USD") == "$0")
+    #expect(MoneyInput.compactDisplay(-250_000, currency: "MYR") == "-RM 2.5k")
+    #expect(MoneyInput.compactDisplay(-150_000_000, currency: "SGD") == "-S$ 1.5m")
+    #expect(MoneyInput.compactDisplay(-4_000, currency: "MYR") == "-RM 40")
+    #expect(MoneyInput.compactDisplay(-1_250, currency: "USD") == "-$12.50")
+}
+
+@Test func editorialDateFormatUsesFixedCalendarLocaleAndTimeZone() throws {
+    let timeZone = try #require(TimeZone(secondsFromGMT: 0))
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = timeZone
+    let locale = Locale(identifier: "en_GB")
+
+    let dec15 = try #require(
+        calendar.date(from: DateComponents(timeZone: timeZone, year: 2026, month: 12, day: 15, hour: 12))
+    )
+    #expect(EditorialDateFormat.dayMonth(dec15, calendar: calendar, locale: locale, timeZone: timeZone) == "15 Dec")
+    #expect(EditorialDateFormat.dayMonthYear(dec15, calendar: calendar, locale: locale, timeZone: timeZone) == "15 Dec 2026")
+
+    let jan5 = try #require(
+        calendar.date(from: DateComponents(timeZone: timeZone, year: 2026, month: 1, day: 5, hour: 9))
+    )
+    #expect(EditorialDateFormat.dayMonth(jan5, calendar: calendar, locale: locale, timeZone: timeZone) == "5 Jan")
+    #expect(EditorialDateFormat.dayMonthYear(jan5, calendar: calendar, locale: locale, timeZone: timeZone) == "5 Jan 2026")
+
+    let lateUtc = try #require(
+        calendar.date(from: DateComponents(timeZone: timeZone, year: 2026, month: 12, day: 15, hour: 23, minute: 30))
+    )
+    let plusEight = try #require(TimeZone(secondsFromGMT: 8 * 3600))
+    var klCalendar = Calendar(identifier: .gregorian)
+    klCalendar.timeZone = plusEight
+    #expect(EditorialDateFormat.dayMonth(lateUtc, calendar: klCalendar, locale: locale, timeZone: plusEight) == "16 Dec")
+    #expect(EditorialDateFormat.dayMonthYear(lateUtc, calendar: klCalendar, locale: locale, timeZone: plusEight) == "16 Dec 2026")
+}
+
+@Test func editorialLayoutMetricsConcentricRadiusClampsAcrossCardRadiusRange() {
+    let range = StyleDebugStore.Ranges.cardCornerRadius
+    let lower = Int(range.lowerBound)
+    let upper = Int(range.upperBound)
+
+    for radius in lower...upper {
+        let cardRadius = CGFloat(radius)
+        let inner = EditorialLayoutMetrics.innerCornerRadius(for: cardRadius)
+        let expected = max(CGFloat(10), cardRadius - EditorialLayoutMetrics.outerCardPadding)
+        #expect(inner == expected)
+        #expect(inner >= 10)
+        #expect(inner <= cardRadius)
+    }
+
+    #expect(EditorialLayoutMetrics.innerCornerRadius(for: CGFloat(StyleDebugStore.Defaults.cardCornerRadius)) == 12)
+    #expect(EditorialLayoutMetrics.innerCornerRadius(for: CGFloat(range.lowerBound)) == 10)
+    #expect(EditorialLayoutMetrics.innerCornerRadius(for: 22) == 10)
+    #expect(EditorialLayoutMetrics.innerCornerRadius(for: 24) == 12)
+    #expect(EditorialLayoutMetrics.innerCornerRadius(for: CGFloat(range.upperBound)) == 22)
+    #expect(EditorialLayoutMetrics.innerCornerRadius(for: 0) == 10)
+    #expect(EditorialLayoutMetrics.innerCornerRadius(for: -5) == 10)
+}
