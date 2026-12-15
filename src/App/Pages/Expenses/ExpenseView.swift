@@ -43,6 +43,7 @@ private struct ExpenseForm: View {
     @State private var purchase: Purchase
     @State private var receiptTracker: ReceiptEditTracker
     @State private var isImportingReceipts = false
+    @State private var cancelled = false
     @State private var calculator: CalculatorEngine
     @State private var split: SplitDraft
     @State private var activeTrayField: TransactionTrayField?
@@ -181,6 +182,7 @@ private struct ExpenseForm: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
+                        cancelled = true
                         receiptTracker.cancelEdit(using: ReceiptFileStore.shared)
                         dismiss()
                     }
@@ -224,6 +226,7 @@ private struct ExpenseForm: View {
             }
             .sheet(item: $scheduling, onDismiss: {
                 if createdSchedule && !editing {
+                    cancelled = true
                     receiptTracker.cancelEdit(using: ReceiptFileStore.shared)
                     dismiss()
                 }
@@ -496,12 +499,17 @@ private struct ExpenseForm: View {
                     ReceiptsCardView(
                         attachments: receiptTracker.attachments,
                         isImporting: $isImportingReceipts,
+                        isCancelled: cancelled,
                         onBeginCapture: {
                             noteFocused = false
                             tagsFocused = false
                             activeTrayField = nil
                         },
                         onAdd: { attachment in
+                            guard !cancelled && !saved else {
+                                ReceiptFileStore.shared.delete(attachment)
+                                return
+                            }
                             receiptTracker.append(attachment)
                             purchase.receipts = receiptTracker.attachments
                         },
