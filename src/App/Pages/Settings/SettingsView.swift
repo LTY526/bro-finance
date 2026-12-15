@@ -690,7 +690,7 @@ private struct BackupPresentations: ViewModifier {
                 case .restored(let summary):
                     Text(summary)
                 case .confirmClear:
-                    Text("Delete all transactions, splits and repayments. Accounts, opening balances, schedules, categories and settings will stay.")
+                    Text("Delete all transactions, splits, repayments, and savings goal allocations and movements. Active savings goals, accounts, opening balances, schedules, categories and settings will stay.")
                 case .confirmResetStep1:
                     Text("This will delete all accounts, transactions, schedules, categories and exchange rates. Export a backup first if you want to keep them.")
                 case .confirmResetStep2:

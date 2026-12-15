@@ -14,6 +14,7 @@ struct HomeView: View {
     @State private var adding = false
     @State private var editingPurchase: Purchase?
     @State private var deletingPurchase: Purchase?
+    @State private var undoingMovement: GoalMovement?
     @State private var errorMessage: String?
     @State private var collecting: OutstandingShare?
     @State private var showingAllShares = false
@@ -22,6 +23,8 @@ struct HomeView: View {
     var body: some View {
         let month = selectedMonth ?? .now
         let summary = model.ledger.summary(in: month, calendar: calendar)
+        let monthMovements = model.ledger.goalMovements(in: month, calendar: calendar)
+        let feedItems = HomeFeedItem.merged(purchases: summary.purchases, movements: monthMovements)
         let outstanding = model.ledger.outstandingShares
         let due = model.ledger.dueQueue(asOf: today, upcomingWindowDays: 0, calendar: calendar).dueNow
         List {
@@ -59,13 +62,13 @@ struct HomeView: View {
             }
 
             if showingCalendar, let selectedDay {
-                let items = summary.purchases.filter { calendar.isDate($0.date, inSameDayAs: selectedDay) }
+                let items = feedItems.filter { calendar.isDate($0.date, inSameDayAs: selectedDay) }
                 if items.isEmpty {
                     Text("No transactions on this day").foregroundStyle(.secondary)
                 } else {
                     transactions(items)
                 }
-            } else if summary.purchases.isEmpty {
+            } else if feedItems.isEmpty {
                 Section {
                     emptyMonth
                         .listRowInsets(EdgeInsets())
@@ -73,7 +76,7 @@ struct HomeView: View {
                         .listRowSeparator(.hidden)
                 }
             } else {
-                transactions(summary.purchases)
+                transactions(feedItems)
             }
         }
         .onChange(of: model.ledger.monthInterval(containing: month, calendar: calendar)) { selectedDay = nil }
@@ -157,6 +160,28 @@ struct HomeView: View {
             Text(privacy.hideBalances ? "This removes the transaction and any unpaid shares." : deleteMessage(for: purchase))
         }
         .alert(
+            "Undo this movement?",
+            isPresented: Binding(
+                get: { undoingMovement != nil },
+                set: { if !$0 { undoingMovement = nil } }
+            ),
+            presenting: undoingMovement
+        ) { movement in
+            Button("Undo", role: .destructive) {
+                do {
+                    try model.deleteGoalMovement(goalID: movement.goalID, eventID: movement.id)
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
+            }
+            .accessibilityIdentifier("home.undoGoalMovementConfirm")
+            Button("Cancel", role: .cancel) {}
+        } message: { movement in
+            Text(movement.kind == .goalReserve
+                ? "This reverses the top-up from \(movement.accountName) and unlocks the reserved amount."
+                : "This reverses the withdrawal and reserves the amount back into \(movement.goalName).")
+        }
+        .alert(
             "Couldn’t update transaction",
             isPresented: Binding(
                 get: { errorMessage != nil },
@@ -221,39 +246,65 @@ struct HomeView: View {
         .listRowBackground(Color.financeCard)
     }
 
-    private func transactions(_ purchases: [Purchase]) -> some View {
+    private func transactions(_ items: [HomeFeedItem]) -> some View {
         Section {
-            ForEach(purchases.enumerated(), id: \.element.id) { index, item in
-                NavigationLink {
-                    PurchaseDetailView(purchaseID: item.id)
-                } label: {
-                    PurchaseRow(item: item)
-                        .padding(.vertical, 4)
-                }
-                .accessibilityIdentifier("home.expense.\(index)")
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    if item.repayments.isEmpty {
+            ForEach(items) { entry in
+                switch entry {
+                case .purchase(let item, let index):
+                    NavigationLink {
+                        PurchaseDetailView(purchaseID: item.id)
+                    } label: {
+                        PurchaseRow(item: item)
+                            .padding(.vertical, 4)
+                    }
+                    .accessibilityIdentifier("home.expense.\(index)")
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        if item.repayments.isEmpty {
+                            Button("Delete", systemImage: "trash", role: .destructive) {
+                                deletingPurchase = item
+                            }
+                            .accessibilityIdentifier("home.delete.\(index)")
+                        }
+                    }
+                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                        Button("Edit", systemImage: "pencil") {
+                            editingPurchase = item
+                        }
+                        .tint(Color.financeAccent)
+                        .accessibilityIdentifier("home.edit.\(index)")
+                    }
+                    .contextMenu {
+                        Button("Edit", systemImage: "pencil") {
+                            editingPurchase = item
+                        }
                         Button("Delete", systemImage: "trash", role: .destructive) {
                             deletingPurchase = item
                         }
-                        .accessibilityIdentifier("home.delete.\(index)")
+                        .disabled(!item.repayments.isEmpty)
                     }
-                }
-                .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                    Button("Edit", systemImage: "pencil") {
-                        editingPurchase = item
+                case .goalMovement(let movement, let index):
+                    NavigationLink {
+                        SavingsGoalDetailView(goalID: movement.goalID)
+                    } label: {
+                        GoalMovementRow(movement: movement)
+                            .padding(.vertical, 4)
                     }
-                    .tint(Color.financeAccent)
-                    .accessibilityIdentifier("home.edit.\(index)")
-                }
-                .contextMenu {
-                    Button("Edit", systemImage: "pencil") {
-                        editingPurchase = item
+                    .accessibilityIdentifier("home.goalMovement.\(index)")
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        if movement.isGoalActive {
+                            Button("Undo", systemImage: "arrow.uturn.backward", role: .destructive) {
+                                undoingMovement = movement
+                            }
+                            .accessibilityIdentifier("home.undoGoalMovement.\(index)")
+                        }
                     }
-                    Button("Delete", systemImage: "trash", role: .destructive) {
-                        deletingPurchase = item
+                    .contextMenu {
+                        if movement.isGoalActive {
+                            Button("Undo movement", systemImage: "arrow.uturn.backward", role: .destructive) {
+                                undoingMovement = movement
+                            }
+                        }
                     }
-                    .disabled(!item.repayments.isEmpty)
                 }
             }
         } header: {
@@ -305,6 +356,46 @@ struct HomeView: View {
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 32)
+    }
+}
+
+private enum HomeFeedItem: Identifiable {
+    enum ID: Hashable {
+        case purchase(UUID)
+        case goalMovement(UUID)
+    }
+
+    case purchase(Purchase, index: Int)
+    case goalMovement(GoalMovement, index: Int)
+
+    var id: ID {
+        switch self {
+        case .purchase(let item, _): .purchase(item.id)
+        case .goalMovement(let item, _): .goalMovement(item.id)
+        }
+    }
+
+    var date: Date {
+        switch self {
+        case .purchase(let item, _): item.date
+        case .goalMovement(let item, _): item.date
+        }
+    }
+
+    private var sortID: String {
+        switch self {
+        case .purchase(let item, _): item.id.uuidString
+        case .goalMovement(let item, _): item.id.uuidString
+        }
+    }
+
+    static func merged(purchases: [Purchase], movements: [GoalMovement]) -> [Self] {
+        var combined: [Self] = purchases.enumerated().map { .purchase($0.element, index: $0.offset) }
+        combined.append(contentsOf: movements.enumerated().map { .goalMovement($0.element, index: $0.offset) })
+        return combined.sorted { lhs, rhs in
+            if lhs.date != rhs.date { return lhs.date > rhs.date }
+            return lhs.sortID > rhs.sortID
+        }
     }
 }
 

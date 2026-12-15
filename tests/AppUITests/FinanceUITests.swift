@@ -914,4 +914,96 @@ extension FinanceUITests {
         app.tabBars.buttons["Insights"].tap()
         XCTAssertTrue(app.staticTexts["insights.net"].waitForExistence(timeout: 3))
     }
+
+    func testSavingsGoalsPotGridOverspendGuardAndClose() {
+        launch()
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 6))
+
+        // 1. Fund Bank with $500.00 income so Bank has liquid balance
+        app.buttons["home.add"].tap()
+        let kindPicker = app.descendants(matching: .any)["expense.kind"]
+        XCTAssertTrue(kindPicker.waitForExistence(timeout: 3))
+        kindPicker.buttons["Income"].tap()
+        app.buttons["tray.account.Bank"].tap()
+        enterAmount(500_00, note: "Paycheck")
+        app.buttons["expense.save"].tap()
+        XCTAssertTrue(app.buttons["home.expense.0"].waitForExistence(timeout: 3))
+
+        // 2. Create "Japan Trip" savings goal in Insights
+        let insights = app.tabBars.buttons["Insights"]
+        insights.tap()
+        let addGoal = app.buttons["insights.addGoal"]
+        for _ in 0..<3 where !addGoal.isHittable { app.swipeUp() }
+        XCTAssertTrue(addGoal.waitForExistence(timeout: 3))
+        addGoal.tap()
+        field("goal.editor.name", "Japan Trip")
+        field("goal.editor.target", "300")
+        app.buttons["goal.editor.save"].tap()
+
+        // 3. Open pot tile and Top up $200.00 via calculator tray
+        let potTile = app.buttons["insights.goal.Japan Trip"]
+        for _ in 0..<3 where !potTile.isHittable { app.swipeUp() }
+        XCTAssertTrue(potTile.waitForExistence(timeout: 4))
+        potTile.tap()
+        app.buttons["goal.detail.topUp"].tap()
+        app.buttons["goal.movement.account.Bank"].tap()
+        enterDigits("20000")
+        app.buttons["goal.movement.save"].tap()
+        XCTAssertTrue(app.staticTexts["goal.detail.saved"].waitForExistence(timeout: 4))
+        XCTAssertEqual(app.staticTexts["goal.detail.saved"].label, "$200.00")
+
+        // 4. Verify Home shows GoalMovementRow without affecting spending, and Account Details shows movement
+        app.tabBars.buttons["Home"].tap()
+        let homeMovement = app.buttons["home.goalMovement.0"]
+        XCTAssertTrue(homeMovement.waitForExistence(timeout: 4))
+        XCTAssertTrue(homeMovement.label.contains("Bank → Japan Trip"), homeMovement.label)
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$0.00")
+
+        app.tabBars.buttons["Accounts"].tap()
+        let bankRow = app.buttons["accounts.Bank"]
+        XCTAssertTrue(bankRow.waitForExistence(timeout: 4))
+        XCTAssertTrue(bankRow.label.contains("Reserved $200.00"), bankRow.label)
+        bankRow.tap()
+        let accountMovement = app.buttons["account.entry.0"]
+        XCTAssertTrue(accountMovement.waitForExistence(timeout: 4))
+        XCTAssertTrue(accountMovement.label.contains("Bank → Japan Trip"), accountMovement.label)
+
+        // 5. Trigger Overspend Guard by spending $400.00 from Bank ($300.00 available -> $100.00 shortfall)
+        app.tabBars.buttons["Home"].tap()
+        app.buttons["home.add"].tap()
+        app.buttons["tray.account.Bank"].tap()
+        app.buttons["tray.category.Food"].tap()
+        app.buttons["tray.subcategory.Dinner"].tap()
+        enterDigits("40000")
+        app.buttons["expense.save"].tap()
+
+        let autoFill = app.buttons["overspend.autofill.Bank"]
+        XCTAssertTrue(autoFill.waitForExistence(timeout: 4))
+        autoFill.tap()
+        app.buttons["overspend.confirm"].tap()
+        XCTAssertTrue(app.staticTexts["home.spent"].wait(for: \.label, toEqual: "$400.00", timeout: 4))
+
+        // 6. Close goal to respective accounts and verify Completed & Closed archive row
+        insights.tap()
+        let backToDetail = app.buttons["goal.detail.close"]
+        if !backToDetail.exists {
+            for _ in 0..<3 where !potTile.isHittable { app.swipeUp() }
+            potTile.tap()
+        }
+        XCTAssertTrue(app.buttons["goal.detail.close"].waitForExistence(timeout: 4))
+        app.buttons["goal.detail.close"].tap()
+        let closeConfirm = app.buttons["goal.close.confirm"]
+        XCTAssertTrue(closeConfirm.waitForExistence(timeout: 3))
+        closeConfirm.tap()
+        XCTAssertTrue(closeConfirm.waitForNonExistence(timeout: 4))
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let closedToggle = app.buttons["insights.closedGoals.toggle"]
+        for _ in 0..<3 where !closedToggle.isHittable { app.swipeUp() }
+        XCTAssertTrue(closedToggle.waitForExistence(timeout: 4))
+        closedToggle.tap()
+        let closedRow = app.buttons["insights.closedGoal.Japan Trip"]
+        XCTAssertTrue(closedRow.waitForExistence(timeout: 4))
+        XCTAssertTrue(closedRow.label.contains("$100.00"), closedRow.label)
+    }
 }

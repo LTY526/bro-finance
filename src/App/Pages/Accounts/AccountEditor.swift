@@ -53,6 +53,14 @@ struct AccountEditor: View {
         !isNew && model.ledger.hasActivity(for: draft.account.id)
     }
 
+    private var hasReservedSavings: Bool {
+        !isNew && model.ledger.reservedAmount(for: draft.account.id) > 0
+    }
+
+    private var selectableKinds: [AccountKind] {
+        hasReservedSavings ? AccountKind.allCases.filter(\.isLiquid) : AccountKind.allCases
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -60,7 +68,7 @@ struct AccountEditor: View {
                     TextField("Account name", text: $draft.account.name)
                         .accessibilityIdentifier("account.name")
                     Picker("Type", selection: $draft.account.kind) {
-                        ForEach(AccountKind.allCases, id: \.self) { kind in
+                        ForEach(selectableKinds, id: \.self) { kind in
                             Label(kind.title, systemImage: kind.icon).tag(kind)
                         }
                     }
@@ -77,8 +85,12 @@ struct AccountEditor: View {
                         .accessibilityIdentifier("account.currency")
                     }
                 } footer: {
-                    if isCurrencyLocked {
-                        Text("Currency is locked while this account has transactions, repayments or schedules.")
+                    if hasReservedSavings && isCurrencyLocked {
+                        Text("Account type is limited to liquid accounts while funds are reserved in savings goals. Currency is locked while this account has activity.")
+                    } else if hasReservedSavings {
+                        Text("Account type is limited to liquid accounts while funds are reserved in savings goals.")
+                    } else if isCurrencyLocked {
+                        Text("Currency is locked while this account has transactions, repayments, schedules or savings goals.")
                     }
                 }
                 .listRowBackground(Color.financeCard)
@@ -136,7 +148,9 @@ struct AccountEditor: View {
                         .disabled(!canDelete)
                         .accessibilityIdentifier("account.delete")
                     } footer: {
-                        if canDelete {
+                        if hasReservedSavings {
+                            Text("Release or withdraw reserved savings goals before archiving or deleting this account.")
+                        } else if canDelete {
                             Text("Past transactions using this account will remain in your history.")
                         } else {
                             Text("Keep at least one active account.")

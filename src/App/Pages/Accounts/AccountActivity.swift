@@ -9,10 +9,12 @@ struct AccountActivity: Identifiable {
         case transferOut(UUID)
         case transferIn(UUID)
         case repayment(UUID)
+        case goalMovement(UUID)
     }
 
     let id: ID
     let purchaseID: UUID
+    let goalMovement: GoalMovement?
     let title: String
     let category: String
     let date: Date
@@ -20,6 +22,30 @@ struct AccountActivity: Identifiable {
     let currencyCode: String
     let description: String
     private let accountNames: [String]
+
+    init(
+        id: ID,
+        purchaseID: UUID,
+        goalMovement: GoalMovement? = nil,
+        title: String,
+        category: String,
+        date: Date,
+        amount: Int64,
+        currencyCode: String,
+        description: String,
+        accountNames: [String]
+    ) {
+        self.id = id
+        self.purchaseID = purchaseID
+        self.goalMovement = goalMovement
+        self.title = title
+        self.category = category
+        self.date = date
+        self.amount = amount
+        self.currencyCode = currencyCode
+        self.description = description
+        self.accountNames = accountNames
+    }
 
     var subtitle: String {
         "\(description) · \(date.formatted(date: .abbreviated, time: .omitted))"
@@ -31,6 +57,7 @@ struct AccountActivity: Identifiable {
         case .income: "income"
         case .transferOut, .transferIn: "transfer"
         case .repayment: "repayment"
+        case .goalMovement: "savings goal pot reserve release top up withdraw"
         }
     }
 
@@ -107,6 +134,23 @@ struct AccountActivity: Identifiable {
             }
         }
 
+        for movement in ledger.goalMovements(for: accountID) {
+            let noteSuffix = movement.note.isEmpty ? "" : " · \(movement.note)"
+            let desc = (movement.kind == .goalReserve ? "Pot top up" : "Pot withdrawal") + noteSuffix
+            entries.append(Self(
+                id: .goalMovement(movement.id),
+                purchaseID: movement.id,
+                goalMovement: movement,
+                title: movement.routeTitle,
+                category: "Savings Goal",
+                date: movement.date,
+                amount: movement.kind == .goalReserve ? -movement.amount : movement.amount,
+                currencyCode: movement.currencyCode,
+                description: desc,
+                accountNames: [movement.accountName, movement.goalName]
+            ))
+        }
+
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         if !query.isEmpty {
             entries = entries.filter { entry in
@@ -124,8 +168,12 @@ struct AccountActivity: Identifiable {
 struct AccountBalance: Identifiable {
     let account: Account
     let balance: Int64
+    let reserved: Int64
+    let available: Int64
     let currencyCode: String
     let baseBalance: Int64
+    let baseReserved: Int64
+    let baseAvailable: Int64
     let owed: Int64
     let baseOwed: Int64
     let isForeign: Bool
@@ -134,9 +182,13 @@ struct AccountBalance: Identifiable {
     init(_ account: Account, in ledger: Ledger) {
         self.account = account
         balance = ledger.balance(for: account.id)
+        reserved = ledger.reservedAmount(for: account.id)
+        available = Int64(clamping: Int128(balance) - Int128(reserved))
         currencyCode = ledger.currency(for: account)
         isForeign = currencyCode != ledger.currencyCode
         baseBalance = ledger.convert(balance, from: currencyCode, to: ledger.currencyCode)
+        baseReserved = ledger.convert(reserved, from: currencyCode, to: ledger.currencyCode)
+        baseAvailable = Int64(clamping: Int128(baseBalance) - Int128(baseReserved))
         owed = account.kind.isLiability && balance < 0 ? Int64(clamping: balance.magnitude) : 0
         baseOwed = ledger.convert(owed, from: currencyCode, to: ledger.currencyCode)
     }
@@ -155,6 +207,7 @@ struct AccountSummary {
     let archivedBalances: [AccountBalance]
     let net: Int64?
     let available: Int64?
+    let reserved: Int64?
     let debt: Int64?
 
     init(_ ledger: Ledger) {
@@ -163,7 +216,10 @@ struct AccountSummary {
         archivedBalances = visible.filter { $0.account.isArchived }
         net = Int64(exactly: visible.reduce(Int128(0)) { $0 + Int128($1.baseBalance) })
         available = Int64(exactly: visible.reduce(Int128(0)) {
-            $0 + ($1.account.kind.isLiquid ? Int128($1.baseBalance) : 0)
+            $0 + ($1.account.kind.isLiquid ? Int128($1.baseAvailable) : 0)
+        })
+        reserved = Int64(exactly: visible.reduce(Int128(0)) {
+            $0 + ($1.account.kind.isLiquid ? Int128($1.baseReserved) : 0)
         })
         debt = Int64(exactly: visible.reduce(Int128(0)) { $0 + Int128($1.baseOwed) })
     }

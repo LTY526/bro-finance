@@ -1,3 +1,4 @@
+import Application
 import Domain
 import Foundation
 import SwiftUI
@@ -47,8 +48,15 @@ private struct ExpenseForm: View {
     @State private var showingSplit = false
     @State private var scheduling: Purchase?
     @State private var createdSchedule = false
+    private struct PendingOverspend: Identifiable {
+        let id = UUID()
+        let purchase: Purchase
+        let shortfalls: [OverspendAccountShortfall]
+    }
+
     @State private var showingAddAccount = false
     @State private var knownAccountIDsBeforeAdd: Set<UUID> = []
+    @State private var pendingOverspend: PendingOverspend?
     @State private var saveError: String?
     @State private var saved = false
     @State private var didInitializeFocus = false
@@ -182,6 +190,14 @@ private struct ExpenseForm: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         guard !saved, case .success(let bill) = preview else { return }
+                        let shortfalls = model.ledger.overspendShortfalls(saving: bill)
+                        if !shortfalls.isEmpty {
+                            noteFocused = false
+                            tagsFocused = false
+                            activeTrayField = nil
+                            pendingOverspend = PendingOverspend(purchase: bill, shortfalls: shortfalls)
+                            return
+                        }
                         do {
                             try model.savePurchase(bill)
                             saved = true
@@ -228,6 +244,21 @@ private struct ExpenseForm: View {
                 )
                 ScheduleEditorSheet(schedule: schedule, transaction: draft, existingTransaction: editing) {
                     createdSchedule = true
+                }
+            }
+            .sheet(item: $pendingOverspend) { pending in
+                OverspendPotReleaseSheet(
+                    shortfalls: pending.shortfalls,
+                    transactionTitle: pending.purchase.title
+                ) { releases in
+                    try model.releaseReservesAndSavePurchase(
+                        pending.purchase,
+                        releases: releases,
+                        date: .now
+                    )
+                    saved = true
+                    onSaved?(pending.purchase.date)
+                    dismiss()
                 }
             }
             .alert("Couldn’t save transaction", isPresented: Binding(

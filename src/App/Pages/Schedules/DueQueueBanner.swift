@@ -3,6 +3,7 @@ import Domain
 import SwiftUI
 
 struct DueQueueBanner: View {
+    @Environment(AppModel.self) private var model
     let items: [DueItem]
     let manage: () -> Void
     let onPosted: (Date) -> Void
@@ -39,6 +40,19 @@ struct DueQueueBanner: View {
                 Divider()
                 VStack(spacing: 5) {
                     ScheduleRow(schedule: item.schedule, due: item, showsProgress: false)
+                    if isDeferredForReserves(item) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                            Text("Auto-post paused · Release reserved savings goal funds in \(model.accountName(item.schedule.accountID)) to post.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.top, 2)
+                    }
                     DueActions(item: item, index: index, onPosted: onPosted)
                 }
                 .padding(.top, 12)
@@ -55,6 +69,22 @@ struct DueQueueBanner: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
         .registrySurface()
+    }
+
+    private func isDeferredForReserves(_ item: DueItem) -> Bool {
+        guard item.schedule.autoPost else { return false }
+        let schedule = item.schedule
+        let candidate = Purchase(
+            kind: schedule.kind,
+            title: schedule.title,
+            category: schedule.category,
+            accountID: schedule.accountID,
+            destinationAccountID: schedule.destinationAccountID,
+            total: schedule.amount,
+            date: schedule.nextDueDate,
+            destinationTotal: schedule.destinationAmount
+        )
+        return !model.ledger.overspendShortfalls(saving: candidate).isEmpty
     }
 }
 
@@ -112,10 +142,16 @@ private struct ConfirmOccurrenceSheet: View {
     @Environment(\.dismiss) private var dismiss
     let item: DueItem
     let onPosted: ((Date) -> Void)?
+    private struct PendingOverspend: Identifiable {
+        let id = UUID()
+        let shortfalls: [OverspendAccountShortfall]
+    }
+
     @State private var amount: Int64
     @State private var credit: Int64
     @State private var date: Date
     @State private var posted = false
+    @State private var pendingOverspend: PendingOverspend?
     @State private var errorMessage: String?
 
     init(item: DueItem, onPosted: ((Date) -> Void)?) {
@@ -166,6 +202,27 @@ private struct ConfirmOccurrenceSheet: View {
                         .accessibilityIdentifier("dueQueue.post")
                 }
             }
+            .sheet(item: $pendingOverspend) { pending in
+                OverspendPotReleaseSheet(
+                    shortfalls: pending.shortfalls,
+                    transactionTitle: item.schedule.title,
+                    confirmButtonTitle: "Release & Post"
+                ) { releases in
+                    let purchase = try model.releaseReservesAndPostDueOccurrence(
+                        scheduleID: item.id,
+                        occurrenceDate: item.dueDate,
+                        overrideAmount: amount,
+                        overrideDestinationAmount: item.schedule.destinationAmount == nil ? nil : credit,
+                        overrideDate: date,
+                        releases: releases,
+                        date: .now,
+                        calendar: calendar
+                    )
+                    posted = true
+                    onPosted?(purchase.date)
+                    dismiss()
+                }
+            }
             .alert("Couldn’t post transaction", isPresented: Binding(
                 get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
             )) {
@@ -179,6 +236,22 @@ private struct ConfirmOccurrenceSheet: View {
 
     private func post() {
         guard !posted else { return }
+        let schedule = item.schedule
+        let candidate = Purchase(
+            kind: schedule.kind,
+            title: schedule.title,
+            category: schedule.category,
+            accountID: schedule.accountID,
+            destinationAccountID: schedule.destinationAccountID,
+            total: amount,
+            date: date,
+            destinationTotal: schedule.destinationAmount == nil ? nil : credit
+        )
+        let shortfalls = model.ledger.overspendShortfalls(saving: candidate)
+        if !shortfalls.isEmpty {
+            pendingOverspend = PendingOverspend(shortfalls: shortfalls)
+            return
+        }
         do {
             let purchase = try model.postDueOccurrence(
                 scheduleID: item.id, occurrenceDate: item.dueDate, overrideAmount: amount,
