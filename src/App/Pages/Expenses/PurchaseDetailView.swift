@@ -7,6 +7,10 @@ struct PurchaseDetailView: View {
 
     @Environment(PrivacyLock.self) private var privacy
     @Environment(AppModel.self) private var model
+    @Environment(\.registryTheme) private var theme
+    @Environment(\.calendar) private var calendar
+    @Environment(\.locale) private var locale
+    @Environment(\.timeZone) private var timeZone
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var editing = false
@@ -19,159 +23,43 @@ struct PurchaseDetailView: View {
     var body: some View {
         if let purchase = model.ledger.purchases.first(where: { $0.id == purchaseID }) {
             let currency = model.accountCurrency(purchase.accountID)
-            List {
-                Section {
-                    switch purchase.kind {
-                    case .expense:
-                        TransactionRow(
-                            title: Text(purchase.category),
-                            subtitle: Text(purchase.date, style: .date),
-                            amount: privacy.amountText(model.money(purchase.total, currency: currency)),
-                            systemImage: CategoryCatalog.icon(for: purchase.category, in: model.ledger, kind: purchase.kind)
-                        )
-                        LabeledContent("Paid with", value: model.accountName(purchase.accountID))
-                        if !purchase.shares.isEmpty {
-                            LabeledContent("Your share") { privacy.amountText(model.money(purchase.personalShare, currency: currency)) }
-                            LabeledContent("Owed to you") { privacy.amountText(model.money(purchase.outstanding, currency: currency)) }
-                                .foregroundStyle(Color.financeAccent)
-                        }
-                    case .income:
-                        TransactionRow(
-                            title: Text(purchase.category),
-                            subtitle: Text(purchase.date, style: .date),
-                            amount: privacy.amountText("+\(model.money(purchase.total, currency: currency))"),
-                            systemImage: CategoryCatalog.icon(for: purchase.category, in: model.ledger, kind: purchase.kind)
-                        )
-                        .registryTone(.positive)
-                        LabeledContent("Received in", value: model.accountName(purchase.accountID))
-                        LabeledContent("Category", value: purchase.category)
-                    case .transfer:
-                        TransactionRow(
-                            title: Text("Transfer"),
-                            subtitle: Text(purchase.date, style: .date),
-                            amount: privacy.amountText(model.money(purchase.total, currency: currency)),
-                            systemImage: "arrow.left.arrow.right"
-                        )
-                        LabeledContent("From", value: model.accountName(purchase.accountID))
-                        LabeledContent("To", value: purchase.destinationAccountID.map(model.accountName) ?? "Unknown")
-                        if let destination = purchase.destinationAccountID,
-                           let received = purchase.destinationTotal,
-                           model.accountCurrency(destination) != currency {
-                            LabeledContent("Sent") { privacy.amountText(model.money(purchase.total, currency: currency)) }
-                            LabeledContent("Received") { privacy.amountText(model.money(received, currency: model.accountCurrency(destination))) }
-                        }
-                    }
+            ScrollView {
+                VStack(spacing: EditorialLayoutMetrics.sectionSpacing) {
+                    editorialHeaderHero(purchase: purchase, currency: currency)
+
                     if purchase.kind != .transfer && purchase.isUncategorized {
-                        Button {
-                            editing = true
-                        } label: {
-                            HStack(spacing: 8) {
-                                Label("Uncategorized", systemImage: "questionmark.circle")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4)
-                                    .background(Color.secondary.opacity(0.14), in: Capsule())
-                                Spacer()
-                                Text("Choose category")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(Color.financeAccent)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("detail.recategorize")
+                        uncategorizedCallout
                     }
-                    if !purchase.tags.isEmpty {
-                        LabeledContent("Tags", value: purchase.tags.map { "#" + $0 }.joined(separator: "  "))
-                            .foregroundStyle(Color.financeAccent)
-                            .accessibilityIdentifier("detail.tags")
-                    }
-                    if let original = purchase.originalTotal, let code = purchase.originalCurrency {
-                        LabeledContent("Original amount") { privacy.amountText(model.money(original, currency: code)) }
-                    }
-                    if let rate = purchase.exchangeRate {
-                        LabeledContent("Exchange rate") { privacy.amountText(RateFormat.edit(rate)) }
-                    }
-                } header: {
-                    Text(sectionTitle(for: purchase.kind))
-                }
-                .listRowBackground(Color.financeCard)
 
-                if purchase.kind == .expense, !purchase.shares.isEmpty {
-                    Section("Friends") {
-                        ForEach(purchase.shares.enumerated(), id: \.element.id) { index, share in
-                            let repaid = purchase.repaid(for: share.id)
-                            let remaining = purchase.remaining(for: share.id)
-                            let overpaid = purchase.overpaid(for: share.id)
-                            friendRow(currency: currency, share: share, index: index, repaid: repaid, remaining: remaining, overpaid: overpaid)
-                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                    if remaining > 0 {
-                                        Button("Settle", systemImage: "checkmark.circle") {
-                                            do {
-                                                try model.setSettled(true, shareID: share.id, for: purchaseID)
-                                            } catch {
-                                                errorMessage = error.localizedDescription
-                                            }
-                                        }
-                                        .tint(Color.financeAccent)
-                                        .accessibilityIdentifier("detail.settle.\(index)")
-                                    } else if share.isSettled && repaid < share.amount {
-                                        Button("Reopen", systemImage: "arrow.uturn.backward") {
-                                            do {
-                                                try model.setSettled(false, shareID: share.id, for: purchaseID)
-                                            } catch {
-                                                errorMessage = error.localizedDescription
-                                            }
-                                        }
-                                        .tint(.orange)
-                                        .accessibilityIdentifier("detail.reopen.\(index)")
-                                    }
-                                }
+                    if hasFXDetails(for: purchase, currency: currency) {
+                        fxSummaryCard(purchase: purchase, currency: currency)
+                    }
+
+                    if purchase.kind == .expense && !purchase.shares.isEmpty {
+                        unifiedSplitSection(purchase: purchase, currency: currency)
+                    }
+
+                    if !purchase.receipts.isEmpty {
+                        PurchaseDetailReceiptsSection(receipts: purchase.receipts) { attachment in
+                            previewingReceipt = attachment
                         }
                     }
-                    .listRowBackground(Color.financeCard)
-                }
 
-                if purchase.kind == .expense, !purchase.repayments.isEmpty {
-                    Section {
-                        ForEach(purchase.repayments.enumerated(), id: \.element.id) { index, payment in
-                            let name = purchase.shares.first { $0.id == payment.shareID }?.name ?? "Friend"
-                            let account = model.accountName(payment.accountID)
-                            repaymentRow(currency: currency, payment: payment, name: name, account: account, index: index)
-                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                    Button("Undo", systemImage: "arrow.uturn.backward", role: .destructive) {
-                                        pendingUndo = payment
-                                    }
-                                }
-                        }
-                    } header: {
-                        Text("Repayments")
-                    } footer: {
-                        Text("Undo a friend’s repayments before removing them from the split, or undo all repayments before deleting this expense.")
-                    }
-                    .listRowBackground(Color.financeCard)
+                    deleteTransactionCard(purchase: purchase)
                 }
-
-                if !purchase.receipts.isEmpty {
-                    PurchaseDetailReceiptsSection(receipts: purchase.receipts) { attachment in
-                        previewingReceipt = attachment
-                    }
-                }
-
-                Section {
-                    Button("Delete transaction", role: .destructive) { confirmingDelete = true }
-                        .disabled(!purchase.repayments.isEmpty)
-                        .accessibilityIdentifier("detail.delete")
-                }
-                .listRowBackground(Color.financeCard)
+                .padding(.horizontal, EditorialLayoutMetrics.screenHorizontalPadding)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
             }
-            .scrollContentBackground(.hidden)
+            .contentMargins(.bottom, EditorialLayoutMetrics.tabBarScrollClearance, for: .scrollContent)
+            .scrollIndicators(.hidden)
             .background(Color.financePaper)
-            .navigationTitle(purchase.title)
+            .navigationTitle(formattedDate(purchase.date))
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Edit") { editing = true }
+                        .fontWeight(.semibold)
                         .accessibilityIdentifier("detail.edit")
                 }
             }
@@ -239,70 +127,494 @@ struct PurchaseDetailView: View {
             }
         } else {
             ContentUnavailableView("Transaction unavailable", systemImage: "receipt")
+                .background(Color.financePaper)
         }
     }
 
-    @ViewBuilder
-    private func friendRow(currency: String, share: Share, index: Int, repaid: Int64, remaining: Int64, overpaid: Int64) -> some View {
-        let isPaid = remaining == 0
-        let left = HStack(spacing: 8) {
-            Text(share.name)
-                .font(.body.weight(.semibold))
-                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-            friendStatusPill(currency: currency, share: share, repaid: repaid, remaining: remaining, overpaid: overpaid)
+    // MARK: - Direction C Editorial Header Hero
+
+    private func editorialHeaderHero(purchase: Purchase, currency: String) -> some View {
+        let iconName = purchase.kind == .transfer
+            ? "arrow.left.arrow.right"
+            : CategoryCatalog.icon(for: purchase.category, in: model.ledger, kind: purchase.kind)
+
+        return VStack(spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color.financeAccent.opacity(0.16))
+                    .frame(width: 54, height: 54)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(Color.financeAccent.opacity(0.28), lineWidth: 1)
+                    )
+                Image(systemName: iconName)
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(Color.financeAccent)
+            }
+            .accessibilityHidden(true)
+
+            Text(purchase.title)
+                .font(.title3.weight(.bold))
+                .foregroundStyle(.primary)
+                .multilineTextAlignment(.center)
+
+            heroAmountView(purchase: purchase, currency: currency)
+
+            metadataLine(purchase: purchase)
+
+            if purchase.kind == .expense && !purchase.shares.isEmpty {
+                HStack(spacing: 10) {
+                    EditorialSummaryTile(
+                        title: "Your share",
+                        value: privacy.amountText(MoneyInput.symbolDisplay(purchase.personalShare, currency: currency)),
+                        accented: false
+                    )
+                    EditorialSummaryTile(
+                        title: "Owed to you",
+                        value: privacy.amountText(MoneyInput.symbolDisplay(purchase.outstanding, currency: currency)),
+                        accented: true
+                    )
+                }
+                .padding(.top, 6)
+            }
         }
-        let right = HStack(spacing: 10) {
-            privacy.amountText(model.money(share.amount, currency: currency))
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
+    }
+
+    @ViewBuilder
+    private func heroAmountView(purchase: Purchase, currency: String) -> some View {
+        let formatted = MoneyInput.symbolDisplay(purchase.total, currency: currency)
+        switch purchase.kind {
+        case .expense:
+            privacy.amountText("-\(formatted)")
+                .font(.system(size: 42, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        case .income:
+            privacy.amountText("+\(formatted)")
+                .font(.system(size: 42, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(Color.financeAccent)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        case .transfer:
+            privacy.amountText(formatted)
+                .font(.system(size: 42, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+    }
+
+    private func metadataLine(purchase: Purchase) -> some View {
+        let categoryDisplay = purchase.category.replacingOccurrences(of: "/", with: " · ")
+        let accountPhrase: String = switch purchase.kind {
+        case .expense:
+            "Paid with \(model.accountName(purchase.accountID))"
+        case .income:
+            "Received in \(model.accountName(purchase.accountID))"
+        case .transfer:
+            "\(model.accountName(purchase.accountID)) → \(purchase.destinationAccountID.map(model.accountName) ?? "Unknown")"
+        }
+        let dateText = formattedDate(purchase.date)
+        let baseMeta = purchase.kind == .transfer
+            ? "\(accountPhrase) · \(dateText)"
+            : "\(categoryDisplay) · \(accountPhrase) · \(dateText)"
+        let accessibleMeta = purchase.kind == .transfer
+            ? "\(accountPhrase) · \(dateText)"
+            : "\(purchase.category) · \(accountPhrase) · \(dateText)"
+
+        return VStack(spacing: 4) {
+            Text(baseMeta)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .accessibilityLabel(accessibleMeta)
+
+            if !purchase.tags.isEmpty {
+                Text(purchase.tags.map { "#\($0)" }.joined(separator: "  "))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.financeAccent)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("detail.tags")
+            }
+        }
+        .padding(.horizontal, 8)
+    }
+
+    private var uncategorizedCallout: some View {
+        Button {
+            editing = true
+        } label: {
+            HStack(spacing: 8) {
+                Label("Uncategorized", systemImage: "questionmark.circle")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color.secondary.opacity(0.14), in: Capsule())
+                Spacer()
+                Text("Choose category")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.financeAccent)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .registrySurface()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("detail.recategorize")
+    }
+
+    private func hasFXDetails(for purchase: Purchase, currency: String) -> Bool {
+        if purchase.originalTotal != nil || purchase.exchangeRate != nil { return true }
+        if purchase.kind == .transfer,
+           let destination = purchase.destinationAccountID,
+           purchase.destinationTotal != nil,
+           model.accountCurrency(destination) != currency {
+            return true
+        }
+        return false
+    }
+
+    private func fxSummaryCard(purchase: Purchase, currency: String) -> some View {
+        VStack(spacing: 8) {
+            if purchase.kind == .transfer,
+               let destination = purchase.destinationAccountID,
+               let received = purchase.destinationTotal,
+               model.accountCurrency(destination) != currency {
+                HStack {
+                    Text("Sent")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    privacy.amountText(model.money(purchase.total, currency: currency))
+                        .fontWeight(.semibold)
+                        .monospacedDigit()
+                }
+                HStack {
+                    Text("Received")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    privacy.amountText(model.money(received, currency: model.accountCurrency(destination)))
+                        .fontWeight(.semibold)
+                        .monospacedDigit()
+                        .foregroundStyle(Color.financeAccent)
+                }
+            }
+            if let original = purchase.originalTotal, let code = purchase.originalCurrency {
+                HStack {
+                    Text("Original amount")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    privacy.amountText(model.money(original, currency: code))
+                        .fontWeight(.semibold)
+                        .monospacedDigit()
+                }
+            }
+            if let rate = purchase.exchangeRate {
+                HStack {
+                    Text("Exchange rate")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    privacy.amountText(RateFormat.edit(rate))
+                        .fontWeight(.semibold)
+                        .monospacedDigit()
+                }
+            }
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .registrySurface()
+    }
+
+    // MARK: - Direction B Unified Split & Repayments Inset Sub-Cards
+
+    private func unifiedSplitSection(purchase: Purchase, currency: String) -> some View {
+        let settledCount = purchase.shares.filter { purchase.remaining(for: $0.id) == 0 }.count
+        let totalFriends = purchase.shares.count
+        let repaymentsFooter: String? = purchase.repayments.isEmpty
+            ? nil
+            : "Undo a friend’s repayments before removing them from the split, or undo all repayments before deleting this expense."
+
+        return EditorialCardContainer(
+            title: "SPLIT & REPAYMENTS",
+            trailing: "\(settledCount) of \(totalFriends) settled",
+            footer: repaymentsFooter
+        ) {
+            VStack(spacing: EditorialLayoutMetrics.insetRowSpacing) {
+                youInsetSubCard(purchase: purchase, currency: currency)
+
+                ForEach(Array(purchase.shares.enumerated()), id: \.element.id) { index, share in
+                    friendInsetSubCard(
+                        purchase: purchase,
+                        currency: currency,
+                        share: share,
+                        index: index
+                    )
+                }
+            }
+        }
+    }
+
+    private func youInsetSubCard(purchase: Purchase, currency: String) -> some View {
+        HStack(spacing: 8) {
+            Text("You")
                 .font(.body.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(isPaid ? Color.secondary : Color.primary)
-                .fixedSize()
+                .foregroundStyle(.primary)
+            Text("Your share")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+            Spacer(minLength: 8)
+            privacy.amountText(MoneyInput.symbolDisplay(purchase.personalShare, currency: currency))
+                .font(.body.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.primary)
+        }
+        .padding(.horizontal, EditorialLayoutMetrics.insetRowHorizontalPadding)
+        .padding(.vertical, 12)
+        .editorialInsetSubCard()
+    }
+
+    private func friendInsetSubCard(
+        purchase: Purchase,
+        currency: String,
+        share: Share,
+        index: Int
+    ) -> some View {
+        let repaid = purchase.repaid(for: share.id)
+        let remaining = purchase.remaining(for: share.id)
+        let overpaid = purchase.overpaid(for: share.id)
+        let isPaid = remaining == 0
+        let canReopen = share.isSettled && repaid < share.amount
+        let friendRepayments = purchase.repayments.enumerated().filter { $0.element.shareID == share.id }
+
+        return VStack(spacing: 0) {
+            let left = VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(share.name)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    friendStatusPill(
+                        currency: currency,
+                        share: share,
+                        repaid: repaid,
+                        remaining: remaining,
+                        overpaid: overpaid
+                    )
+                }
+                if remaining > 0 && remaining < share.amount {
+                    let remainingDisplay = MoneyInput.symbolDisplay(remaining, currency: currency)
+                    Text("\(privacy.mask(remainingDisplay)) remaining")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .accessibilityLabel("\(privacy.accessibilityAmount(remainingDisplay)) remaining")
+                }
+            }
+
+            let right = HStack(spacing: 6) {
+                privacy.amountText(MoneyInput.symbolDisplay(share.amount, currency: currency))
+                    .font(.body.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(isPaid ? Color.secondary : Color.primary)
+                    .fixedSize()
+                if remaining > 0 {
+                    Button {
+                        TrayHaptics.shared.selection()
+                        selectedShare = share
+                    } label: {
+                        Text("+ Repay")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(theme.onAccent)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color.financeAccent, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .contentShape(Capsule())
+                    .fixedSize()
+                    .accessibilityIdentifier("detail.repay.\(index)")
+                    .accessibilityHint("Record a payment from \(share.name)")
+
+                    Menu {
+                        Button {
+                            setShareSettled(true, share: share)
+                        } label: {
+                            Label("Mark settled", systemImage: "checkmark.circle")
+                        }
+                        .accessibilityIdentifier("detail.settle.\(index)")
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Circle())
+                    }
+                    .fixedSize()
+                    .accessibilityLabel("More actions for \(share.name)")
+                    .accessibilityIdentifier("detail.friendActions.\(index)")
+                } else if canReopen {
+                    Button {
+                        TrayHaptics.shared.selection()
+                        setShareSettled(false, share: share)
+                    } label: {
+                        Text("Reopen")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color.orange.opacity(0.14), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .contentShape(Capsule())
+                    .fixedSize()
+                    .accessibilityIdentifier("detail.reopen.\(index)")
+                    .accessibilityHint("Reopen unpaid balance for \(share.name)")
+                }
+            }
+
+            Group {
+                if typeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 8) {
+                        left
+                        right
+                    }
+                } else {
+                    HStack(alignment: .center, spacing: 8) {
+                        left
+                        Spacer(minLength: 6)
+                        right
+                    }
+                }
+            }
+            .padding(.horizontal, EditorialLayoutMetrics.insetRowHorizontalPadding)
+            .padding(.vertical, 12)
+
+            if !friendRepayments.isEmpty {
+                Divider()
+                    .overlay(Color.primary.opacity(0.06))
+
+                VStack(spacing: 0) {
+                    ForEach(Array(friendRepayments.enumerated()), id: \.element.element.id) { localOffset, entry in
+                        let globalIndex = entry.offset
+                        let payment = entry.element
+                        repaymentAuditFooterRow(
+                            currency: currency,
+                            payment: payment,
+                            globalIndex: globalIndex
+                        )
+                        if localOffset < friendRepayments.count - 1 {
+                            Divider()
+                                .overlay(Color.primary.opacity(0.05))
+                                .padding(.horizontal, EditorialLayoutMetrics.insetRowHorizontalPadding)
+                        }
+                    }
+                }
+                .background(Color.financeAccent.opacity(0.06))
+            }
+        }
+        .editorialInsetSubCard()
+        .contextMenu {
             if remaining > 0 {
                 Button {
-                    selectedShare = share
+                    setShareSettled(true, share: share)
                 } label: {
-                    Text("Repay")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.financeAccent)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Color.financeAccent.opacity(0.14), in: Capsule())
+                    Label("Mark settled", systemImage: "checkmark.circle")
                 }
-                .buttonStyle(.plain)
-                .contentShape(Capsule())
-                .fixedSize()
-                .accessibilityIdentifier("detail.repay.\(index)")
-                .accessibilityHint("Record a payment from \(share.name)")
+                .accessibilityIdentifier("detail.settle.\(index)")
+            } else if canReopen {
+                Button {
+                    setShareSettled(false, share: share)
+                } label: {
+                    Label("Reopen share", systemImage: "arrow.uturn.backward")
+                }
+                .accessibilityIdentifier("detail.reopen.\(index)")
             }
         }
+    }
 
-        Group {
-            if typeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 8) {
-                    left
-                    right
-                }
-            } else {
-                HStack(alignment: .center, spacing: 8) {
-                    left
-                    Spacer(minLength: 8)
-                    right
-                }
+    private func repaymentAuditFooterRow(
+        currency: String,
+        payment: Repayment,
+        globalIndex: Int
+    ) -> some View {
+        let account = model.accountName(payment.accountID)
+        let receivingCurrency = model.accountCurrency(payment.accountID)
+        let displayAmount = payment.creditedAmount ?? payment.amount
+        let displayCurrency = payment.creditedAmount != nil ? receivingCurrency : currency
+        let dateText = formattedDate(payment.date)
+        let rawAmount = "+\(MoneyInput.symbolDisplay(displayAmount, currency: displayCurrency))"
+        let amountString = privacy.mask(rawAmount)
+        let rawOriginal = payment.creditedAmount != nil
+            ? MoneyInput.symbolDisplay(payment.amount, currency: currency)
+            : nil
+        let fxNote = rawOriginal.map { " (\(privacy.mask($0)))" } ?? ""
+        let accessibleFXNote = rawOriginal.map { " (\(privacy.accessibilityAmount($0)))" } ?? ""
+        let accessibleAudit = "\(privacy.accessibilityAmount(rawAmount))\(accessibleFXNote), \(account), \(dateText)"
+
+        let prefix = Text("↳ ").foregroundStyle(.secondary)
+        let amountLabel = Text(amountString).foregroundStyle(Color.financeAccent).fontWeight(.semibold)
+        let suffix = Text("\(fxNote) · \(account) · \(dateText)").foregroundStyle(.secondary)
+
+        return HStack(alignment: .center, spacing: 8) {
+            Text("\(prefix)\(amountLabel)\(suffix)")
+                .font(.caption.monospacedDigit())
+                .lineLimit(fxNote.isEmpty ? 1 : 2)
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(accessibleAudit)
+
+            Button(role: .destructive) {
+                TrayHaptics.shared.selection()
+                pendingUndo = payment
+            } label: {
+                Text("Undo")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color.red.opacity(0.12), in: Capsule())
             }
+            .buttonStyle(.plain)
+            .contentShape(Capsule())
+            .fixedSize()
+            .accessibilityIdentifier("detail.undo.\(globalIndex)")
+            .accessibilityLabel("Undo repayment")
         }
-        .padding(.vertical, 4)
+        .padding(.horizontal, EditorialLayoutMetrics.insetRowHorizontalPadding)
+        .padding(.vertical, 9)
+    }
+
+    private func formattedDate(_ date: Date) -> String {
+        EditorialDateFormat.dayMonthYear(
+            date,
+            calendar: calendar,
+            locale: locale,
+            timeZone: timeZone
+        )
     }
 
     @ViewBuilder
-    private func friendStatusPill(currency: String, share: Share, repaid: Int64, remaining: Int64, overpaid: Int64) -> some View {
+    private func friendStatusPill(
+        currency: String,
+        share: Share,
+        repaid: Int64,
+        remaining: Int64,
+        overpaid: Int64
+    ) -> some View {
         if overpaid > 0 {
+            let overpaidDisplay = MoneyInput.symbolDisplay(overpaid, currency: currency)
             HStack(spacing: 3) {
                 Image(systemName: "checkmark")
                     .font(.caption2.weight(.bold))
                     .accessibilityHidden(true)
-                Text("Paid \(privacy.mask("+" + model.money(overpaid, currency: currency)))")
-                    .font(.caption.weight(.semibold))
-                    .accessibilityLabel("Paid in full, \(privacy.accessibilityAmount(model.money(overpaid, currency: currency))) extra")
+                Text("Paid \(privacy.mask("+" + overpaidDisplay))")
+                    .font(.caption2.weight(.semibold))
+                    .accessibilityLabel("Paid in full, \(privacy.accessibilityAmount(overpaidDisplay)) extra")
             }
             .foregroundStyle(Color.financeAccent)
             .padding(.horizontal, 8)
@@ -315,7 +627,7 @@ struct PurchaseDetailView: View {
                     .font(.caption2.weight(.bold))
                     .accessibilityHidden(true)
                 Text("Settled")
-                    .font(.caption.weight(.semibold))
+                    .font(.caption2.weight(.semibold))
                     .accessibilityLabel("Settled")
             }
             .foregroundStyle(Color.teal)
@@ -329,7 +641,7 @@ struct PurchaseDetailView: View {
                     .font(.caption2.weight(.bold))
                     .accessibilityHidden(true)
                 Text("Paid")
-                    .font(.caption.weight(.semibold))
+                    .font(.caption2.weight(.semibold))
                     .accessibilityLabel("Paid in full")
             }
             .foregroundStyle(Color.financeAccent)
@@ -338,91 +650,53 @@ struct PurchaseDetailView: View {
             .background(Color.financeAccent.opacity(0.14), in: Capsule())
             .fixedSize()
         } else {
-            let isPartial = remaining < share.amount
-            (isPartial ? Text("\(privacy.amountText(model.money(remaining, currency: currency))) left") : Text("Unpaid"))
-                .font(.caption.weight(.medium))
-                .foregroundStyle(isPartial ? Color.orange : Color.secondary)
+            Text("Pending")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(Color.orange)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(
-                    isPartial ? Color.orange.opacity(0.14) : Color.primary.opacity(0.08),
-                    in: Capsule()
-                )
+                .background(Color.orange.opacity(0.15), in: Capsule())
                 .fixedSize()
+                .accessibilityLabel("Pending")
         }
     }
 
-    @ViewBuilder
-    private func repaymentRow(currency: String, payment: Repayment, name: String, account: String, index: Int) -> some View {
-        let icon = Image(systemName: "arrow.down.left")
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Color.financeAccent)
-            .frame(width: 36, height: 36)
-            .background(Color.financeAccent.opacity(0.12), in: Circle())
-            .accessibilityHidden(true)
+    // MARK: - Delete Card
 
-        let receivingCurrency = model.accountCurrency(payment.accountID)
-        let displayAmount = payment.creditedAmount ?? payment.amount
-        let displayCurrency = payment.creditedAmount != nil ? receivingCurrency : currency
-        let formattedDate = payment.date.formatted(.dateTime.day().month(.abbreviated))
-        let subtitle = if payment.creditedAmount != nil {
-            Text("\(account) · \(privacy.amountText(model.money(payment.amount, currency: currency))) · \(formattedDate)")
-        } else {
-            Text("\(account) · \(formattedDate)")
-        }
-
-        let details = VStack(alignment: .leading, spacing: 2) {
-            Text(name)
-                .font(.body.weight(.semibold))
-                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-            subtitle
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-
-        let trailing = HStack(spacing: 10) {
-            privacy.amountText("+\(model.money(displayAmount, currency: displayCurrency))")
-                .font(.body.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(Color.financeAccent)
-                .fixedSize()
-            Button(role: .destructive) {
-                pendingUndo = payment
-            } label: {
-                Text("Undo")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.red)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Color.red.opacity(0.12), in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .contentShape(Capsule())
-            .fixedSize()
-            .accessibilityIdentifier("detail.undo.\(index)")
-            .accessibilityLabel("Undo repayment")
-        }
-
-        Group {
-            if typeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 12) {
-                        icon
-                        details
-                    }
-                    trailing
-                }
-            } else {
-                HStack(spacing: 12) {
-                    icon
-                    details
-                    trailing
+    private func deleteTransactionCard(purchase: Purchase) -> some View {
+        let isBlocked = !purchase.repayments.isEmpty
+        return Button(role: .destructive) {
+            confirmingDelete = true
+        } label: {
+            HStack {
+                Text("Delete transaction")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(isBlocked ? Color.red.opacity(0.45) : Color.red)
+                Spacer()
+                if isBlocked {
+                    Text("Undo repayments first")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            .registrySurface()
+            .contentShape(Rectangle())
         }
-        .padding(.vertical, 4)
+        .buttonStyle(.plain)
+        .disabled(isBlocked)
+        .accessibilityIdentifier("detail.delete")
+    }
+
+    // MARK: - Helpers
+
+    private func setShareSettled(_ settled: Bool, share: Share) {
+        do {
+            try model.setSettled(settled, shareID: share.id, for: purchaseID)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     private func unlinkMissingReceipt(id attachmentID: UUID, from purchase: Purchase) {
@@ -434,14 +708,6 @@ struct PurchaseDetailView: View {
             try model.savePurchase(updated)
         } catch {
             errorMessage = error.localizedDescription
-        }
-    }
-
-    private func sectionTitle(for kind: Purchase.Kind) -> String {
-        switch kind {
-        case .expense: "Expense"
-        case .income: "Income"
-        case .transfer: "Transfer"
         }
     }
 

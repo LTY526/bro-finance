@@ -410,46 +410,51 @@ struct PurchaseDetailReceiptsSection: View {
     var store: ReceiptFileStore = .shared
     var onSelect: (ReceiptAttachment) -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
-        Section {
-            ScrollView(.horizontal) {
-                HStack(spacing: 12) {
-                    ForEach(receipts) { attachment in
-                        let missing = !store.fileExists(for: attachment)
-                        Button {
-                            onSelect(attachment)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 5) {
-                                ReceiptThumbnailView(attachment: attachment, store: store, size: 78)
+        let missingCount = receipts.filter { !store.fileExists(for: $0) }.count
+        let missingFooter: String? = missingCount > 0
+            ? "\(missingCount) \(missingCount == 1 ? "file is" : "files are") missing in Files. Tap a missing receipt to unlink it."
+            : nil
+
+        EditorialCardContainer(
+            title: receipts.count == 1 ? "RECEIPT" : "RECEIPTS (\(receipts.count))",
+            trailing: "Tap to preview",
+            footer: missingFooter
+        ) {
+            VStack(spacing: EditorialLayoutMetrics.insetRowSpacing) {
+                ForEach(receipts) { attachment in
+                    let missing = !store.fileExists(for: attachment)
+                    Button {
+                        onSelect(attachment)
+                    } label: {
+                        HStack(spacing: 12) {
+                            ReceiptThumbnailView(attachment: attachment, store: store, size: 48)
+                            VStack(alignment: .leading, spacing: 2) {
                                 Text(missing ? "Missing in Files" : attachment.fileName)
-                                    .font(.caption2.weight(missing ? .semibold : .medium))
+                                    .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(missing ? .orange : .primary)
-                                    .lineLimit(1)
-                                    .frame(width: 78, alignment: .leading)
-                                Text(ByteCountFormatter.string(fromByteCount: attachment.byteSize, countStyle: .file))
-                                    .font(.caption2)
+                                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                                Text("\(ByteCountFormatter.string(fromByteCount: attachment.byteSize, countStyle: .file)) · \(missing ? "Tap to unlink" : "Saved in Files")")
+                                    .font(.caption)
                                     .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                             }
-                            .contentShape(Rectangle())
+                            Spacer(minLength: 8)
+                            Text(missing ? "Unlink" : "Preview")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(missing ? .orange : Color.financeAccent)
+                                .fixedSize()
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("detail.receipt.\(attachment.id.uuidString)")
+                        .padding(EditorialLayoutMetrics.insetRowHorizontalPadding)
+                        .editorialInsetSubCard()
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("detail.receipt.\(attachment.id.uuidString)")
                 }
-                .padding(.vertical, 4)
-            }
-            .scrollIndicators(.hidden)
-        } header: {
-            Text(receipts.count == 1 ? "Receipt" : "Receipts (\(receipts.count))")
-        } footer: {
-            let missingCount = receipts.filter { !store.fileExists(for: $0) }.count
-            if missingCount > 0 {
-                Text("\(missingCount) \(missingCount == 1 ? "file is" : "files are") missing in Files. Tap a missing receipt to unlink it.")
-            } else {
-                Text("Tap a receipt to preview or share. Files are stored in \(ReceiptFileStore.filesDisplayPath).")
             }
         }
-        .listRowBackground(Color.financeCard)
     }
 }

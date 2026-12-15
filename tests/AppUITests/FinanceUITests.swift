@@ -509,24 +509,30 @@ extension FinanceUITests {
         XCTAssertTrue(app.buttons["home.repay.0"].label.contains("B"))
         XCTAssertFalse(app.buttons["home.repay.1"].exists)
 
-        // Open purchase detail, verify A shows "Settled", swipe A left to reopen, verify "$10.00 left"
+        // Open purchase detail, verify A shows "Settled", tap inline Reopen, verify "Pending" + "$10.00 remaining"
         app.buttons["home.expense.0"].tap()
         let settledBadge = app.staticTexts["Settled"]
         XCTAssertTrue(settledBadge.waitForExistence(timeout: 3))
 
-        let window = app.windows.firstMatch
-        let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0))
-            .withOffset(CGVector(dx: 0, dy: settledBadge.frame.midY))
-        let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.10, dy: 0))
-            .withOffset(CGVector(dx: 0, dy: settledBadge.frame.midY))
-        start.press(forDuration: 0.05, thenDragTo: end)
-        let reopenButton = app.buttons["detail.reopen.0"].exists
-            ? app.buttons["detail.reopen.0"]
-            : app.buttons["Reopen"]
-        if reopenButton.waitForExistence(timeout: 2) {
-            reopenButton.tap()
-        }
-        XCTAssertTrue(app.staticTexts["$10.00 left"].waitForExistence(timeout: 3))
+        let reopenButton = app.buttons["detail.reopen.0"]
+        XCTAssertTrue(reopenButton.waitForExistence(timeout: 3))
+        reopenButton.tap()
+        XCTAssertTrue(app.staticTexts["Pending"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["$10.00 remaining"].waitForExistence(timeout: 3))
+
+        // Verify direct Settle via friend actions menu, then reopen again
+        let actionsMenu = app.buttons["detail.friendActions.0"]
+        XCTAssertTrue(actionsMenu.waitForExistence(timeout: 3))
+        actionsMenu.tap()
+        let settleButton = app.buttons["detail.settle.0"].waitForExistence(timeout: 2)
+            ? app.buttons["detail.settle.0"]
+            : app.buttons["Mark settled"]
+        XCTAssertTrue(settleButton.exists)
+        settleButton.tap()
+        XCTAssertTrue(settledBadge.waitForExistence(timeout: 3))
+        XCTAssertTrue(reopenButton.waitForExistence(timeout: 3))
+        reopenButton.tap()
+        XCTAssertTrue(app.staticTexts["$10.00 remaining"].waitForExistence(timeout: 3))
 
         // Record an overpayment of $35 from B (who owes $30)
         app.buttons["detail.repay.1"].tap()
