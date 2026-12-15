@@ -290,10 +290,34 @@ extension FinanceUITests {
         app.buttons["expense.save"].tap()
     }
 
-    private func savePayment(_ account: String, amount: String? = nil, twice: Bool = false, expectedSpent: String) {
+    private func enterRepaymentAmount(_ cents: Int) {
+        let amountButton = app.buttons["repayment.amount"]
+        XCTAssertTrue(amountButton.waitForExistence(timeout: 3))
+        if !app.buttons["calc.key.clear"].exists {
+            amountButton.tap()
+        }
+        XCTAssertTrue(app.buttons["calc.key.clear"].waitForExistence(timeout: 3))
+        app.buttons["calc.key.clear"].tap()
+        if cents > 0 {
+            enterDigits(String(cents))
+        }
+        let expected = "\(cents / 100).\(String(format: "%02d", cents % 100))"
+        XCTAssertEqual(amountButton.value as? String, expected)
+    }
+
+    private func selectRepaymentAccount(_ account: String) {
+        let pill = app.buttons["repayment.account"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 3))
+        pill.tap()
+        let tile = app.buttons["repayment.account.\(account)"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 3))
+        tile.tap()
+    }
+
+    private func savePayment(_ account: String, cents: Int? = nil, twice: Bool = false, expectedSpent: String) {
         app.buttons["home.repay.0"].tap()
-        if let amount { field("repayment.amount", amount, replacing: true) }
-        if account != "Bank" { choose("repayment.account", account) }
+        if let cents { enterRepaymentAmount(cents) }
+        if account != "Bank" { selectRepaymentAccount(account) }
         if twice {
             app.buttons["repayment.save"].doubleTap()
         } else {
@@ -315,7 +339,7 @@ extension FinanceUITests {
         savePayment("Bank", twice: true, expectedSpent: "$75.00")
         XCTAssertTrue(app.buttons["home.expense.0"].label.contains("$75.00"))
         XCTAssertEqual(app.staticTexts["home.owed"].label, "$50.00")
-        savePayment("Wallet", amount: "10", expectedSpent: "$65.00")
+        savePayment("Wallet", cents: 10_00, expectedSpent: "$65.00")
         XCTAssertTrue(app.buttons["home.expense.0"].label.contains("$65.00"))
         app.terminate()
         app.launch()
@@ -456,9 +480,9 @@ extension FinanceUITests {
         XCTAssertEqual(app.staticTexts["home.owed"].label, "$80.00")
         app.buttons["home.moreShares"].tap()
         app.buttons["home.repay.3"].tap()
-        field("repayment.amount", "0", replacing: true)
+        enterRepaymentAmount(0)
         XCTAssertFalse(app.buttons["repayment.save"].isEnabled)
-        field("repayment.amount", "20", replacing: true)
+        enterRepaymentAmount(20_00)
         XCTAssertTrue(app.buttons["repayment.save"].isEnabled)
         app.buttons["repayment.save"].tap()
         XCTAssertEqual(app.staticTexts["home.spent"].label, "$0.00")
@@ -490,7 +514,7 @@ extension FinanceUITests {
 
         // Record a partial $20 repayment from A with Settle remaining toggled ON
         app.buttons["home.repay.0"].tap()
-        field("repayment.amount", "20", replacing: true)
+        enterRepaymentAmount(20_00)
         let settleToggle = app.switches["repayment.settleRemaining"]
         XCTAssertTrue(settleToggle.waitForExistence(timeout: 3))
         if (settleToggle.value as? String) != "1" {
@@ -530,7 +554,7 @@ extension FinanceUITests {
 
         // Record an overpayment of $35 from B (who owes $30)
         app.buttons["detail.repay.1"].tap()
-        field("repayment.amount", "35", replacing: true)
+        enterRepaymentAmount(35_00)
         XCTAssertTrue(app.buttons["repayment.save"].isEnabled)
         app.buttons["repayment.save"].tap()
 
@@ -576,8 +600,10 @@ extension FinanceUITests {
         enterAmount(120_00)
         app.buttons["expense.save"].tap()
         app.buttons["detail.repay.0"].tap()
-        XCTAssertEqual(app.textFields["repayment.amount"].value as? String, "50.00")
-        choose("repayment.account", "Wallet")
+        let repaymentAmount = app.buttons["repayment.amount"]
+        XCTAssertTrue(repaymentAmount.waitForExistence(timeout: 3))
+        XCTAssertEqual(repaymentAmount.value as? String, "50.00")
+        selectRepaymentAccount("Wallet")
         app.buttons["repayment.save"].tap()
         XCTAssertTrue(app.staticTexts["Paid in full"].waitForExistence(timeout: 3))
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -1283,5 +1309,85 @@ extension FinanceUITests {
         for _ in 0..<4 where !footer.exists || !footer.isHittable { app.swipeUp() }
         XCTAssertTrue(footer.waitForExistence(timeout: 3))
         XCTAssertEqual(footer.label, "bro-finance v0.2.0 (build 7)")
+    }
+}
+
+extension FinanceUITests {
+    func testCrossCurrencyRepaymentAndEditorialTrays() {
+        launch()
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 6))
+
+        // Create an SGD receiving account to exercise cross-currency FX repayment.
+        app.tabBars.buttons["Accounts"].tap()
+        app.buttons["accounts.add"].tap()
+        field("account.name", "SGD Bank")
+        choose("account.currency", "SGD")
+        app.buttons["account.save"].tap()
+        XCTAssertTrue(app.buttons["accounts.SGD Bank"].waitForExistence(timeout: 3))
+
+        // Record a $90.00 expense split equally among You, Sam, and Kai ($30.00 each).
+        app.tabBars.buttons["Home"].tap()
+        startDinner(cents: 90_00)
+        splitDinner(friends: ["Sam", "Kai"])
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$90.00")
+        XCTAssertEqual(app.staticTexts["home.owed"].label, "$60.00")
+
+        // Open RepaymentSheet for Sam ($30.00) and verify Editorial hero + date chips/tray.
+        app.buttons["home.repay.0"].tap()
+        let repaymentAmount = app.buttons["repayment.amount"]
+        XCTAssertTrue(repaymentAmount.waitForExistence(timeout: 3))
+        XCTAssertEqual(repaymentAmount.value as? String, "30.00")
+
+        let yesterdayChip = app.buttons["repayment.date.yesterday"]
+        XCTAssertTrue(yesterdayChip.waitForExistence(timeout: 3))
+        yesterdayChip.tap()
+        let customDateChip = app.buttons["repayment.date"]
+        customDateChip.tap()
+        XCTAssertTrue(app.buttons["repayment.tray.prev"].waitForExistence(timeout: 3))
+        app.buttons["repayment.date.today"].tap()
+        XCTAssertTrue(app.buttons["calc.key.1"].waitForExistence(timeout: 3))
+
+        // Switch receiving account to SGD Bank -> reveals cross-currency FX card.
+        selectRepaymentAccount("SGD Bank")
+        let fxCard = app.buttons["repayment.fx"]
+        XCTAssertTrue(fxCard.waitForExistence(timeout: 3))
+        fxCard.tap()
+
+        // Edit Credited Amount to SGD 39.00 (39 / 30 = 1.3), then Exchange Rate to 1.5 (SGD 45.00).
+        let creditedRow = app.buttons["repayment.creditedAmount"]
+        let rateRow = app.buttons["repayment.exchangeRate"]
+        XCTAssertTrue(creditedRow.waitForExistence(timeout: 3))
+        XCTAssertTrue(rateRow.waitForExistence(timeout: 3))
+        enterDigits("3900")
+        XCTAssertTrue(rateRow.label.hasSuffix("1.3"), rateRow.label)
+
+        rateRow.tap()
+        enterDigits("1")
+        app.buttons["calc.key.dot"].tap()
+        enterDigits("5")
+        XCTAssertTrue(creditedRow.label.contains("SGD 45.00"), creditedRow.label)
+
+        // Clearing rate disables Save; reset restores a valid positive rate.
+        app.buttons["calc.key.clear"].tap()
+        XCTAssertFalse(app.buttons["repayment.save"].isEnabled)
+        app.buttons["repayment.fx.reset"].tap()
+        XCTAssertTrue(app.buttons["repayment.save"].isEnabled)
+
+        // Re-apply 1.5 rate -> SGD 45.00 and save.
+        rateRow.tap()
+        enterDigits("1")
+        app.buttons["calc.key.dot"].tap()
+        enterDigits("5")
+        XCTAssertTrue(creditedRow.label.contains("SGD 45.00"), creditedRow.label)
+        app.buttons["repayment.save"].tap()
+
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$60.00")
+        XCTAssertEqual(app.staticTexts["home.owed"].label, "$30.00")
+
+        app.tabBars.buttons["Accounts"].tap()
+        let sgdBank = app.buttons["accounts.SGD Bank"]
+        XCTAssertTrue(sgdBank.waitForExistence(timeout: 3))
+        XCTAssertTrue(sgdBank.label.contains("45.00"), sgdBank.label)
     }
 }
