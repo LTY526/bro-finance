@@ -1197,4 +1197,67 @@ extension FinanceUITests {
         XCTAssertTrue(app.buttons["history.metric.balance"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["history.metric.reserved"].waitForExistence(timeout: 3))
     }
+
+    func testShortcutsCatalogDefaultAccountTogglesAndUncategorizedSearchChip() {
+        launch()
+        let settings = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 6))
+        settings.tap()
+
+        let shortcutsRow = app.buttons["settings.shortcuts"]
+        XCTAssertTrue(shortcutsRow.waitForExistence(timeout: 4))
+        XCTAssertTrue(shortcutsRow.label.contains("Ask Each Time"), shortcutsRow.label)
+        shortcutsRow.tap()
+
+        // Verify native ShortcutsLink, 2 ready-made shortcuts, and 4 Action Catalog cards
+        XCTAssertTrue(app.descendants(matching: .any)["shortcuts.openApp"].firstMatch.waitForExistence(timeout: 4))
+        for identifier in [
+            "shortcuts.prebuilt.quickExpense",
+            "shortcuts.prebuilt.addTransaction",
+            "shortcuts.catalog.logTransaction",
+            "shortcuts.catalog.openAddTransaction",
+            "shortcuts.catalog.getAccountBalance",
+            "shortcuts.catalog.contributeToSavingsGoal"
+        ] {
+            let item = app.descendants(matching: .any)[identifier].firstMatch
+            for _ in 0..<4 where !item.exists { app.swipeUp() }
+            XCTAssertTrue(item.waitForExistence(timeout: 3), "Expected Shortcuts catalog element: \(identifier)")
+        }
+
+        // Scroll back to top and choose Bank as Default Shortcut Account
+        for _ in 0..<4 where !app.buttons["shortcuts.defaultAccount"].isHittable { app.swipeDown() }
+        choose("shortcuts.defaultAccount", "Bank")
+
+        // Scroll down to Accounts in Shortcuts and toggle Bank off -> resets Default to Ask Each Time
+        let bankToggle = app.switches["shortcuts.accountToggle.Bank"]
+        for _ in 0..<5 where !bankToggle.exists || !bankToggle.isHittable { app.swipeUp() }
+        XCTAssertTrue(bankToggle.waitForExistence(timeout: 3))
+        bankToggle.switches.firstMatch.tap()
+
+        // Navigate back to Settings and verify Default reset to Ask Each Time
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(shortcutsRow.waitForExistence(timeout: 4))
+        XCTAssertTrue(shortcutsRow.label.contains("Ask Each Time"), shortcutsRow.label)
+
+        // Verify AccountEditor exposes displayAtShortcut toggle
+        app.tabBars.buttons["Accounts"].tap()
+        let walletRow = app.buttons["accounts.Wallet"]
+        XCTAssertTrue(walletRow.waitForExistence(timeout: 4))
+        walletRow.tap()
+        app.buttons["account.edit"].tap()
+        let accountToggle = app.switches["account.displayAtShortcut"]
+        for _ in 0..<4 where !accountToggle.exists || !accountToggle.isHittable { app.swipeUp() }
+        XCTAssertTrue(accountToggle.waitForExistence(timeout: 3))
+        app.buttons["account.cancel"].tap()
+
+        // Verify TransactionSearchView exposes dedicated Uncategorized filter chip
+        app.tabBars.buttons["Home"].tap()
+        app.buttons["home.search"].tap()
+        let uncategorizedChip = app.buttons["search.uncategorized"]
+        XCTAssertTrue(uncategorizedChip.waitForExistence(timeout: 4))
+        uncategorizedChip.tap()
+        XCTAssertTrue(uncategorizedChip.isSelected)
+        uncategorizedChip.tap()
+        XCTAssertFalse(uncategorizedChip.isSelected)
+    }
 }

@@ -5,6 +5,71 @@ import Infrastructure
 
 typealias AppModel = LedgerSession
 
+struct ShortcutPrivacySettings: Sendable, Equatable {
+    let hideBalances: Bool
+    let biometricLockEnabled: Bool
+
+    var masksAccountBalances: Bool {
+        hideBalances || biometricLockEnabled
+    }
+}
+
+@MainActor
+enum AppSessionRegistry {
+    static weak var liveModel: AppModel?
+    static weak var livePrivacy: PrivacyLock?
+    static var ledgerURL: URL = defaultLedgerURL()
+
+    static func defaultLedgerURL() -> URL {
+        if let runID = ProcessInfo.processInfo.environment["BRO_FINANCE_TEST_LEDGER"] {
+            let id = UUID(uuidString: runID) ?? UUID()
+            return URL.temporaryDirectory.appending(path: "\(id).json")
+        }
+        return URL.applicationSupportDirectory.appending(path: "ledger.json")
+    }
+
+    static func defaultLocale() -> Locale {
+        if ProcessInfo.processInfo.environment["BRO_FINANCE_TEST_LEDGER"] != nil {
+            return Locale(identifier: "en_US")
+        }
+        return Locale.current
+    }
+
+    static func register(model: AppModel, url: URL) {
+        liveModel = model
+        ledgerURL = url
+    }
+
+    static func register(privacy: PrivacyLock) {
+        livePrivacy = privacy
+    }
+
+    static func resolveSession() throws -> (session: AppModel, isLive: Bool) {
+        if let liveModel {
+            return (liveModel, true)
+        }
+        let session = try AppModel(store: LocalPurchaseStore(url: ledgerURL), locale: defaultLocale())
+        return (session, false)
+    }
+
+    static func currentPrivacySettings() -> ShortcutPrivacySettings {
+        if let livePrivacy {
+            return ShortcutPrivacySettings(
+                hideBalances: livePrivacy.hideBalances,
+                biometricLockEnabled: livePrivacy.biometricLockEnabled
+            )
+        }
+        if ProcessInfo.processInfo.environment["BRO_FINANCE_TEST_LEDGER"] != nil {
+            return ShortcutPrivacySettings(hideBalances: false, biometricLockEnabled: false)
+        }
+        let defaults = UserDefaults.standard
+        return ShortcutPrivacySettings(
+            hideBalances: defaults.bool(forKey: "hideBalances"),
+            biometricLockEnabled: defaults.bool(forKey: "biometricLockEnabled")
+        )
+    }
+}
+
 extension LedgerSession {
     var currencyCode: String { ledger.currencyCode }
     var canChangeCurrency: Bool { ledger.canChangeCurrency }
@@ -25,15 +90,13 @@ extension LedgerSession {
         return Ledger(accounts: accounts, currencyCode: code)
     }
 
+    @MainActor
     static func open() throws -> AppModel {
-        var url = URL.applicationSupportDirectory.appending(path: "ledger.json")
-        var locale = Locale.current
-        if let runID = ProcessInfo.processInfo.environment["BRO_FINANCE_TEST_LEDGER"] {
-            let id = UUID(uuidString: runID) ?? UUID()
-            url = URL.temporaryDirectory.appending(path: "\(id).json")
-            locale = Locale(identifier: "en_US")
-        }
-        return try AppModel(store: LocalPurchaseStore(url: url), locale: locale)
+        let url = AppSessionRegistry.defaultLedgerURL()
+        let locale = AppSessionRegistry.defaultLocale()
+        let model = try AppModel(store: LocalPurchaseStore(url: url), locale: locale)
+        AppSessionRegistry.register(model: model, url: url)
+        return model
     }
 
     func money(_ cents: Int64) -> String {

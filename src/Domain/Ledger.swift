@@ -7,6 +7,7 @@ extension String {
 }
 
 public struct Ledger: Codable, Sendable, Equatable {
+    public static let maxMoneyCents: Int64 = moneyLimit
     private static let chargeLimitAllowingForOpeningBalance = Int128(Int64.max - moneyLimit)
     public static let supportedCurrencies = [
         "MYR", "USD", "SGD", "AUD", "CAD", "EUR", "GBP", "HKD", "THB", "INR", "CNY", "NZD", "PHP", "JPY", "IDR"
@@ -39,10 +40,11 @@ public struct Ledger: Codable, Sendable, Equatable {
     public private(set) var budgets: [Budget]
     public private(set) var savingsGoals: [SavingsGoal]
     public private(set) var investmentValuations: [InvestmentValuation]
+    public private(set) var defaultShortcutAccountID: UUID?
     private var retiredIDs: Set<UUID> = []
 
     private enum CodingKeys: String, CodingKey {
-        case currencyCode, accounts, purchases, schedules, exchangeRates, categories, monthStartDay, budgets, savingsGoals, investmentValuations, retiredIDs
+        case currencyCode, accounts, purchases, schedules, exchangeRates, categories, monthStartDay, budgets, savingsGoals, investmentValuations, defaultShortcutAccountID, retiredIDs
     }
 
     public init(
@@ -55,7 +57,8 @@ public struct Ledger: Codable, Sendable, Equatable {
         monthStartDay: Int = 1,
         budgets: [Budget] = [],
         savingsGoals: [SavingsGoal] = [],
-        investmentValuations: [InvestmentValuation] = []
+        investmentValuations: [InvestmentValuation] = [],
+        defaultShortcutAccountID: UUID? = nil
     ) {
         self.currencyCode = currencyCode
         self.accounts = accounts
@@ -67,6 +70,7 @@ public struct Ledger: Codable, Sendable, Equatable {
         self.budgets = budgets
         self.savingsGoals = savingsGoals
         self.investmentValuations = investmentValuations
+        self.defaultShortcutAccountID = defaultShortcutAccountID
     }
 
     public init(from decoder: Decoder) throws {
@@ -81,13 +85,56 @@ public struct Ledger: Codable, Sendable, Equatable {
         budgets = try container.decode([Budget].self, forKey: .budgets)
         savingsGoals = try container.decodeIfPresent([SavingsGoal].self, forKey: .savingsGoals) ?? []
         investmentValuations = try container.decodeIfPresent([InvestmentValuation].self, forKey: .investmentValuations) ?? []
+        defaultShortcutAccountID = try container.decodeIfPresent(UUID.self, forKey: .defaultShortcutAccountID)
         retiredIDs = try container.decodeIfPresent(Set<UUID>.self, forKey: .retiredIDs) ?? []
     }
 
     public var canChangeCurrency: Bool { true }
     public var activeAccounts: [Account] { accounts.filter { !$0.isDeleted && !$0.isArchived } }
+    public var shortcutVisibleAccounts: [Account] { activeAccounts.filter(\.displayAtShortcut) }
     public var visibleAccounts: [Account] { accounts.filter { !$0.isDeleted } }
     public var archivedAccounts: [Account] { accounts.filter { !$0.isDeleted && $0.isArchived } }
+
+    public func canonicalCategory(for raw: String?, kind: Purchase.Kind = .expense) -> String {
+        guard let stripped = raw?.trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/")).trimmed,
+              !stripped.isEmpty else {
+            return Purchase.uncategorizedCategory
+        }
+        if Purchase.isUncategorizedCategory(stripped) {
+            return Purchase.uncategorizedCategory
+        }
+        let kindGroups = categories.filter { $0.kind == kind }
+        for group in kindGroups {
+            for path in group.paths where path.caseInsensitiveCompare(stripped) == .orderedSame {
+                return path
+            }
+        }
+        for group in kindGroups {
+            for sub in group.subcategories where sub.caseInsensitiveCompare(stripped) == .orderedSame {
+                return group.name + "/" + sub
+            }
+        }
+        let parts = stripped.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
+        if parts.count == 2 {
+            let parent = String(parts[0]).trimmed
+            let sub = String(parts[1]).trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/")).trimmed
+            if parent.isEmpty {
+                return sub.isEmpty ? Purchase.uncategorizedCategory : canonicalCategory(for: sub, kind: kind)
+            }
+            if Purchase.isUncategorizedCategory(parent) {
+                return Purchase.uncategorizedCategory
+            }
+            for group in kindGroups where group.name.caseInsensitiveCompare(parent) == .orderedSame {
+                if sub.isEmpty { return group.name }
+                if let match = group.subcategories.first(where: { $0.caseInsensitiveCompare(sub) == .orderedSame }) {
+                    return group.name + "/" + match
+                }
+                return group.name + "/" + sub
+            }
+            return sub.isEmpty ? parent : parent + "/" + sub
+        }
+        return stripped
+    }
 
     public func canArchiveAccount(id: UUID) -> Bool {
         let active = activeAccounts
@@ -303,6 +350,12 @@ public struct Ledger: Codable, Sendable, Equatable {
         let accountKinds = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.kind) })
         let accountCurrencies = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.currencyCode) })
         let activeIDs = Set(activeAccounts.map(\.id))
+        if let defaultShortcutAccountID {
+            guard let shortcutAccount = accounts.first(where: { $0.id == defaultShortcutAccountID }),
+                  !shortcutAccount.isDeleted, !shortcutAccount.isArchived, shortcutAccount.displayAtShortcut else {
+                throw LedgerError.invalid("The default shortcut account must be an active account enabled for Shortcuts.")
+            }
+        }
         for valuation in investmentValuations {
             try valuation.validate(accountKinds: accountKinds, ids: &ids)
         }
@@ -418,8 +471,36 @@ public struct Ledger: Codable, Sendable, Equatable {
         var next = self
         next.accounts[index] = account
         next.accounts[index].revision = UUID()
+        if (!account.displayAtShortcut || account.isArchived || account.isDeleted),
+           next.defaultShortcutAccountID == account.id {
+            next.defaultShortcutAccountID = nil
+        }
         try next.ensureReservesBacked(for: [account.id])
         self = next
+    }
+
+    package mutating func setDefaultShortcutAccount(_ id: UUID?) throws {
+        if let id {
+            guard let account = accounts.first(where: { $0.id == id && !$0.isDeleted && !$0.isArchived }) else {
+                throw LedgerError.unknownAccount
+            }
+            guard account.displayAtShortcut else {
+                throw LedgerError.invalid("Enable Shortcuts for \(account.name) before setting it as your default shortcut account.")
+            }
+        }
+        defaultShortcutAccountID = id
+    }
+
+    package mutating func setAccountDisplayAtShortcut(_ enabled: Bool, id: UUID) throws {
+        guard let index = accounts.firstIndex(where: { $0.id == id && !$0.isDeleted }) else {
+            throw LedgerError.unknownAccount
+        }
+        guard accounts[index].displayAtShortcut != enabled else { return }
+        accounts[index].displayAtShortcut = enabled
+        accounts[index].revision = UUID()
+        if !enabled && defaultShortcutAccountID == id {
+            defaultShortcutAccountID = nil
+        }
     }
 
     package mutating func setAccountArchived(_ archived: Bool, id: UUID) throws {
@@ -435,7 +516,12 @@ public struct Ledger: Codable, Sendable, Equatable {
         }
         accounts[index].isArchived = archived
         accounts[index].revision = UUID()
-        if archived { pauseSchedules(using: id) }
+        if archived {
+            pauseSchedules(using: id)
+            if defaultShortcutAccountID == id {
+                defaultShortcutAccountID = nil
+            }
+        }
     }
 
     package mutating func reorderAccounts(ids: [UUID]) throws {
@@ -462,6 +548,9 @@ public struct Ledger: Codable, Sendable, Equatable {
         accounts[index].isDeleted = true
         accounts[index].revision = UUID()
         pauseSchedules(using: id)
+        if defaultShortcutAccountID == id {
+            defaultShortcutAccountID = nil
+        }
     }
 
     package mutating func save(_ purchase: Purchase) throws {

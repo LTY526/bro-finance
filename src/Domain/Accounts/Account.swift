@@ -21,6 +21,7 @@ public struct Account: Identifiable, Codable, Sendable, Equatable {
     public var currencyCode: String
     public var isDeleted: Bool
     public var isArchived: Bool
+    public var displayAtShortcut: Bool
     public var institution: String? {
         didSet { institution = Self.normalized(institution) }
     }
@@ -31,7 +32,8 @@ public struct Account: Identifiable, Codable, Sendable, Equatable {
     var revision: UUID?
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, kind, openingBalance, currencyCode, isDeleted, isArchived, institution, last4, openedAt, revision
+        case id, name, kind, openingBalance, currencyCode, isDeleted, isArchived, displayAtShortcut
+        case institution, last4, openedAt, revision
     }
 
     public init(
@@ -42,6 +44,7 @@ public struct Account: Identifiable, Codable, Sendable, Equatable {
         currencyCode: String = "USD",
         isDeleted: Bool = false,
         isArchived: Bool = false,
+        displayAtShortcut: Bool = true,
         institution: String? = nil,
         last4: String? = nil,
         openedAt: Date? = nil
@@ -53,6 +56,7 @@ public struct Account: Identifiable, Codable, Sendable, Equatable {
         self.currencyCode = currencyCode
         self.isDeleted = isDeleted
         self.isArchived = isArchived
+        self.displayAtShortcut = displayAtShortcut
         self.institution = Self.normalized(institution)
         self.last4 = Self.normalized(last4)
         self.openedAt = openedAt
@@ -67,6 +71,7 @@ public struct Account: Identifiable, Codable, Sendable, Equatable {
         currencyCode = try container.decode(String.self, forKey: .currencyCode)
         isDeleted = try container.decodeIfPresent(Bool.self, forKey: .isDeleted) ?? false
         isArchived = try container.decodeIfPresent(Bool.self, forKey: .isArchived) ?? false
+        displayAtShortcut = try container.decodeIfPresent(Bool.self, forKey: .displayAtShortcut) ?? true
         institution = Self.normalized(try container.decodeIfPresent(String.self, forKey: .institution))
         last4 = Self.normalized(try container.decodeIfPresent(String.self, forKey: .last4))
         openedAt = try container.decodeIfPresent(Date.self, forKey: .openedAt)

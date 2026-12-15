@@ -58,6 +58,17 @@ struct SettingsView: View {
             .accessibilityIdentifier("settings.receiptsGallery")
             .listRowBackground(Color.financeCard)
 
+            NavigationLink {
+                ShortcutsCatalogView()
+            } label: {
+                let defaultName = model.ledger.defaultShortcutAccountID
+                    .flatMap { id in model.ledger.shortcutVisibleAccounts.first(where: { $0.id == id })?.name }
+                    ?? "Ask Each Time"
+                LabeledContent("Shortcuts", value: defaultName)
+            }
+            .accessibilityIdentifier("settings.shortcuts")
+            .listRowBackground(Color.financeCard)
+
             Section {
                 Picker("Month start day", selection: Binding(
                     get: { model.ledger.monthStartDay },
