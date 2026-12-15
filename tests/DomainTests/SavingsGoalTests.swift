@@ -326,3 +326,36 @@ import Testing
     let legacyLedger = try JSONDecoder().decode(Ledger.self, from: legacyData)
     #expect(legacyLedger.savingsGoals.isEmpty)
 }
+
+@Test func withdrawBeforeTopUpRejectedAndOverspendReleaseClampsPastFutureTopUp() throws {
+    let bank = Account(name: "Bank", kind: .bank, openingBalance: 60_000)
+    var ledger = Ledger(accounts: [bank])
+    let goal = SavingsGoal(name: "Trip", targetCents: 100_000)
+    try ledger.saveSavingsGoal(goal)
+
+    let day14 = Date(timeIntervalSince1970: 1_760_000_000)
+    let day15 = day14.addingTimeInterval(86_400)
+    let day20 = day14.addingTimeInterval(6 * 86_400)
+
+    try ledger.topUpSavingsGoal(goalID: goal.id, accountID: bank.id, amount: 50_000, date: day15)
+    #expect(throws: LedgerError.self) {
+        try ledger.withdrawFromSavingsGoal(goalID: goal.id, accountID: bank.id, amount: 10_000, date: day14)
+    }
+
+    // Future-dated top-up must not deadlock Overspend Guard or Close at an earlier date.
+    try ledger.topUpSavingsGoal(goalID: goal.id, accountID: bank.id, amount: 10_000, date: day20)
+    let purchase = Purchase(kind: .expense, title: "Laptop", category: "Tech", accountID: bank.id, total: 20_000, date: day15)
+    try ledger.releaseReservesAndSavePurchase(
+        purchase,
+        releases: [(goalID: goal.id, accountID: bank.id, amount: 20_000)],
+        date: day15
+    )
+    let updatedGoal = try #require(ledger.savingsGoals.first)
+    let releaseEvent = try #require(updatedGoal.events.last)
+    #expect(releaseEvent.kind == .withdraw)
+    #expect(releaseEvent.date > day20)
+    try ledger.closeSavingsGoalToRespectiveAccounts(id: goal.id, date: day15)
+    let closedGoal = try #require(ledger.savingsGoals.first)
+    #expect(try #require(closedGoal.closedAt) > releaseEvent.date)
+    try ledger.validate()
+}

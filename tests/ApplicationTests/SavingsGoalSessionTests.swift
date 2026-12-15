@@ -191,3 +191,27 @@ private final class GoalMemoryStore: PurchaseStore {
     #expect(insights.budgets.first?.spent == 0)
     #expect(insights.categories.isEmpty)
 }
+
+@Test func sessionRejectsBackdatedWithdrawalBeforeTopUpAndAllowsOverspendRelease() throws {
+    let bank = Account(name: "Bank", kind: .bank, openingBalance: 50_000)
+    let session = try LedgerSession(store: GoalMemoryStore(), initial: Ledger(accounts: [bank]))
+    let goal = SavingsGoal(name: "Emergency", targetCents: 100_000)
+    try session.saveSavingsGoal(goal)
+
+    let yesterday = Date.now.addingTimeInterval(-86_400)
+    let tomorrow = Date.now.addingTimeInterval(86_400)
+    try session.topUpSavingsGoal(goalID: goal.id, accountID: bank.id, amount: 40_000, date: tomorrow)
+
+    #expect(throws: LedgerError.self) {
+        try session.withdrawFromSavingsGoal(goalID: goal.id, accountID: bank.id, amount: 5_000, date: yesterday)
+    }
+
+    let expense = Purchase(kind: .expense, title: "Repair", category: "Home", accountID: bank.id, total: 25_000, date: .now)
+    try session.releaseReservesAndSavePurchase(
+        expense,
+        releases: [(goalID: goal.id, accountID: bank.id, amount: 15_000)],
+        date: .now
+    )
+    #expect(session.ledger.reservedAmount(for: bank.id) == 25_000)
+    #expect(session.ledger.availableBalance(for: bank.id) == 0)
+}

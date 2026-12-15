@@ -1044,9 +1044,45 @@ extension Ledger {
         }
         let event = GoalEvent(kind: .withdraw, accountID: accountID, amount: amount, date: date, note: note.trimmed)
         next.savingsGoals[goalIndex].events.append(event)
+        guard Self.hasNonNegativeTimeline(events: next.savingsGoals[goalIndex].events, for: accountID) else {
+            throw LedgerError.invalid("Withdrawal date can’t precede the top-up funds it draws from.")
+        }
         next.savingsGoals[goalIndex].revision = UUID()
         self = next
         return event
+    }
+
+    private static func hasNonNegativeTimeline(events: [GoalEvent], for accountID: UUID) -> Bool {
+        let forAccount = events
+            .filter { $0.accountID == accountID && ($0.kind == .topUp || $0.kind == .withdraw) }
+            .sorted { lhs, rhs in
+                if lhs.date != rhs.date { return lhs.date < rhs.date }
+                return lhs.id.uuidString < rhs.id.uuidString
+            }
+        var running: Int128 = 0
+        for item in forAccount {
+            switch item.kind {
+            case .topUp: running += Int128(item.amount)
+            case .withdraw: running -= Int128(item.amount)
+            case .closeRelease, .closeConsolidate: break
+            }
+            if running < 0 {
+                return false
+            }
+        }
+        return true
+    }
+
+    private static func effectiveReleaseDate(_ requested: Date, after events: [GoalEvent], accountID: UUID? = nil) -> Date {
+        let latest = events
+            .filter { event in
+                guard let accountID else { return true }
+                return event.accountID == accountID && (event.kind == .topUp || event.kind == .withdraw)
+            }
+            .map(\.date)
+            .max()
+        guard let latest, requested <= latest else { return requested }
+        return latest.addingTimeInterval(0.001)
     }
 
     package mutating func deleteGoalMovement(goalID: UUID, eventID: UUID) throws {
@@ -1073,22 +1109,8 @@ extension Ledger {
             }
             next.savingsGoals[goalIndex].events.remove(at: eventIndex)
             // (b) Chronological replay of remaining events for event.accountID in (date, id) order must never dip below 0.
-            let remainingForAccount = next.savingsGoals[goalIndex].events
-                .filter { $0.accountID == accountID && ($0.kind == .topUp || $0.kind == .withdraw) }
-                .sorted { lhs, rhs in
-                    if lhs.date != rhs.date { return lhs.date < rhs.date }
-                    return lhs.id.uuidString < rhs.id.uuidString
-                }
-            var running: Int128 = 0
-            for item in remainingForAccount {
-                switch item.kind {
-                case .topUp: running += Int128(item.amount)
-                case .withdraw: running -= Int128(item.amount)
-                case .closeRelease, .closeConsolidate: break
-                }
-                if running < 0 {
-                    throw LedgerError.invalid("Can’t undo this top-up because a later withdrawal from this account depends on it.")
-                }
+            guard Self.hasNonNegativeTimeline(events: next.savingsGoals[goalIndex].events, for: accountID) else {
+                throw LedgerError.invalid("Can’t undo this top-up because a later withdrawal from this account depends on it.")
             }
             let updatedReserved = next.savingsGoals[goalIndex].allocations[allocIndex].reservedCents - event.amount
             if updatedReserved == 0 {
@@ -1164,13 +1186,14 @@ extension Ledger {
         } else {
             summary = "Released to \(released.count) accounts"
         }
+        let effectiveDate = Self.effectiveReleaseDate(date, after: next.savingsGoals[goalIndex].events)
         next.savingsGoals[goalIndex].finalSavedCents = saved
         next.savingsGoals[goalIndex].allocations = []
         next.savingsGoals[goalIndex].status = resolvedStatus
-        next.savingsGoals[goalIndex].closedAt = date
+        next.savingsGoals[goalIndex].closedAt = effectiveDate
         next.savingsGoals[goalIndex].closedSummary = summary
         next.savingsGoals[goalIndex].events.append(
-            GoalEvent(kind: .closeRelease, accountID: nil, amount: saved, date: date, note: summary, releasedAllocations: released)
+            GoalEvent(kind: .closeRelease, accountID: nil, amount: saved, date: effectiveDate, note: summary, releasedAllocations: released)
         )
         next.savingsGoals[goalIndex].revision = UUID()
         self = next
@@ -1228,17 +1251,18 @@ extension Ledger {
             createdTransfers.append(transfer)
         }
 
+        let effectiveDate = Self.effectiveReleaseDate(date, after: next.savingsGoals[goalIndex].events)
         let summary = released.isEmpty ? "Closed with no reserved funds" : "Released to \(destination.name)"
         next.savingsGoals[goalIndex].finalSavedCents = saved
         next.savingsGoals[goalIndex].status = resolvedStatus
-        next.savingsGoals[goalIndex].closedAt = date
+        next.savingsGoals[goalIndex].closedAt = effectiveDate
         next.savingsGoals[goalIndex].closedSummary = summary
         next.savingsGoals[goalIndex].events.append(
             GoalEvent(
                 kind: .closeConsolidate,
                 accountID: destinationAccountID,
                 amount: saved,
-                date: date,
+                date: effectiveDate,
                 note: summary,
                 releasedAllocations: released
             )
@@ -1258,11 +1282,13 @@ extension Ledger {
         let label = purchase.title.trimmed.isEmpty ? purchase.category.trimmed : purchase.title.trimmed
         let note = label.isEmpty ? "Released for transaction" : "Released for \(label)"
         for release in releases where release.amount > 0 {
+            let existingEvents = next.savingsGoals.first(where: { $0.id == release.goalID })?.events ?? []
+            let releaseDate = Self.effectiveReleaseDate(date, after: existingEvents, accountID: release.accountID)
             try next.withdrawFromSavingsGoal(
                 goalID: release.goalID,
                 accountID: release.accountID,
                 amount: release.amount,
-                date: date,
+                date: releaseDate,
                 note: note
             )
         }
@@ -1298,11 +1324,13 @@ extension Ledger {
         let title = next.schedules.first(where: { $0.id == scheduleID })?.title.trimmed ?? "scheduled transaction"
         let note = "Released for \(title)"
         for release in releases where release.amount > 0 {
+            let existingEvents = next.savingsGoals.first(where: { $0.id == release.goalID })?.events ?? []
+            let releaseDate = Self.effectiveReleaseDate(date, after: existingEvents, accountID: release.accountID)
             try next.withdrawFromSavingsGoal(
                 goalID: release.goalID,
                 accountID: release.accountID,
                 amount: release.amount,
-                date: date,
+                date: releaseDate,
                 note: note
             )
         }
