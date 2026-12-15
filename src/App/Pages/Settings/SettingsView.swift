@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @Environment(PrivacyLock.self) private var privacy
     @Environment(AppModel.self) private var model
+    @Environment(StyleDebugStore.self) private var styleDebug
 
     @State private var errorMessage: String?
     @State private var backup = BackupController()
@@ -63,6 +64,16 @@ struct SettingsView: View {
             .listRowBackground(Color.financeCard)
 
             BackupSection(backup: backup)
+
+            Section {
+                Toggle("Style Debug overlay", isOn: Bindable(styleDebug).showOverlay)
+                    .accessibilityIdentifier("settings.styleDebugOverlay")
+            } header: {
+                Text("Developer")
+            } footer: {
+                Text("Show floating controls to tune theme colors, typography and spacing.")
+            }
+            .listRowBackground(Color.financeCard)
         }
         .modifier(BackupPresentations(backup: backup))
         .alert("Couldn’t update settings", isPresented: Binding(

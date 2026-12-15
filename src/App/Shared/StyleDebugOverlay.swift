@@ -20,29 +20,28 @@ private struct StyleDebugOverlayModifier: ViewModifier {
     @State private var dockAtTop = false
 
     func body(content: Content) -> some View {
-        if StyleDebugStore.isEnabled {
-            let store = injectedStore ?? .shared
-            content
-                .overlay(alignment: .bottomLeading) {
+        let store = injectedStore ?? .shared
+        let showOverlay = StyleDebugStore.isEnabled && store.showOverlay
+        content
+            .overlay(alignment: .bottomLeading) {
+                if showOverlay {
                     toggleButton(store: store)
                         .padding(.leading, 20)
                         .padding(.bottom, 16)
                         .padding(.bottom, bottomInset)
                 }
-                .overlay(alignment: dockAtTop ? .top : .bottom) {
-                    if store.isPanelOpen {
-                        StyleDebugPanel(store: store, dockAtTop: $dockAtTop)
-                            .padding(.horizontal, 12)
-                            .padding(.top, dockAtTop ? 60 : 0)
-                            .padding(.bottom, bottomInset + 66)
-                            .transition(.move(edge: dockAtTop ? .top : .bottom).combined(with: .opacity))
-                    }
+            }
+            .overlay(alignment: dockAtTop ? .top : .bottom) {
+                if showOverlay && store.isPanelOpen {
+                    StyleDebugPanel(store: store, dockAtTop: $dockAtTop)
+                        .padding(.horizontal, 12)
+                        .padding(.top, dockAtTop ? 60 : 0)
+                        .padding(.bottom, bottomInset + 66)
+                        .transition(.move(edge: dockAtTop ? .top : .bottom).combined(with: .opacity))
                 }
-                .animation(.snappy(duration: 0.24), value: store.isPanelOpen)
-                .animation(.snappy(duration: 0.24), value: dockAtTop)
-        } else {
-            content
-        }
+            }
+            .animation(.snappy(duration: 0.24), value: store.isPanelOpen)
+            .animation(.snappy(duration: 0.24), value: dockAtTop)
     }
 
     private func toggleButton(store: StyleDebugStore) -> some View {

@@ -92,6 +92,9 @@ final class StyleDebugStore {
         var accentPreset: String
     }
 
+    // Resetting style values should leave the overlay and its panel available.
+    static let showOverlayStorageKey = "styleDebug.showOverlay"
+
     enum StorageKey: String, CaseIterable {
         case fieldLabelSize = "styleDebug.fieldLabelSize"
         case fieldValueSize = "styleDebug.fieldValueSize"
@@ -108,6 +111,13 @@ final class StyleDebugStore {
     @ObservationIgnored private var isPersisting = true
 
     var isPanelOpen: Bool = false
+
+    var showOverlay: Bool {
+        didSet {
+            if !showOverlay { isPanelOpen = false }
+            defaults.set(showOverlay, forKey: Self.showOverlayStorageKey)
+        }
+    }
 
     var fieldLabelSize: Double {
         didSet {
@@ -217,6 +227,7 @@ final class StyleDebugStore {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        self.showOverlay = defaults.bool(forKey: Self.showOverlayStorageKey)
         self.fieldLabelSize = Self.loadDouble(
             from: defaults,
             key: .fieldLabelSize,

@@ -15,6 +15,7 @@ private func makeIsolatedDefaults() -> (UserDefaults, String) {
     defer { defaults.removePersistentDomain(forName: suiteName) }
 
     let store = StyleDebugStore(defaults: defaults)
+    #expect(store.showOverlay == false)
     #expect(store.isPanelOpen == false)
     #expect(store.fieldLabelSize == 14.5)
     #expect(store.fieldValueSize == 14.5)
@@ -32,6 +33,7 @@ private func makeIsolatedDefaults() -> (UserDefaults, String) {
     defer { defaults.removePersistentDomain(forName: suiteName) }
 
     let first = StyleDebugStore(defaults: defaults)
+    first.showOverlay = true
     first.isPanelOpen = true
     first.fieldLabelSize = 14
     first.fieldValueSize = 16.5
@@ -44,6 +46,7 @@ private func makeIsolatedDefaults() -> (UserDefaults, String) {
     first.accentPreset = .indigo
 
     let reloaded = StyleDebugStore(defaults: defaults)
+    #expect(reloaded.showOverlay)
     #expect(reloaded.isPanelOpen == false)
     #expect(reloaded.fieldLabelSize == 14)
     #expect(reloaded.fieldValueSize == 16.5)
@@ -54,6 +57,19 @@ private func makeIsolatedDefaults() -> (UserDefaults, String) {
     #expect(reloaded.keyboardBarGap == 0)
     #expect(reloaded.cardCornerRadius == 18)
     #expect(reloaded.accentPreset == .indigo)
+}
+
+@Test @MainActor func hidingStyleDebugOverlayClosesPanelAndPersists() {
+    let (defaults, suiteName) = makeIsolatedDefaults()
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+
+    let store = StyleDebugStore(defaults: defaults)
+    store.showOverlay = true
+    store.isPanelOpen = true
+    store.showOverlay = false
+
+    #expect(store.isPanelOpen == false)
+    #expect(StyleDebugStore(defaults: defaults).showOverlay == false)
 }
 
 @Test @MainActor func styleDebugStoreClampsOutOfRangeValues() {
@@ -85,6 +101,8 @@ private func makeIsolatedDefaults() -> (UserDefaults, String) {
     defer { defaults.removePersistentDomain(forName: suiteName) }
 
     let store = StyleDebugStore(defaults: defaults)
+    store.showOverlay = true
+    store.isPanelOpen = true
     store.fieldLabelSize = 18
     store.fieldValueSize = 19
     store.amountValueSize = 24
@@ -97,6 +115,8 @@ private func makeIsolatedDefaults() -> (UserDefaults, String) {
 
     store.resetDefaults()
 
+    #expect(store.showOverlay)
+    #expect(store.isPanelOpen)
     #expect(store.fieldLabelSize == 14.5)
     #expect(store.fieldValueSize == 14.5)
     #expect(store.amountValueSize == 17.5)
@@ -112,6 +132,7 @@ private func makeIsolatedDefaults() -> (UserDefaults, String) {
     }
 
     let fresh = StyleDebugStore(defaults: defaults)
+    #expect(fresh.showOverlay)
     #expect(fresh.snapshot == store.snapshot)
 }
 

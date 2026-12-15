@@ -19,7 +19,6 @@
 		22BCC71AC713DF72463ACE2A /* SplitDraftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 565D929CC4B350633CE54C2E /* SplitDraftTests.swift */; };
 		22CB3C2BCF024F8BC6A3B2CC /* CalculatorEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E6CDA0F1A6170C6E0B2B14F /* CalculatorEngine.swift */; };
 		23A09C5EF9F7DA5D78A30313 /* CategoryCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90EF117A38B12BDAE3E63EF1 /* CategoryCatalog.swift */; };
-		2447D048E3725810B75736C6 /* MetricCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F6463E13406243EEC6039A1 /* MetricCard.swift */; };
 		29EB2CCD21DA7DD1AF5DF93B /* TransactionRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 976FD34FA934728B745E63D7 /* TransactionRow.swift */; };
 		2D281141E88E94DC0A3F7860 /* TransactionSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15CC2891C928B1B009809571 /* TransactionSearchView.swift */; };
 		2D890BD049F42BD75277104A /* AccountTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBC2240D1FD442C620AA188A /* AccountTests.swift */; };
@@ -100,7 +99,6 @@
 		160037D6CF92ACE4B2B4798E /* RegistryButtonStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegistryButtonStyle.swift; sourceTree = "<group>"; };
 		1A21C19833AC503733EAEF90 /* PurchaseDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PurchaseDetailView.swift; sourceTree = "<group>"; };
 		1A5C093F1DB0A11F28D4FCE8 /* StyleDebugStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StyleDebugStore.swift; sourceTree = "<group>"; };
-		1F6463E13406243EEC6039A1 /* MetricCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricCard.swift; sourceTree = "<group>"; };
 		20E6E8C1F8015D32907E6FAF /* CategoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategoryTests.swift; sourceTree = "<group>"; };
 		2C26C47D96B72E1C00EA0ACA /* MoneyInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyInput.swift; sourceTree = "<group>"; };
 		316DA4A40C6EB39F7EEE5540 /* bro-finance.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "bro-finance.app"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -316,7 +314,6 @@
 		B014BFB45312CE33C85A61DB /* SweetUI */ = {
 			isa = PBXGroup;
 			children = (
-				1F6463E13406243EEC6039A1 /* MetricCard.swift */,
 				160037D6CF92ACE4B2B4798E /* RegistryButtonStyle.swift */,
 				10231D81BF455332C0D1A5EE /* RegistryTheme.swift */,
 				976FD34FA934728B745E63D7 /* TransactionRow.swift */,
@@ -572,7 +569,6 @@
 				B8BF74AC88D597C6D8448FC6 /* HomeView.swift in Sources */,
 				11CD0B0303E47D7F7BB07D64 /* InsightsView.swift in Sources */,
 				D894468CD8B70DF5E7C79260 /* KeyboardDismissButton.swift in Sources */,
-				2447D048E3725810B75736C6 /* MetricCard.swift in Sources */,
 				A5072AA6818E5DE6F9EC2EBB /* MoneyInput.swift in Sources */,
 				757AF72177DD55F0431C7233 /* PrivacyLock.swift in Sources */,
 				AA2EC3490D4B223840DF6C68 /* PurchaseDetailView.swift in Sources */,
@@ -719,7 +715,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -733,7 +729,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.1.4;
+				MARKETING_VERSION = 0.1.5;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -779,7 +775,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -799,7 +795,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.1.4;
+				MARKETING_VERSION = 0.1.5;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
