@@ -259,7 +259,7 @@ struct PurchaseDetailView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.financeAccent)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, EditorialLayoutMetrics.outerCardPadding + EditorialLayoutMetrics.headerHorizontalInset)
             .padding(.vertical, 12)
             .registrySurface()
             .contentShape(Rectangle())
@@ -325,7 +325,7 @@ struct PurchaseDetailView: View {
             }
         }
         .font(.subheadline)
-        .padding(.horizontal, 14)
+        .padding(.horizontal, EditorialLayoutMetrics.outerCardPadding + EditorialLayoutMetrics.headerHorizontalInset)
         .padding(.vertical, 12)
         .registrySurface()
     }
@@ -394,12 +394,12 @@ struct PurchaseDetailView: View {
         let friendRepayments = purchase.repayments.enumerated().filter { $0.element.shareID == share.id }
 
         return VStack(spacing: 0) {
-            let left = VStack(alignment: .leading, spacing: 3) {
+            let left = VStack(alignment: .leading, spacing: 4) {
+                Text(share.name)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                 HStack(spacing: 6) {
-                    Text(share.name)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                     friendStatusPill(
                         currency: currency,
                         share: share,
@@ -407,17 +407,20 @@ struct PurchaseDetailView: View {
                         remaining: remaining,
                         overpaid: overpaid
                     )
-                }
-                if remaining > 0 && remaining < share.amount {
-                    let remainingDisplay = MoneyInput.symbolDisplay(remaining, currency: currency)
-                    Text("\(privacy.mask(remainingDisplay)) remaining")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                        .accessibilityLabel("\(privacy.accessibilityAmount(remainingDisplay)) remaining")
+                    if remaining > 0 && remaining < share.amount {
+                        let remainingDisplay = MoneyInput.symbolDisplay(remaining, currency: currency)
+                        Text("\(privacy.mask(remainingDisplay)) remaining")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .accessibilityLabel("\(privacy.accessibilityAmount(remainingDisplay)) remaining")
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            let right = HStack(spacing: 6) {
+            let right = HStack(spacing: 8) {
                 privacy.amountText(MoneyInput.symbolDisplay(share.amount, currency: currency))
                     .font(.body.weight(.semibold).monospacedDigit())
                     .foregroundStyle(isPaid ? Color.secondary : Color.primary)
@@ -449,9 +452,9 @@ struct PurchaseDetailView: View {
                         .accessibilityIdentifier("detail.settle.\(index)")
                     } label: {
                         Image(systemName: "ellipsis.circle")
-                            .font(.subheadline.weight(.semibold))
+                            .font(.body.weight(.medium))
                             .foregroundStyle(.secondary)
-                            .frame(width: 28, height: 28)
+                            .frame(width: 32, height: 32)
                             .contentShape(Circle())
                     }
                     .fixedSize()
@@ -486,7 +489,6 @@ struct PurchaseDetailView: View {
                 } else {
                     HStack(alignment: .center, spacing: 8) {
                         left
-                        Spacer(minLength: 6)
                         right
                     }
                 }
@@ -560,30 +562,42 @@ struct PurchaseDetailView: View {
         let amountLabel = Text(amountString).foregroundStyle(Color.financeAccent).fontWeight(.semibold)
         let suffix = Text("\(fxNote) · \(account) · \(dateText)").foregroundStyle(.secondary)
 
-        return HStack(alignment: .center, spacing: 8) {
-            Text("\(prefix)\(amountLabel)\(suffix)")
-                .font(.caption.monospacedDigit())
-                .lineLimit(fxNote.isEmpty ? 1 : 2)
-                .minimumScaleFactor(0.85)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel(accessibleAudit)
+        let auditText = Text("\(prefix)\(amountLabel)\(suffix)")
+            .font(.caption.monospacedDigit())
+            .lineLimit(typeSize.isAccessibilitySize ? nil : (fxNote.isEmpty ? 1 : 2))
+            .minimumScaleFactor(0.85)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(accessibleAudit)
 
-            Button(role: .destructive) {
-                TrayHaptics.shared.selection()
-                pendingUndo = payment
-            } label: {
-                Text("Undo")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.red)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Color.red.opacity(0.12), in: Capsule())
+        let undoButton = Button(role: .destructive) {
+            TrayHaptics.shared.selection()
+            pendingUndo = payment
+        } label: {
+            Text("Undo")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.red)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color.red.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .contentShape(Capsule())
+        .fixedSize()
+        .accessibilityIdentifier("detail.undo.\(globalIndex)")
+        .accessibilityLabel("Undo repayment")
+
+        return Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 6) {
+                    auditText
+                    undoButton
+                }
+            } else {
+                HStack(alignment: .center, spacing: 8) {
+                    auditText
+                    undoButton
+                }
             }
-            .buttonStyle(.plain)
-            .contentShape(Capsule())
-            .fixedSize()
-            .accessibilityIdentifier("detail.undo.\(globalIndex)")
-            .accessibilityLabel("Undo repayment")
         }
         .padding(.horizontal, EditorialLayoutMetrics.insetRowHorizontalPadding)
         .padding(.vertical, 9)

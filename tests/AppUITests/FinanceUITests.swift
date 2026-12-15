@@ -337,9 +337,14 @@ extension FinanceUITests {
         XCTAssertTrue(app.buttons["account.entry.0"].label.contains("Dinner"))
         XCTAssertFalse(app.buttons["account.entry.1"].exists)
         app.buttons["account.entry.0"].tap()
-        for _ in 0..<3 where !app.buttons["detail.delete"].exists { app.swipeUp() }
+        let auditRow = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "+$25.00", "Bank")
+        ).firstMatch
+        XCTAssertTrue(auditRow.waitForExistence(timeout: 3))
+        for _ in 0..<3 where !app.buttons["detail.delete"].isHittable { app.swipeUp() }
         XCTAssertTrue(app.buttons["detail.delete"].exists)
         XCTAssertFalse(app.buttons["detail.delete"].isEnabled)
+        XCTAssertTrue(app.buttons["detail.delete"].label.contains("Undo repayments first"))
         app.buttons["detail.undo.3"].tap()
         app.alerts.buttons["detail.undoConfirm"].firstMatch.tap()
         XCTAssertTrue(app.buttons["detail.undo.3"].waitForNonExistence(timeout: 3))
@@ -514,10 +519,17 @@ extension FinanceUITests {
         let settledBadge = app.staticTexts["Settled"]
         XCTAssertTrue(settledBadge.waitForExistence(timeout: 3))
 
+        let partialAudit = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "+$20.00", "Bank")
+        ).firstMatch
+        XCTAssertTrue(partialAudit.waitForExistence(timeout: 3))
+
         let reopenButton = app.buttons["detail.reopen.0"]
         XCTAssertTrue(reopenButton.waitForExistence(timeout: 3))
         reopenButton.tap()
-        XCTAssertTrue(app.staticTexts["Pending"].waitForExistence(timeout: 3))
+        XCTAssertTrue(settledBadge.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Pending")).count, 2)
+        XCTAssertFalse(app.staticTexts["Unpaid"].exists)
         XCTAssertTrue(app.staticTexts["$10.00 remaining"].waitForExistence(timeout: 3))
 
         // Verify direct Settle via friend actions menu, then reopen again
