@@ -46,15 +46,12 @@ struct EditorialSheetHeader: View {
     }
 
     var body: some View {
-        ZStack {
-            Text(title)
-                .font(.headline.weight(.semibold))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .padding(.horizontal, 88)
+        HStack(spacing: 10) {
+            ZStack(alignment: .leading) {
+                confirmLabel
+                    .hidden()
+                    .accessibilityHidden(true)
 
-            HStack(spacing: 10) {
                 Button(action: onCancel) {
                     Image(systemName: "xmark")
                         .font(.subheadline.weight(.semibold))
@@ -67,29 +64,43 @@ struct EditorialSheetHeader: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Cancel")
                 .accessibilityIdentifier(cancelIdentifier)
-
-                Spacer(minLength: 8)
-
-                Button(action: onConfirm) {
-                    Text(confirmTitle)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(confirmEnabled ? theme.onAccent : Color.secondary)
-                        .padding(.horizontal, 16)
-                        .frame(height: 36)
-                        .background(Capsule().fill(confirmEnabled ? Color.financeAccent : Color.financeCard))
-                        .overlay(
-                            Capsule().stroke(
-                                confirmEnabled ? Color.financeAccent : Color.primary.opacity(0.08),
-                                lineWidth: 1
-                            )
-                        )
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .disabled(!confirmEnabled)
-                .accessibilityIdentifier(confirmIdentifier)
             }
+
+            Text(title)
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+
+            Button(action: onConfirm) {
+                confirmLabel
+            }
+            .buttonStyle(.plain)
+            .disabled(!confirmEnabled)
+            .accessibilityIdentifier(confirmIdentifier)
         }
+    }
+
+    private var confirmLabel: some View {
+        Text(confirmTitle)
+            .font(.subheadline.weight(.bold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .foregroundStyle(confirmEnabled ? theme.onAccent : Color.secondary)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .frame(minHeight: 36)
+            .background(Capsule().fill(confirmEnabled ? Color.financeAccent : Color.financeCard))
+            .overlay(
+                Capsule().stroke(
+                    confirmEnabled ? Color.financeAccent : Color.primary.opacity(0.08),
+                    lineWidth: 1
+                )
+            )
+            .contentShape(Capsule())
     }
 }
 
@@ -121,6 +132,7 @@ struct EditorialSummaryTile: View {
             Text(title)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
             value
                 .font(.headline.weight(.bold).monospacedDigit())
                 .foregroundStyle(accented ? Color.financeAccent : .primary)
@@ -139,6 +151,7 @@ struct EditorialSummaryTile: View {
                 lineWidth: 1
             )
         )
+        .accessibilityElement(children: .combine)
         .modifier(OptionalAccessibilityIdentifierModifier(identifier: accessibilityIdentifier))
     }
 }
@@ -169,11 +182,13 @@ struct EditorialCardContainer<Content: View>: View {
                     .tracking(0.8)
                     .textCase(.uppercase)
                     .foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
                 if let trailing, !trailing.isEmpty {
                     Spacer(minLength: 8)
                     Text(trailing)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.financeAccent)
+                        .multilineTextAlignment(.trailing)
                 }
             }
             .padding(.horizontal, EditorialLayoutMetrics.headerHorizontalInset)
@@ -207,7 +222,7 @@ struct EditorialInsetSubCardModifier: ViewModifier {
             .background(Color.financePaper, in: shape)
             .clipShape(shape)
             .overlay {
-                shape.stroke(
+                shape.strokeBorder(
                     highlighted ? Color.financeAccent : Color.primary.opacity(0.08),
                     lineWidth: highlighted ? 1.5 : 1
                 )
@@ -226,13 +241,13 @@ enum EditorialDateFormat {
         _ date: Date,
         calendar: Calendar = .current,
         locale: Locale = .current,
-        timeZone: TimeZone = .current
+        timeZone: TimeZone? = nil
     ) -> String {
         date.formatted(
             Date.VerbatimFormatStyle(
                 format: "\(day: .defaultDigits) \(month: .abbreviated)",
                 locale: locale,
-                timeZone: timeZone,
+                timeZone: timeZone ?? calendar.timeZone,
                 calendar: calendar
             )
         )
@@ -242,13 +257,13 @@ enum EditorialDateFormat {
         _ date: Date,
         calendar: Calendar = .current,
         locale: Locale = .current,
-        timeZone: TimeZone = .current
+        timeZone: TimeZone? = nil
     ) -> String {
         date.formatted(
             Date.VerbatimFormatStyle(
                 format: "\(day: .defaultDigits) \(month: .abbreviated) \(year: .padded(4))",
                 locale: locale,
-                timeZone: timeZone,
+                timeZone: timeZone ?? calendar.timeZone,
                 calendar: calendar
             )
         )
@@ -260,7 +275,7 @@ private struct OptionalAccessibilityIdentifierModifier: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if let identifier {
+        if let identifier, !identifier.isEmpty {
             content.accessibilityIdentifier(identifier)
         } else {
             content

@@ -34,6 +34,8 @@ import Testing
     #expect(MoneyInput.heroSymbol(for: "chf") == "CHF")
     #expect(MoneyInput.heroSymbol(for: " krw ") == "KRW")
     #expect(MoneyInput.heroSymbol(for: "XYZ") == "XYZ")
+    #expect(MoneyInput.heroSymbol(for: "") == "")
+    #expect(MoneyInput.heroSymbol(for: "   ") == "")
 }
 
 @Test func symbolDisplayFormatsCurrenciesGroupingSignAndZero() {
@@ -49,11 +51,19 @@ import Testing
     #expect(MoneyInput.symbolDisplay(0, currency: "MYR") == "RM 0.00")
     #expect(MoneyInput.symbolDisplay(0, currency: "USD") == "$0.00")
     #expect(MoneyInput.symbolDisplay(1_250, currency: "CHF") == "CHF 12.50")
+    #expect(MoneyInput.symbolDisplay(Int64.min, currency: "USD").hasPrefix("-$"))
+    #expect(MoneyInput.symbolDisplay(Int64.max, currency: "MYR").hasPrefix("RM "))
 }
 
 @Test func compactDisplayFormatsThousandsMillionsWholeFractionalAndNegative() {
+    #expect(MoneyInput.compactDisplay(99_999, currency: "MYR") == "RM 999.99")
     #expect(MoneyInput.compactDisplay(250_000, currency: "MYR") == "RM 2.5k")
+    #expect(MoneyInput.compactDisplay(999_999, currency: "MYR") == "RM 10.0k")
     #expect(MoneyInput.compactDisplay(100_000, currency: "USD") == "$1.0k")
+    #expect(MoneyInput.compactDisplay(99_994_999, currency: "IDR") == "Rp 999.9k")
+    #expect(MoneyInput.compactDisplay(99_995_000, currency: "IDR") == "Rp 1.0m")
+    #expect(MoneyInput.compactDisplay(99_999_999, currency: "MYR") == "RM 1.0m")
+    #expect(MoneyInput.compactDisplay(-99_999_999, currency: "MYR") == "-RM 1.0m")
     #expect(MoneyInput.compactDisplay(150_000_000, currency: "MYR") == "RM 1.5m")
     #expect(MoneyInput.compactDisplay(100_000_000, currency: "USD") == "$1.0m")
     #expect(MoneyInput.compactDisplay(4_000, currency: "MYR") == "RM 40")
@@ -67,6 +77,8 @@ import Testing
     #expect(MoneyInput.compactDisplay(-150_000_000, currency: "SGD") == "-S$ 1.5m")
     #expect(MoneyInput.compactDisplay(-4_000, currency: "MYR") == "-RM 40")
     #expect(MoneyInput.compactDisplay(-1_250, currency: "USD") == "-$12.50")
+    #expect(MoneyInput.compactDisplay(Int64.min, currency: "USD").hasPrefix("-$"))
+    #expect(MoneyInput.compactDisplay(Int64.max, currency: "MYR").hasPrefix("RM "))
 }
 
 @Test func editorialDateFormatUsesFixedCalendarLocaleAndTimeZone() throws {
@@ -95,6 +107,8 @@ import Testing
     klCalendar.timeZone = plusEight
     #expect(EditorialDateFormat.dayMonth(lateUtc, calendar: klCalendar, locale: locale, timeZone: plusEight) == "16 Dec")
     #expect(EditorialDateFormat.dayMonthYear(lateUtc, calendar: klCalendar, locale: locale, timeZone: plusEight) == "16 Dec 2026")
+    #expect(EditorialDateFormat.dayMonth(lateUtc, calendar: klCalendar, locale: locale) == "16 Dec")
+    #expect(EditorialDateFormat.dayMonthYear(lateUtc, calendar: klCalendar, locale: locale) == "16 Dec 2026")
 }
 
 @Test func editorialLayoutMetricsConcentricRadiusClampsAcrossCardRadiusRange() {

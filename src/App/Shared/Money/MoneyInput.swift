@@ -70,13 +70,13 @@ enum MoneyInput {
         let sign = cents < 0 ? "-" : ""
         let absValue = Double(cents.magnitude) / 100.0
         let posix = Locale(identifier: "en_US_POSIX")
-        if absValue >= 1_000_000 {
+        if cents.magnitude >= 99_995_000 {
             return "\(sign)\(symbol)\(separator)\(String(format: "%.1fm", locale: posix, absValue / 1_000_000))"
         }
         if absValue >= 1_000 {
             return "\(sign)\(symbol)\(separator)\(String(format: "%.1fk", locale: posix, absValue / 1_000))"
         }
-        if cents % 100 == 0 {
+        if cents.magnitude % 100 == 0 {
             return "\(sign)\(symbol)\(separator)\(cents.magnitude / 100)"
         }
         return "\(sign)\(symbol)\(separator)\(String(format: "%.2f", locale: posix, absValue))"
