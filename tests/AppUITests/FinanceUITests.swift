@@ -59,10 +59,11 @@ final class FinanceUITests: XCTestCase {
 
         app.tabBars.buttons["Home"].tap()
         app.buttons["home.add"].tap()
+        enterDigits("7500")
+        app.buttons["tray.field.account"].tap()
         app.buttons["tray.account.Card"].tap()
         app.buttons["tray.category.Food"].tap()
         app.buttons["tray.subcategory.Dinner"].tap()
-        enterDigits("7500")
         app.buttons["expense.save"].tap()
         XCTAssertTrue(app.buttons["home.expense.0"].waitForExistence(timeout: 3))
         insights.tap()
@@ -94,6 +95,8 @@ final class FinanceUITests: XCTestCase {
     func testGlobalSearchTagsAndCalendarView() {
         launch()
         startDinner()
+        app.buttons["expense.more"].tap()
+        XCTAssertTrue(app.textFields["expense.tags.input"].waitForExistence(timeout: 3))
         field("expense.tags.input", "trip")
         app.buttons["expense.save"].tap()
         XCTAssertTrue(app.buttons["home.search"].waitForExistence(timeout: 4))
@@ -126,7 +129,9 @@ final class FinanceUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["home.income"].label, "$0.00")
         XCTAssertEqual(app.staticTexts["home.balance"].label, "$0.00")
         app.buttons["home.add"].tap()
-        XCTAssertTrue(app.navigationBars["Add transaction"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any)["expense.kind"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["calc.key.1"].waitForExistence(timeout: 3))
+        app.buttons["tray.field.account"].tap()
         XCTAssertTrue(app.buttons["tray.account.Bank"].waitForExistence(timeout: 3))
         app.buttons["expense.cancel"].tap()
         app.tabBars.buttons["Accounts"].tap()
@@ -197,21 +202,13 @@ final class FinanceUITests: XCTestCase {
         }
         if app.buttons["keyboard.hide"].exists { app.buttons["keyboard.hide"].tap() }
         XCTAssertTrue(app.staticTexts["You + 2 friends"].waitForExistence(timeout: 3))
-        XCTAssertFalse(app.buttons["Remove A"].exists)
-        XCTAssertFalse(app.buttons["Remove B"].exists)
+        XCTAssertTrue(app.buttons["Remove A"].waitForExistence(timeout: 3))
+        let removeB = app.buttons["Remove B"]
+        XCTAssertTrue(removeB.waitForExistence(timeout: 3))
 
         let friendB = app.staticTexts["B"]
         XCTAssertTrue(friendB.waitForExistence(timeout: 3))
-        let window = app.windows.firstMatch
-        let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0))
-            .withOffset(CGVector(dx: 0, dy: friendB.frame.midY))
-        let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.10, dy: 0))
-            .withOffset(CGVector(dx: 0, dy: friendB.frame.midY))
-        start.press(forDuration: 0.05, thenDragTo: end)
-        let removeButton = app.buttons["Remove"]
-        if removeButton.waitForExistence(timeout: 2) {
-            removeButton.tap()
-        }
+        removeB.tap()
         XCTAssertFalse(app.staticTexts["Remove this friend?"].exists)
         XCTAssertTrue(friendB.waitForNonExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["You + 1 friend"].waitForExistence(timeout: 3))
@@ -270,6 +267,7 @@ extension FinanceUITests {
 
     private func startDinner(cents: Int = 100_00) {
         app.buttons["home.add"].tap()
+        app.buttons["tray.field.account"].tap()
         app.buttons["tray.account.Card"].tap()
         enterAmount(cents, note: "Dinner")
     }
@@ -399,7 +397,7 @@ extension FinanceUITests {
         app.buttons["expense.split"].tap()
         field("split.name", "Lee")
         app.buttons["split.add"].tap()
-        app.segmentedControls["split.mode"].buttons["Custom"].tap()
+        app.descendants(matching: .any)["split.mode"].buttons["Custom"].tap()
 
         let leeAmount = app.buttons["split.amount.0"]
         XCTAssertTrue(leeAmount.waitForExistence(timeout: 3))
@@ -565,7 +563,7 @@ extension FinanceUITests {
         app.buttons["expense.split"].tap()
         field("split.name", "Lee")
         app.buttons["split.add"].tap()
-        app.segmentedControls["split.mode"].buttons["Custom"].tap()
+        app.descendants(matching: .any)["split.mode"].buttons["Custom"].tap()
         app.buttons["split.done"].tap()
         app.buttons["expense.save"].tap()
         XCTAssertEqual(app.staticTexts["home.spent"].label, "$100.00")
@@ -632,6 +630,7 @@ extension FinanceUITests {
 
         app.tabBars.buttons["Home"].tap()
         app.buttons["home.add"].tap()
+        app.buttons["tray.field.account"].tap()
         XCTAssertTrue(app.buttons["tray.account.Mortgage"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["tray.account.Portfolio"].exists)
     }
@@ -662,6 +661,8 @@ extension FinanceUITests {
         launch()
         XCTAssertTrue(app.buttons["home.add"].waitForExistence(timeout: 6))
         app.buttons["home.add"].tap()
+        enterDigits("1250")
+        app.buttons["tray.field.account"].tap()
         app.buttons["tray.account.Wallet"].tap()
         app.buttons["tray.category.edit"].tap()
         app.buttons["categories.group.Transportation"].tap()
@@ -677,7 +678,6 @@ extension FinanceUITests {
         XCTAssertTrue(grab.waitForExistence(timeout: 3))
         grab.tap()
         XCTAssertTrue(app.buttons["tray.field.category"].label.contains("Transportation/Grab"))
-        enterDigits("1250")
         app.buttons["expense.save"].tap()
         let row = app.buttons["home.expense.0"]
         XCTAssertTrue(row.waitForExistence(timeout: 3))
@@ -703,27 +703,16 @@ extension FinanceUITests {
         XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 6))
         app.buttons["home.add"].tap()
 
-        XCTAssertTrue(app.buttons["tray.account.Wallet"].waitForExistence(timeout: 3))
+        // New transactions start on Amount with the calculator keypad docked
+        XCTAssertTrue(app.buttons["calc.key.1"].waitForExistence(timeout: 3))
 
-        // Re-opening a new transaction in Tray mode also starts on the Account selector
+        // Re-opening a new transaction also starts on Amount
         app.buttons["expense.cancel"].tap()
         XCTAssertTrue(app.buttons["home.add"].waitForExistence(timeout: 3))
         app.buttons["home.add"].tap()
-        XCTAssertTrue(app.buttons["tray.account.Wallet"].waitForExistence(timeout: 3))
-
-        // Pick Wallet (auto-advances to Category)
-        app.buttons["tray.account.Wallet"].tap()
-        XCTAssertTrue(app.buttons["tray.category.Transportation"].waitForExistence(timeout: 3))
-
-        // Expand Transportation inline sub-grid and select Bus -> Transportation/Bus (auto-advances to Amount)
-        app.buttons["tray.category.Transportation"].tap()
-        let bus = app.buttons["tray.subcategory.Bus"]
-        XCTAssertTrue(bus.waitForExistence(timeout: 3))
-        bus.tap()
-        XCTAssertTrue(app.buttons["tray.field.category"].label.contains("Transportation/Bus"))
+        XCTAssertTrue(app.buttons["calc.key.1"].waitForExistence(timeout: 3))
 
         // Use calculator keypad: verify initial 0.00, then cent-shift 12.50 + 3.50 = 16.00
-        XCTAssertTrue(app.buttons["calc.key.1"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["tray.field.amount"].label.contains("0.00"))
         for key in [
             "calc.key.1", "calc.key.2", "calc.key.5", "calc.key.0",
@@ -740,8 +729,23 @@ extension FinanceUITests {
         app.buttons["tray.next"].tap()
         let note = app.textFields["tray.field.note"]
         XCTAssertTrue(note.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["keyboard.next"].waitForExistence(timeout: 3))
         note.tap()
         note.typeText("Airport bus")
+
+        // Step forward from Note -> Account -> Category
+        app.buttons["keyboard.next"].tap()
+        XCTAssertTrue(app.buttons["tray.account.Wallet"].waitForExistence(timeout: 3))
+        app.buttons["tray.account.Wallet"].tap()
+        XCTAssertTrue(app.buttons["tray.category.Transportation"].waitForExistence(timeout: 3))
+
+        // Expand Transportation inline sub-grid and select Bus -> Transportation/Bus (tray closes cleanly)
+        app.buttons["tray.category.Transportation"].tap()
+        let bus = app.buttons["tray.subcategory.Bus"]
+        XCTAssertTrue(bus.waitForExistence(timeout: 3))
+        bus.tap()
+        XCTAssertTrue(app.buttons["tray.close"].waitForNonExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["tray.field.category"].label.contains("Transportation/Bus"))
 
         app.buttons["expense.save"].tap()
 
@@ -758,9 +762,63 @@ extension FinanceUITests {
         XCTAssertTrue(app.buttons["detail.delete"].waitForExistence(timeout: 3))
     }
 
+    func testEditorialAddFlowAmountNoteAccountCategoryAndOnDemandDate() {
+        launch()
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 6))
+        app.buttons["home.add"].tap()
+
+        // 1. Starts on Amount -> type $42.50 -> OK advances to Note
+        XCTAssertTrue(app.buttons["calc.key.1"].waitForExistence(timeout: 3))
+        enterDigits("4250")
+        app.buttons["calc.key.ok"].tap()
+
+        // 2. Note focused -> submit (Next) advances to Account
+        let note = app.textFields["tray.field.note"]
+        XCTAssertTrue(note.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["keyboard.next"].waitForExistence(timeout: 3))
+        note.tap()
+        note.typeText("Coffee run\n")
+
+        // 3. Account tray opens -> pick Wallet -> advances to Category
+        let wallet = app.buttons["tray.account.Wallet"]
+        XCTAssertTrue(wallet.waitForExistence(timeout: 3))
+        wallet.tap()
+
+        // 4. Category tray opens -> pick Food/Dinner -> tray closes (Date is skipped automatically)
+        let food = app.buttons["tray.category.Food"]
+        XCTAssertTrue(food.waitForExistence(timeout: 3))
+        food.tap()
+        let dinner = app.buttons["tray.subcategory.Dinner"]
+        XCTAssertTrue(dinner.waitForExistence(timeout: 3))
+        dinner.tap()
+
+        XCTAssertTrue(app.buttons["tray.close"].waitForNonExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["tray.date.today"].exists)
+        XCTAssertTrue(app.buttons["tray.field.category"].label.contains("Food/Dinner"))
+
+        // 5. Date rail node opens Date tray on demand
+        app.buttons["tray.field.date"].tap()
+        XCTAssertTrue(app.buttons["tray.date.today"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["tray.date.yesterday"].exists)
+        app.buttons["tray.date.yesterday"].tap()
+        app.buttons["tray.date.today"].tap()
+        app.buttons["tray.close"].tap()
+        XCTAssertTrue(app.buttons["tray.date.today"].waitForNonExistence(timeout: 3))
+
+        // 6. Save and verify on Home
+        app.buttons["expense.save"].tap()
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$42.50")
+        let row = app.buttons["home.expense.0"]
+        XCTAssertTrue(row.waitForExistence(timeout: 3))
+        XCTAssertTrue(row.label.contains("Coffee run"))
+        XCTAssertTrue(row.label.contains("Wallet"))
+    }
+
     func testForeignCurrencyBiDirectionalFX() {
         launch()
         app.buttons["home.add"].tap()
+        app.buttons["tray.field.account"].tap()
         app.buttons["tray.account.Card"].tap()
         app.buttons["tray.field.amount"].tap()
         app.buttons["fx.currency.SGD"].tap()
@@ -804,6 +862,8 @@ extension FinanceUITests {
         let kindPicker = app.descendants(matching: .any)["expense.kind"]
         XCTAssertTrue(kindPicker.waitForExistence(timeout: 3))
         kindPicker.buttons["Income"].tap()
+        XCTAssertFalse(app.buttons["expense.split"].exists)
+        app.buttons["tray.field.account"].tap()
         app.buttons["tray.account.Bank"].tap()
         enterAmount(500_00, note: "Paycheck")
         app.buttons["expense.save"].tap()
@@ -821,6 +881,8 @@ extension FinanceUITests {
         app.buttons["home.add"].tap()
         XCTAssertTrue(kindPicker.waitForExistence(timeout: 3))
         kindPicker.buttons["Transfer"].tap()
+        XCTAssertFalse(app.buttons["expense.split"].exists)
+        app.buttons["tray.field.from"].tap()
         app.buttons["tray.account.Bank"].tap()
         app.buttons["tray.account.Wallet"].tap()
         enterAmount(120_00, note: "ATM withdrawal")
@@ -843,6 +905,8 @@ extension FinanceUITests {
     func testRecurringInstallmentDueQueueConfirm() {
         launch()
         startDinner(cents: 45_00)
+        app.buttons["expense.more"].tap()
+        XCTAssertTrue(app.buttons["expense.repInst"].waitForExistence(timeout: 3))
         app.buttons["expense.repInst"].tap()
         let type = app.segmentedControls["schedule.type"]
         XCTAssertTrue(type.waitForExistence(timeout: 4))
@@ -924,6 +988,7 @@ extension FinanceUITests {
         let kindPicker = app.descendants(matching: .any)["expense.kind"]
         XCTAssertTrue(kindPicker.waitForExistence(timeout: 3))
         kindPicker.buttons["Income"].tap()
+        app.buttons["tray.field.account"].tap()
         app.buttons["tray.account.Bank"].tap()
         enterAmount(500_00, note: "Paycheck")
         app.buttons["expense.save"].tap()
@@ -971,10 +1036,11 @@ extension FinanceUITests {
         // 5. Trigger Overspend Guard by spending $400.00 from Bank ($300.00 available -> $100.00 shortfall)
         app.tabBars.buttons["Home"].tap()
         app.buttons["home.add"].tap()
+        enterDigits("40000")
+        app.buttons["tray.field.account"].tap()
         app.buttons["tray.account.Bank"].tap()
         app.buttons["tray.category.Food"].tap()
         app.buttons["tray.subcategory.Dinner"].tap()
-        enterDigits("40000")
         app.buttons["expense.save"].tap()
 
         let autoFill = app.buttons["overspend.autofill.Bank"]
@@ -1083,10 +1149,14 @@ extension FinanceUITests {
         XCTAssertTrue(app.buttons["home.add"].waitForExistence(timeout: 6))
         app.buttons["home.add"].tap()
 
-        // Close the initial tray so the full scrollable form and Receipts Card are visible.
+        // Close the initial tray and expand the Receipts card via the summary ribbon toggle.
         if app.buttons["tray.close"].waitForExistence(timeout: 2) {
             app.buttons["tray.close"].tap()
         }
+
+        let receiptsToggle = app.buttons["expense.receipts.toggle"]
+        XCTAssertTrue(receiptsToggle.waitForExistence(timeout: 3))
+        receiptsToggle.tap()
 
         let receiptsCard = app.descendants(matching: .any)["expense.receipts.card"]
         for _ in 0..<3 where !receiptsCard.exists || !receiptsCard.isHittable { app.swipeUp() }
