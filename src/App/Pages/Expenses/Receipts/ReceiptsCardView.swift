@@ -20,6 +20,7 @@ private enum ReceiptCaptureSheet: Identifiable {
 
 struct ReceiptsCardView: View {
     let attachments: [ReceiptAttachment]
+    @Binding var isImporting: Bool
     var store: ReceiptFileStore = .shared
     var onBeginCapture: (() -> Void)?
     var onAdd: (ReceiptAttachment) -> Void
@@ -29,7 +30,7 @@ struct ReceiptsCardView: View {
     @State private var showingPhotosPicker = false
     @State private var selectedPhotoItems: [PhotosPickerItem] = []
     @State private var previewing: ReceiptAttachment?
-    @State private var isImporting = false
+    @State private var importTask: Task<Void, Never>?
     @State private var errorMessage: String?
 
     var body: some View {
@@ -120,6 +121,11 @@ struct ReceiptsCardView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(errorMessage ?? "")
+        }
+        .onDisappear {
+            importTask?.cancel()
+            importTask = nil
+            isImporting = false
         }
     }
 
@@ -254,52 +260,69 @@ struct ReceiptsCardView: View {
 
     private func saveCapturedImages(_ images: [UIImage]) {
         guard !images.isEmpty else { return }
+        importTask?.cancel()
         isImporting = true
         let store = self.store
-        Task {
-            defer { isImporting = false }
-            var savedAttachments: [ReceiptAttachment] = []
+        importTask = Task {
+            defer {
+                isImporting = false
+                importTask = nil
+            }
             var firstError: String?
             for image in images {
+                guard !Task.isCancelled else { break }
                 let result = await Task.detached(priority: .userInitiated) {
                     Result { try store.saveImage(image) }
                 }.value
                 switch result {
                 case .success(let attachment):
-                    savedAttachments.append(attachment)
+                    if Task.isCancelled {
+                        store.delete(attachment)
+                        return
+                    }
+                    onAdd(attachment)
                 case .failure(let error):
                     if firstError == nil { firstError = error.localizedDescription }
                 }
             }
-            for attachment in savedAttachments {
-                onAdd(attachment)
-            }
-            if let firstError {
+            if !Task.isCancelled, let firstError {
                 presentDeferredError(firstError)
             }
         }
     }
 
     private func importPhotoItems(_ items: [PhotosPickerItem]) {
+        importTask?.cancel()
         isImporting = true
         let store = self.store
-        Task {
-            defer { isImporting = false }
+        importTask = Task {
+            defer {
+                isImporting = false
+                importTask = nil
+            }
             var firstError: String?
             for item in items {
+                guard !Task.isCancelled else { break }
                 do {
                     guard let data = try await item.loadTransferable(type: Data.self) else {
                         throw ReceiptFileStoreError.invalidImage
                     }
+                    guard !Task.isCancelled else { break }
                     let attachment = try await Task.detached(priority: .userInitiated) {
                         try store.saveImageData(data)
                     }.value
+                    if Task.isCancelled {
+                        store.delete(attachment)
+                        return
+                    }
                     onAdd(attachment)
+                } catch is CancellationError {
+                    break
                 } catch {
                     if firstError == nil { firstError = error.localizedDescription }
                 }
             }
-            if let firstError {
+            if !Task.isCancelled, let firstError {
                 errorMessage = firstError
             }
         }
@@ -309,12 +332,17 @@ struct ReceiptsCardView: View {
         switch result {
         case .success(let files):
             guard !files.isEmpty else { return }
+            importTask?.cancel()
             isImporting = true
             let store = self.store
-            Task {
-                defer { isImporting = false }
+            importTask = Task {
+                defer {
+                    isImporting = false
+                    importTask = nil
+                }
                 var firstError: String?
                 for file in files {
+                    guard !Task.isCancelled else { break }
                     do {
                         let attachment = try await Task.detached(priority: .userInitiated) {
                             try store.importFile(
@@ -323,12 +351,16 @@ struct ReceiptsCardView: View {
                                 contentType: file.contentType
                             )
                         }.value
+                        if Task.isCancelled {
+                            store.delete(attachment)
+                            return
+                        }
                         onAdd(attachment)
                     } catch {
                         if firstError == nil { firstError = error.localizedDescription }
                     }
                 }
-                if let firstError {
+                if !Task.isCancelled, let firstError {
                     presentDeferredError(firstError)
                 }
             }

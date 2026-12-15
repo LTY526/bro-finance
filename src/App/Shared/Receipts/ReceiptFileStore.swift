@@ -374,8 +374,13 @@ struct ReceiptFileStore: Sendable {
         var current = directory.standardizedFileURL
 
         while current.path != receiptsRoot && current.path.hasPrefix(receiptsRoot + "/") {
-            let contents = (try? fm.contentsOfDirectory(atPath: current.path)) ?? []
-            guard contents.isEmpty else { break }
+            guard fm.fileExists(atPath: current.path) else {
+                current = current.deletingLastPathComponent().standardizedFileURL
+                continue
+            }
+            guard let contents = try? fm.contentsOfDirectory(atPath: current.path), contents.isEmpty else {
+                break
+            }
             try? fm.removeItem(at: current)
             current = current.deletingLastPathComponent().standardizedFileURL
         }

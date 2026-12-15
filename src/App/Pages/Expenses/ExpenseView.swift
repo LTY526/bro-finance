@@ -42,6 +42,7 @@ private struct ExpenseForm: View {
     @State private var conversion: FXConversion
     @State private var purchase: Purchase
     @State private var receiptTracker: ReceiptEditTracker
+    @State private var isImportingReceipts = false
     @State private var calculator: CalculatorEngine
     @State private var split: SplitDraft
     @State private var activeTrayField: TransactionTrayField?
@@ -187,7 +188,7 @@ private struct ExpenseForm: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        guard !saved, case .success(let bill) = preview else { return }
+                        guard !saved, !isImportingReceipts, case .success(let bill) = preview else { return }
                         do {
                             try model.savePurchase(bill)
                             receiptTracker.commitSave(using: ReceiptFileStore.shared)
@@ -198,7 +199,7 @@ private struct ExpenseForm: View {
                             saveError = error.localizedDescription
                         }
                     }
-                    .disabled(saved || (try? preview?.get()) == nil)
+                    .disabled(saved || isImportingReceipts || (try? preview?.get()) == nil)
                     .accessibilityIdentifier("expense.save")
                 }
             }
@@ -494,6 +495,7 @@ private struct ExpenseForm: View {
 
                     ReceiptsCardView(
                         attachments: receiptTracker.attachments,
+                        isImporting: $isImportingReceipts,
                         onBeginCapture: {
                             noteFocused = false
                             tagsFocused = false
