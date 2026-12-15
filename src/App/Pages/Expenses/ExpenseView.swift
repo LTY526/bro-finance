@@ -7,19 +7,47 @@ struct ExpenseView: View {
     @Environment(AppModel.self) private var model
     let purchase: Purchase?
     var initialDate: Date = .now
+    var prefill: ShortcutAddTransactionPayload? = nil
     var onSaved: ((Date) -> Void)?
 
+    private var initialAccount: Account? {
+        if let prefillID = prefill?.accountID,
+           let match = model.ledger.activeAccounts.first(where: { $0.id == prefillID }) {
+            return match
+        }
+        if prefill != nil,
+           let defaultID = model.ledger.defaultShortcutAccountID,
+           let match = model.ledger.activeAccounts.first(where: { $0.id == defaultID }) {
+            return match
+        }
+        return model.ledger.activeAccounts.first
+    }
+
+    private var hasPrefilledAccount: Bool {
+        guard let prefill else { return false }
+        if let prefillID = prefill.accountID,
+           model.ledger.activeAccounts.contains(where: { $0.id == prefillID }) {
+            return true
+        }
+        if let defaultID = model.ledger.defaultShortcutAccountID,
+           model.ledger.activeAccounts.contains(where: { $0.id == defaultID }) {
+            return true
+        }
+        return false
+    }
+
     var body: some View {
-        if let account = model.ledger.activeAccounts.first {
+        if let account = initialAccount {
             ExpenseForm(
                 purchase: purchase ?? Purchase(
-                    title: "",
+                    title: prefill?.note ?? "",
                     category: CategoryCatalog.groups(for: .expense, in: model.ledger).first?.name ?? "Food",
                     accountID: account.id,
-                    total: 0,
+                    total: prefill?.amountCents ?? 0,
                     date: initialDate
                 ),
                 editing: purchase != nil,
+                initialFieldOverride: purchase == nil && hasPrefilledAccount ? .category : nil,
                 ledger: model.ledger,
                 onSaved: onSaved
             )
@@ -63,19 +91,33 @@ private struct ExpenseForm: View {
     @State private var saveError: String?
     @State private var saved = false
     @State private var didInitializeFocus = false
+    @State private var titleTracksCategory: Bool
     @State private var tagInput = ""
     @FocusState private var tagsFocused: Bool
     @FocusState private var noteFocused: Bool
 
     let editing: Bool
+    let initialFieldOverride: TransactionTrayField?
     let onSaved: ((Date) -> Void)?
 
-    init(purchase: Purchase, editing: Bool, ledger: Ledger, onSaved: ((Date) -> Void)?) {
+    init(
+        purchase: Purchase,
+        editing: Bool,
+        initialFieldOverride: TransactionTrayField? = nil,
+        ledger: Ledger,
+        onSaved: ((Date) -> Void)?
+    ) {
         let source = purchase.originalTotal ?? purchase.total
         let account = ledger.currency(for: purchase.accountID)
         let target = purchase.destinationAccountID.map { ledger.currency(for: $0) } ?? account
         let credited = purchase.kind == .transfer ? purchase.destinationTotal : purchase.total
         _purchase = State(initialValue: purchase)
+        _titleTracksCategory = State(
+            initialValue: editing
+                && purchase.kind != .transfer
+                && purchase.isUncategorized
+                && Purchase.isUncategorizedCategory(purchase.title)
+        )
         _receiptTracker = State(initialValue: ReceiptEditTracker(initial: purchase.receipts))
         _foreignCurrency = State(initialValue: purchase.originalCurrency)
         _calculator = State(initialValue: CalculatorEngine(initialCents: source))
@@ -85,6 +127,7 @@ private struct ExpenseForm: View {
         ))
         _split = State(initialValue: SplitDraft(purchase: purchase))
         self.editing = editing
+        self.initialFieldOverride = initialFieldOverride
         self.onSaved = onSaved
     }
 
@@ -109,7 +152,8 @@ private struct ExpenseForm: View {
     }
 
     private var initialTrayField: TransactionTrayField {
-        purchase.kind == .transfer ? .from : .account
+        if let initialFieldOverride { return initialFieldOverride }
+        return purchase.kind == .transfer ? .from : .account
     }
 
     private var entry: Purchase? {
@@ -224,8 +268,23 @@ private struct ExpenseForm: View {
             .task {
                 guard !didInitializeFocus else { return }
                 didInitializeFocus = true
-                guard !editing && !locked else { return }
+                if editing {
+                    if purchase.kind != .transfer && purchase.isUncategorized {
+                        activeTrayField = .category
+                    }
+                    return
+                }
+                guard !locked else { return }
                 activeTrayField = initialTrayField
+            }
+            .onChange(of: purchase.category) { oldCategory, newCategory in
+                guard titleTracksCategory else { return }
+                if purchase.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                    .caseInsensitiveCompare(oldCategory) == .orderedSame {
+                    purchase.title = newCategory
+                } else {
+                    titleTracksCategory = false
+                }
             }
             .onChange(of: noteFocused) { _, focused in
                 if focused {
@@ -251,8 +310,12 @@ private struct ExpenseForm: View {
                 let firstDue = editing ? RecurringSchedule.nextDate(
                     after: draft.date, cadence: .monthly, anchorDay: day, calendar: calendar
                 ) : draft.date
+                let scheduleCategory = ScheduleEditorSheet.sanitizedCategory(
+                    draft.category, kind: draft.kind, in: model.ledger
+                )
+                let scheduleTitle = Purchase.isUncategorizedCategory(draft.title) ? scheduleCategory : draft.title
                 let schedule = RecurringSchedule(
-                    kind: draft.kind, title: draft.title, category: draft.category, accountID: draft.accountID,
+                    kind: draft.kind, title: scheduleTitle, category: scheduleCategory, accountID: draft.accountID,
                     destinationAccountID: draft.destinationAccountID, amount: draft.total,
                     destinationAmount: draft.destinationTotal, anchorDay: day, nextDueDate: firstDue
                 )
@@ -464,10 +527,10 @@ private struct ExpenseForm: View {
                                 HStack(spacing: 6) {
                                     Image(systemName: CategoryCatalog.icon(for: purchase.category, in: model.ledger, kind: purchase.kind))
                                         .font(.system(size: styleDebug.fieldValueSize, weight: .semibold))
-                                        .foregroundStyle(Color.financeAccent)
+                                        .foregroundStyle(purchase.isUncategorized ? Color.secondary : Color.financeAccent)
                                     Text(purchase.category)
                                         .font(.system(size: styleDebug.fieldValueSize, weight: .medium))
-                                        .foregroundStyle(.primary)
+                                        .foregroundStyle(purchase.isUncategorized ? .secondary : .primary)
                                         .lineLimit(1)
                                 }
                             }

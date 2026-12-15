@@ -40,4 +40,10 @@ public final class LedgerSession {
         try store.save(next)
         ledger = next
     }
+
+    public func reload() throws {
+        let stored = try store.load()
+        try stored.validate()
+        ledger = stored
+    }
 }

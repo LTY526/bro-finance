@@ -152,6 +152,16 @@ struct AccountEditor: View {
                 }
                 .listRowBackground(Color.financeCard)
 
+                Section {
+                    Toggle("Show in Apple Shortcuts", isOn: $draft.account.displayAtShortcut)
+                        .accessibilityIdentifier("account.displayAtShortcut")
+                } header: {
+                    Text("Shortcuts")
+                } footer: {
+                    Text("Allow Siri, Apple Shortcuts, and the Action Button to log transactions or check this account.")
+                }
+                .listRowBackground(Color.financeCard)
+
                 if !isNew {
                     let canDelete = model.ledger.canDeleteAccount(id: draft.account.id)
                     Section {

@@ -80,7 +80,14 @@ enum CategoryCatalog {
         return (parent, sub.isEmpty ? nil : sub)
     }
 
+    static func isUncategorized(_ category: String) -> Bool {
+        Purchase.isUncategorizedCategory(category)
+    }
+
     static func icon(for category: String, in ledger: Ledger = Ledger(), kind: Purchase.Kind? = nil) -> String {
+        if isUncategorized(category) {
+            return "questionmark.circle"
+        }
         let parsed = parse(category)
         let group = ledger.categories.first {
             (kind == nil || $0.kind == kind) && $0.name.caseInsensitiveCompare(parsed.parent) == .orderedSame

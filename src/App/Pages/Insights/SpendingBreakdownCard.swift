@@ -25,7 +25,7 @@ struct SpendingBreakdownCard: View {
                     donut.padding(.vertical, 16)
                     ForEach(categories.enumerated(), id: \.element.id) { index, category in
                         Divider()
-                        categoryRow(category, color: color(at: index))
+                        categoryRow(category, color: color(for: category.parent, at: index))
                         if expanded == category.parent {
                             details(category)
                         }
@@ -42,7 +42,10 @@ struct SpendingBreakdownCard: View {
         }
     }
 
-    private func color(at index: Int) -> Color {
+    private func color(for parent: String, at index: Int) -> Color {
+        if CategoryCatalog.isUncategorized(parent) {
+            return Color(.systemGray)
+        }
         let colors: [Color] = [
             .financeAccent, Color(red: 0.91, green: 0.62, blue: 0.22), .indigo,
             Color(red: 0.24, green: 0.68, blue: 0.74), .pink, .purple, .mint, .blue, .orange, .brown
@@ -58,7 +61,7 @@ struct SpendingBreakdownCard: View {
                 angularInset: categories.count > 1 ? 1.2 : 0
             )
             .cornerRadius(categories.count > 1 ? 4 : 0)
-            .foregroundStyle(color(at: index))
+            .foregroundStyle(color(for: item.parent, at: index))
             .opacity(expanded == nil || expanded == item.parent ? 1 : 0.4)
         }
         .chartLegend(.hidden)

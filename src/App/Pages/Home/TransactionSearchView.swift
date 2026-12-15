@@ -99,6 +99,7 @@ struct TransactionSearchView: View {
         let tags = model.ledger.allTags
         let account = model.ledger.accounts.first { filter.accountIDs.contains($0.id) }
         let hasBounds = filter.startDate != nil || filter.endDate != nil || filter.minAmount != nil || filter.maxAmount != nil
+        let isUncategorizedSelected = filter.category.map { Purchase.isUncategorizedCategory($0) } ?? false
         return ScrollView(.horizontal) {
             HStack {
                 Button("All") { filter.kinds = [] }
@@ -111,6 +112,15 @@ struct TransactionSearchView: View {
                     .tint(filter.kinds.contains(kind) ? Color.financeAccent : .secondary)
                     .accessibilityIdentifier("search.kind.\(kind.rawValue)")
                 }
+                Button {
+                    typing = false
+                    filter.category = isUncategorizedSelected ? nil : Purchase.uncategorizedCategory
+                } label: {
+                    Label("Uncategorized", systemImage: "questionmark.circle")
+                }
+                .tint(isUncategorizedSelected ? Color.financeAccent : .secondary)
+                .accessibilityAddTraits(isUncategorizedSelected ? .isSelected : [])
+                .accessibilityIdentifier("search.uncategorized")
                 Menu(account?.name ?? "Account") {
                     Button("All accounts") { filter.accountIDs = [] }
                     ForEach(model.ledger.accounts) { item in

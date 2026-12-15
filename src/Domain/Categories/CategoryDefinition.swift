@@ -73,6 +73,9 @@ public struct CategoryGroupDefinition: Identifiable, Codable, Sendable, Equatabl
                 guard !name.isEmpty, name == name.trimmed, !name.contains("/") else {
                     throw LedgerError.invalid("Enter a name without a slash.")
                 }
+                guard name.caseInsensitiveCompare(Purchase.uncategorizedCategory) != .orderedSame else {
+                    throw LedgerError.invalid("“\(Purchase.uncategorizedCategory)” is reserved for uncategorized transactions.")
+                }
             }
             for child in group.subcategories where !children.insert(child.lowercased()).inserted {
                 throw LedgerError.invalid("A subcategory with that name already exists.")

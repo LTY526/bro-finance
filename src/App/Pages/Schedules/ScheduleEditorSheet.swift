@@ -17,6 +17,19 @@ struct ScheduleEditorSheet: View {
     private let existingTransaction: Bool
     private let onSaved: (() -> Void)?
 
+    nonisolated static func sanitizedCategory(_ category: String, kind: Purchase.Kind, in ledger: Ledger) -> String {
+        let groups = CategoryCatalog.groups(for: kind, in: ledger)
+        if kind == .transfer {
+            return groups.first?.name ?? "Transfer"
+        }
+        let validPaths = groups.flatMap(\.paths)
+        if !Purchase.isUncategorizedCategory(category),
+           let exact = validPaths.first(where: { $0.caseInsensitiveCompare(category) == .orderedSame }) {
+            return exact
+        }
+        return validPaths.first ?? "Other"
+    }
+
     init(schedule: RecurringSchedule, editing: Bool = false, transaction: Purchase? = nil,
          existingTransaction: Bool = false, onSaved: (() -> Void)? = nil) {
         _draft = State(initialValue: schedule)
@@ -129,6 +142,17 @@ struct ScheduleEditorSheet: View {
                         .accessibilityIdentifier("schedule.save")
                 }
             }
+            .onAppear {
+                if draft.kind != .transfer {
+                    let sanitized = Self.sanitizedCategory(draft.category, kind: draft.kind, in: model.ledger)
+                    if sanitized != draft.category {
+                        if Purchase.isUncategorizedCategory(draft.title) {
+                            draft.title = sanitized
+                        }
+                        draft.category = sanitized
+                    }
+                }
+            }
             .onChange(of: draft.kind) {
                 draft.category = CategoryCatalog.groups(for: draft.kind, in: model.ledger).first?.name ?? "Other"
                 updateDestination()
@@ -176,8 +200,14 @@ struct ScheduleEditorSheet: View {
             }
             .accessibilityIdentifier("schedule.destination")
         } else {
+            let groups = CategoryCatalog.groups(for: draft.kind, in: model.ledger)
+            let validPaths = Set(groups.flatMap(\.paths))
             Picker("Category", selection: $draft.category) {
-                ForEach(CategoryCatalog.groups(for: draft.kind, in: model.ledger)) { group in
+                if !validPaths.contains(draft.category) {
+                    Label(draft.category, systemImage: CategoryCatalog.icon(for: draft.category, in: model.ledger, kind: draft.kind))
+                        .tag(draft.category)
+                }
+                ForEach(groups) { group in
                     Section(group.name) {
                         ForEach(group.paths, id: \.self) { path in
                             Label(path, systemImage: CategoryCatalog.icon(for: path, in: model.ledger, kind: draft.kind))

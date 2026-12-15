@@ -4,10 +4,18 @@ import SwiftUI
 @main
 struct FinanceApp: App {
     @Environment(\.scenePhase) private var scenePhase
-    @State private var privacy = PrivacyLock()
-    @State private var launch: Result<AppModel, Error> = Result { try AppModel.open() }
+    @State private var privacy: PrivacyLock
+    @State private var launch: Result<AppModel, Error>
     @State private var styleDebug = StyleDebugStore.shared
     @State private var appearance = AppearanceStore.shared
+
+    init() {
+        let lock = PrivacyLock()
+        _privacy = State(initialValue: lock)
+        AppSessionRegistry.register(privacy: lock)
+        _launch = State(initialValue: Result { try AppModel.open() })
+        BroFinanceShortcuts.updateAppShortcutParameters()
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -99,6 +107,12 @@ private struct ScheduleLifecycle: ViewModifier {
 
     private func refresh() {
         today = .now
+        do {
+            try model.reload()
+        } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
         postDue()
     }
 
