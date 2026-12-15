@@ -1068,7 +1068,7 @@ extension FinanceUITests {
         for _ in 0..<3 where !deleteButton.isHittable { app.swipeUp() }
         XCTAssertTrue(deleteButton.waitForExistence(timeout: 4))
         deleteButton.tap()
-        app.buttons["valuation.deleteConfirm"].tap()
+        app.alerts.buttons["valuation.deleteConfirm"].firstMatch.tap()
 
         // Navigate back and verify Section("Investments") portfolio summary reflects $1,150.00 and +$150.00
         app.navigationBars.buttons.element(boundBy: 0).tap()
