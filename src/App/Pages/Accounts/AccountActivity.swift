@@ -157,6 +157,14 @@ struct AccountSummary {
     let available: Int64?
     let debt: Int64?
 
+    var standardBalances: [AccountBalance] {
+        balances.filter { $0.account.kind != .investment }
+    }
+
+    var investmentBalances: [AccountBalance] {
+        balances.filter { $0.account.kind == .investment }
+    }
+
     init(_ ledger: Ledger) {
         let visible = ledger.visibleAccounts.map { AccountBalance($0, in: ledger) }
         balances = visible.filter { !$0.account.isArchived }

@@ -53,18 +53,34 @@ struct AccountEditor: View {
         !isNew && model.ledger.hasActivity(for: draft.account.id)
     }
 
+    private var isKindLocked: Bool {
+        guard !isNew,
+              let stored = model.ledger.accounts.first(where: { $0.id == draft.account.id }) else {
+            return false
+        }
+        return stored.kind == .investment && model.ledger.hasInvestmentValuations(for: stored.id)
+    }
+
     var body: some View {
         NavigationStack {
             Form {
                 Section {
                     TextField("Account name", text: $draft.account.name)
                         .accessibilityIdentifier("account.name")
-                    Picker("Type", selection: $draft.account.kind) {
-                        ForEach(AccountKind.allCases, id: \.self) { kind in
-                            Label(kind.title, systemImage: kind.icon).tag(kind)
+                    if isKindLocked {
+                        LabeledContent("Type") {
+                            Label(draft.account.kind.title, systemImage: draft.account.kind.icon)
+                                .foregroundStyle(.secondary)
                         }
+                        .accessibilityIdentifier("account.type")
+                    } else {
+                        Picker("Type", selection: $draft.account.kind) {
+                            ForEach(AccountKind.allCases, id: \.self) { kind in
+                                Label(kind.title, systemImage: kind.icon).tag(kind)
+                            }
+                        }
+                        .accessibilityIdentifier("account.type")
                     }
-                    .accessibilityIdentifier("account.type")
                     if isCurrencyLocked {
                         LabeledContent("Currency", value: draft.account.currencyCode)
                             .accessibilityIdentifier("account.currency")
@@ -77,8 +93,12 @@ struct AccountEditor: View {
                         .accessibilityIdentifier("account.currency")
                     }
                 } footer: {
-                    if isCurrencyLocked {
-                        Text("Currency is locked while this account has transactions, repayments or schedules.")
+                    if isKindLocked && isCurrencyLocked {
+                        Text("Type and currency are locked while this account has investment valuations.")
+                    } else if isKindLocked {
+                        Text("Type is locked while this account has investment valuations.")
+                    } else if isCurrencyLocked {
+                        Text("Currency is locked while this account has transactions, repayments, schedules or investment valuations.")
                     }
                 }
                 .listRowBackground(Color.financeCard)
