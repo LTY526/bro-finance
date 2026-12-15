@@ -1006,4 +1006,75 @@ extension FinanceUITests {
         XCTAssertTrue(closedRow.waitForExistence(timeout: 4))
         XCTAssertTrue(closedRow.label.contains("$100.00"), closedRow.label)
     }
+
+    func testInvestmentValuationFlowAndInvestmentsSection() {
+        launch()
+        app.tabBars.buttons["Accounts"].tap()
+
+        // Create an Investment account with $1,000.00 opening balance
+        app.buttons["accounts.add"].tap()
+        field("account.name", "VOO")
+        choose("account.type", "Investment")
+        field("account.opening", "1000")
+        app.buttons["account.save"].tap()
+
+        let investmentsSummary = app.descendants(matching: .any)["accounts.investments.summary"].firstMatch
+        for _ in 0..<3 where !investmentsSummary.exists { app.swipeUp() }
+        XCTAssertTrue(investmentsSummary.waitForExistence(timeout: 4))
+        XCTAssertTrue(investmentsSummary.label.contains("$1,000.00"), investmentsSummary.label)
+
+        let vooRow = app.buttons["accounts.VOO"]
+        for _ in 0..<3 where !vooRow.isHittable { app.swipeUp() }
+        XCTAssertTrue(vooRow.waitForExistence(timeout: 4))
+        vooRow.tap()
+
+        // Update Value using New value mode ($1,150.00 -> +$150.00 / +15.00%)
+        let updateButton = app.buttons["investment.updateValue"]
+        XCTAssertTrue(updateButton.waitForExistence(timeout: 4))
+        updateButton.tap()
+
+        enterDigits("115000")
+        let preview = app.descendants(matching: .any)["valuation.preview"].firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 3))
+        XCTAssertTrue(preview.label.contains("+$150.00"), preview.label)
+        XCTAssertTrue(preview.label.contains("+15.00%"), preview.label)
+        app.buttons["valuation.save"].tap()
+
+        let totalGain = app.descendants(matching: .any)["investment.kpi.totalGain"].firstMatch
+        XCTAssertTrue(totalGain.waitForExistence(timeout: 4))
+        XCTAssertTrue(totalGain.label.contains("+$150.00"), totalGain.label)
+        let totalReturn = app.descendants(matching: .any)["investment.kpi.totalReturn"].firstMatch
+        XCTAssertTrue(totalReturn.label.contains("+15.00%"), totalReturn.label)
+
+        let firstValuation = app.buttons["investment.valuation.0"]
+        for _ in 0..<3 where !firstValuation.isHittable { app.swipeUp() }
+        XCTAssertTrue(firstValuation.waitForExistence(timeout: 4))
+        XCTAssertTrue(firstValuation.label.contains("$1,150.00"), firstValuation.label)
+
+        // Update Value using Return % mode (0.00% saves cleanly with zero-value support)
+        for _ in 0..<3 where !updateButton.isHittable { app.swipeDown() }
+        updateButton.tap()
+        app.buttons["valuation.mode.returnPercent"].tap()
+        XCTAssertTrue(preview.waitForExistence(timeout: 3))
+        XCTAssertTrue(preview.label.contains("$1,150.00"), preview.label)
+        XCTAssertTrue(app.buttons["valuation.save"].isEnabled)
+        app.buttons["valuation.save"].tap()
+
+        // Edit and delete the latest valuation row
+        for _ in 0..<3 where !firstValuation.isHittable { app.swipeUp() }
+        XCTAssertTrue(firstValuation.waitForExistence(timeout: 4))
+        firstValuation.tap()
+        let deleteButton = app.buttons["valuation.delete"]
+        for _ in 0..<3 where !deleteButton.isHittable { app.swipeUp() }
+        XCTAssertTrue(deleteButton.waitForExistence(timeout: 4))
+        deleteButton.tap()
+        app.buttons["valuation.deleteConfirm"].tap()
+
+        // Navigate back and verify Section("Investments") portfolio summary reflects $1,150.00 and +$150.00
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        for _ in 0..<3 where !investmentsSummary.exists { app.swipeUp() }
+        XCTAssertTrue(investmentsSummary.waitForExistence(timeout: 4))
+        XCTAssertTrue(investmentsSummary.label.contains("$1,150.00"), investmentsSummary.label)
+        XCTAssertTrue(investmentsSummary.label.contains("+$150.00"), investmentsSummary.label)
+    }
 }

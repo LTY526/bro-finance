@@ -38,10 +38,11 @@ public struct Ledger: Codable, Sendable, Equatable {
     public private(set) var monthStartDay: Int
     public private(set) var budgets: [Budget]
     public private(set) var savingsGoals: [SavingsGoal]
+    public private(set) var investmentValuations: [InvestmentValuation]
     private var retiredIDs: Set<UUID> = []
 
     private enum CodingKeys: String, CodingKey {
-        case currencyCode, accounts, purchases, schedules, exchangeRates, categories, monthStartDay, budgets, savingsGoals, retiredIDs
+        case currencyCode, accounts, purchases, schedules, exchangeRates, categories, monthStartDay, budgets, savingsGoals, investmentValuations, retiredIDs
     }
 
     public init(
@@ -53,7 +54,8 @@ public struct Ledger: Codable, Sendable, Equatable {
         categories: [CategoryGroupDefinition] = CategoryGroupDefinition.defaultGroups,
         monthStartDay: Int = 1,
         budgets: [Budget] = [],
-        savingsGoals: [SavingsGoal] = []
+        savingsGoals: [SavingsGoal] = [],
+        investmentValuations: [InvestmentValuation] = []
     ) {
         self.currencyCode = currencyCode
         self.accounts = accounts
@@ -64,6 +66,7 @@ public struct Ledger: Codable, Sendable, Equatable {
         self.monthStartDay = monthStartDay
         self.budgets = budgets
         self.savingsGoals = savingsGoals
+        self.investmentValuations = investmentValuations
     }
 
     public init(from decoder: Decoder) throws {
@@ -77,6 +80,7 @@ public struct Ledger: Codable, Sendable, Equatable {
         monthStartDay = try container.decode(Int.self, forKey: .monthStartDay)
         budgets = try container.decode([Budget].self, forKey: .budgets)
         savingsGoals = try container.decodeIfPresent([SavingsGoal].self, forKey: .savingsGoals) ?? []
+        investmentValuations = try container.decodeIfPresent([InvestmentValuation].self, forKey: .investmentValuations) ?? []
         retiredIDs = try container.decodeIfPresent(Set<UUID>.self, forKey: .retiredIDs) ?? []
     }
 
@@ -135,7 +139,12 @@ public struct Ledger: Codable, Sendable, Equatable {
         accounts.first(where: { $0.id == accountID })?.currencyCode ?? currencyCode
     }
 
+    public func hasInvestmentValuations(for accountID: UUID) -> Bool {
+        investmentValuations.contains { $0.accountID == accountID }
+    }
+
     public func hasActivity(for accountID: UUID) -> Bool {
+        if hasInvestmentValuations(for: accountID) { return true }
         if schedules.contains(where: { $0.accountID == accountID || $0.destinationAccountID == accountID }) { return true }
         if savingsGoals.contains(where: { goal in
             goal.allocations.contains { $0.accountID == accountID }
@@ -288,8 +297,12 @@ public struct Ledger: Codable, Sendable, Equatable {
             }
         }
         let accountIDs = Set(accounts.map(\.id))
+        let accountKinds = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.kind) })
         let accountCurrencies = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.currencyCode) })
         let activeIDs = Set(activeAccounts.map(\.id))
+        for valuation in investmentValuations {
+            try valuation.validate(accountKinds: accountKinds, ids: &ids)
+        }
         for schedule in schedules {
             try schedule.validate(accounts: schedule.isActive ? activeIDs : accountIDs,
                                   currencies: accountCurrencies, ids: &ids)
@@ -355,6 +368,33 @@ public struct Ledger: Codable, Sendable, Equatable {
         retiredIDs.insert(id)
     }
 
+    package mutating func saveInvestmentValuation(_ valuation: InvestmentValuation) throws {
+        guard let account = accounts.first(where: { $0.id == valuation.accountID && !$0.isDeleted }) else {
+            throw LedgerError.unknownAccount
+        }
+        guard account.kind == .investment else {
+            throw LedgerError.invalid("Valuations can only be recorded on investment accounts.")
+        }
+        guard let index = investmentValuations.firstIndex(where: { $0.id == valuation.id }) else {
+            guard !retiredIDs.contains(valuation.id) else { throw LedgerError.staleEdit }
+            investmentValuations.append(valuation)
+            return
+        }
+        guard investmentValuations[index] != valuation else { return }
+        guard investmentValuations[index].revision == valuation.revision,
+              investmentValuations[index].accountID == valuation.accountID else {
+            throw LedgerError.staleEdit
+        }
+        investmentValuations[index] = valuation
+        investmentValuations[index].revision = UUID()
+    }
+
+    package mutating func deleteInvestmentValuation(id: UUID) throws {
+        guard let index = investmentValuations.firstIndex(where: { $0.id == id }) else { throw LedgerError.staleEdit }
+        investmentValuations.remove(at: index)
+        retiredIDs.insert(id)
+    }
+
     package mutating func save(_ account: Account) throws {
         guard let index = accounts.firstIndex(where: { $0.id == account.id }) else {
             accounts.append(account)
@@ -364,7 +404,10 @@ public struct Ledger: Codable, Sendable, Equatable {
         guard accounts[index] != account else { return }
         guard accounts[index].revision == account.revision else { throw LedgerError.staleEdit }
         if accounts[index].currencyCode != account.currencyCode, hasActivity(for: account.id) {
-            throw LedgerError.invalid("This account’s currency is in use by transactions, repayments, schedules or savings goals.")
+            throw LedgerError.invalid("This account’s currency is in use by transactions, repayments, schedules, savings goals or investment valuations.")
+        }
+        if accounts[index].kind == .investment, account.kind != .investment, hasInvestmentValuations(for: account.id) {
+            throw LedgerError.invalid("Remove investment valuations before changing this account’s type.")
         }
         if accounts[index].kind != account.kind, !account.kind.isLiquid, reservedAmount(for: account.id) > 0 {
             throw LedgerError.invalid("Release or withdraw savings goals reserved in this account before changing its type.")
@@ -484,6 +527,8 @@ public struct Ledger: Codable, Sendable, Equatable {
             }
         }
         savingsGoals = preservedGoals
+        retiredIDs.formUnion(investmentValuations.map(\.id))
+        investmentValuations.removeAll()
     }
 
     package mutating func deletePurchase(id: UUID) throws {

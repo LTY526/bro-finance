@@ -35,10 +35,12 @@ struct CalculatorEngine: Sendable, Equatable {
     private static let maxScalarIntegerDigits = 10
     private static let maxScalarFractionDigits = 6
 
+    let allowsZero: Bool
     private var tokens: [Token] = []
     private var replaceOnNextDigit = false
 
-    init(initialCents: Int64? = nil) {
+    init(initialCents: Int64? = nil, allowsZero: Bool = false) {
+        self.allowsZero = allowsZero
         if let cents = initialCents, cents > 0 {
             tokens = [.money(min(cents, Self.maxMoneyCents))]
             replaceOnNextDigit = true
@@ -68,11 +70,21 @@ struct CalculatorEngine: Sendable, Equatable {
     }
 
     var evaluatedCents: Int64? {
+        evaluate(allowsZero: false)
+    }
+
+    var evaluatedCentsAllowingZero: Int64? {
+        evaluate(allowsZero: true)
+    }
+
+    private func evaluate(allowsZero: Bool) -> Int64? {
         var active = tokens
         if case .op = active.last {
             active.removeLast()
         }
-        guard !active.isEmpty else { return nil }
+        if active.isEmpty {
+            return allowsZero ? 0 : nil
+        }
 
         var values: [Decimal] = []
         var operators: [Operator] = []
@@ -139,11 +151,12 @@ struct CalculatorEngine: Sendable, Equatable {
         var rounded = Decimal()
         NSDecimalRound(&rounded, &source, 0, .plain)
 
+        let minCents: Int64 = allowsZero ? 0 : 1
         guard !rounded.isNaN,
-              rounded > 0,
+              rounded >= Decimal(minCents),
               rounded <= Decimal(Self.maxMoneyCents),
               let cents = Int64(rounded.description),
-              (1...Self.maxMoneyCents).contains(cents) else {
+              (minCents...Self.maxMoneyCents).contains(cents) else {
             return nil
         }
         return cents
@@ -262,8 +275,8 @@ struct CalculatorEngine: Sendable, Equatable {
     }
 
     private mutating func evaluateInPlace() {
-        guard let cents = evaluatedCents else { return }
-        tokens = [.money(cents)]
+        guard let cents = evaluate(allowsZero: allowsZero) else { return }
+        tokens = cents == 0 ? [] : [.money(cents)]
         replaceOnNextDigit = true
     }
 

@@ -59,4 +59,31 @@ extension LedgerSession {
     func goalName(_ id: UUID) -> String {
         ledger.savingsGoals.first(where: { $0.id == id })?.name ?? "Savings goal"
     }
+
+    func investmentSummary(
+        for accountID: UUID,
+        asOf now: Date = .now,
+        calendar: Calendar = .current
+    ) -> InvestmentAccountSummary {
+        ledger.investmentSummary(for: accountID, asOf: now, calendar: calendar)
+    }
+
+    func investmentsPortfolioSummary(
+        asOf now: Date = .now,
+        calendar: Calendar = .current
+    ) -> InvestmentsPortfolioSummary {
+        ledger.investmentsPortfolioSummary(asOf: now, calendar: calendar)
+    }
+
+    func investmentBalanceBefore(
+        accountID: UUID,
+        on date: Date,
+        excludingValuationID: UUID? = nil
+    ) -> Int64 {
+        ledger.investmentBalanceBefore(
+            accountID: accountID,
+            on: date,
+            excludingValuationID: excludingValuationID
+        )
+    }
 }

@@ -57,6 +57,18 @@ struct AccountEditor: View {
         !isNew && model.ledger.reservedAmount(for: draft.account.id) > 0
     }
 
+    private var hasInvestmentValuations: Bool {
+        guard !isNew,
+              let stored = model.ledger.accounts.first(where: { $0.id == draft.account.id }) else {
+            return false
+        }
+        return stored.kind == .investment && model.ledger.hasInvestmentValuations(for: stored.id)
+    }
+
+    private var isKindLocked: Bool {
+        hasInvestmentValuations
+    }
+
     private var selectableKinds: [AccountKind] {
         hasReservedSavings ? AccountKind.allCases.filter(\.isLiquid) : AccountKind.allCases
     }
@@ -67,12 +79,20 @@ struct AccountEditor: View {
                 Section {
                     TextField("Account name", text: $draft.account.name)
                         .accessibilityIdentifier("account.name")
-                    Picker("Type", selection: $draft.account.kind) {
-                        ForEach(selectableKinds, id: \.self) { kind in
-                            Label(kind.title, systemImage: kind.icon).tag(kind)
+                    if isKindLocked {
+                        LabeledContent("Type") {
+                            Label(draft.account.kind.title, systemImage: draft.account.kind.icon)
+                                .foregroundStyle(.secondary)
                         }
+                        .accessibilityIdentifier("account.type")
+                    } else {
+                        Picker("Type", selection: $draft.account.kind) {
+                            ForEach(selectableKinds, id: \.self) { kind in
+                                Label(kind.title, systemImage: kind.icon).tag(kind)
+                            }
+                        }
+                        .accessibilityIdentifier("account.type")
                     }
-                    .accessibilityIdentifier("account.type")
                     if isCurrencyLocked {
                         LabeledContent("Currency", value: draft.account.currencyCode)
                             .accessibilityIdentifier("account.currency")
@@ -85,12 +105,16 @@ struct AccountEditor: View {
                         .accessibilityIdentifier("account.currency")
                     }
                 } footer: {
-                    if hasReservedSavings && isCurrencyLocked {
+                    if hasInvestmentValuations && isCurrencyLocked {
+                        Text("Type and currency are locked while this account has investment valuations.")
+                    } else if hasInvestmentValuations {
+                        Text("Type is locked while this account has investment valuations.")
+                    } else if hasReservedSavings && isCurrencyLocked {
                         Text("Account type is limited to liquid accounts while funds are reserved in savings goals. Currency is locked while this account has activity.")
                     } else if hasReservedSavings {
                         Text("Account type is limited to liquid accounts while funds are reserved in savings goals.")
                     } else if isCurrencyLocked {
-                        Text("Currency is locked while this account has transactions, repayments, schedules or savings goals.")
+                        Text("Currency is locked while this account has transactions, repayments, schedules, savings goals or investment valuations.")
                     }
                 }
                 .listRowBackground(Color.financeCard)
