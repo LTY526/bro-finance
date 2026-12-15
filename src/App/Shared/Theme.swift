@@ -2,7 +2,17 @@ import SwiftUI
 
 extension Color {
     @MainActor
-    static var financeAccent: Color { StyleDebugStore.shared.accentColor }
+    static var financeAccent: Color {
+        AppearanceStore.shared.resolvedAccent(styleDebug: StyleDebugStore.shared)
+    }
+    @MainActor
+    static var financeHeroSurface: Color {
+        AppearanceStore.shared.heroSurfaceColor
+    }
+    @MainActor
+    static var financeHeroHighlight: Color {
+        AppearanceStore.shared.heroHighlightColor
+    }
     static let financePaper = Color("Paper")
     static let financeCard = Color("Card")
 }
@@ -10,7 +20,24 @@ extension Color {
 extension RegistryTheme {
     @MainActor
     static var finance: RegistryTheme {
-        finance(using: .shared)
+        finance(appearance: .shared, styleDebug: .shared)
+    }
+
+    @MainActor
+    static func finance(appearance: AppearanceStore, styleDebug: StyleDebugStore = .shared) -> RegistryTheme {
+        let accent = appearance.resolvedAccent(styleDebug: styleDebug)
+        return RegistryTheme(
+            accent: accent,
+            onAccent: appearance.resolvedOnAccent(styleDebug: styleDebug),
+            surface: .financeCard,
+            border: .primary.opacity(0.06),
+            positive: accent,
+            metrics: RegistryMetrics(
+                controlRadius: 15,
+                cardRadius: CGFloat(styleDebug.cardCornerRadius)
+            ),
+            fontDesign: .rounded
+        )
     }
 
     @MainActor

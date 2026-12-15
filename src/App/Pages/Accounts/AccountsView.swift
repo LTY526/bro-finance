@@ -163,7 +163,7 @@ struct AccountHeroCard<Footer: View>: View {
     @ViewBuilder let footer: () -> Footer
 
     private var valueColor: Color {
-        isNegative ? Color(red: 1.0, green: 0.45, blue: 0.42) : Color("Lime")
+        isNegative ? Color(red: 1.0, green: 0.45, blue: 0.42) : Color.financeHeroHighlight
     }
 
     var body: some View {
@@ -198,7 +198,7 @@ struct AccountHeroCard<Footer: View>: View {
         .padding(.vertical, 14)
         .background {
             ZStack(alignment: .trailing) {
-                Color("Evergreen")
+                Color.financeHeroSurface
                 Image(systemName: systemImage)
                     .resizable()
                     .scaledToFit()

@@ -7,6 +7,7 @@ struct FinanceApp: App {
     @State private var privacy = PrivacyLock()
     @State private var launch: Result<AppModel, Error> = Result { try AppModel.open() }
     @State private var styleDebug = StyleDebugStore.shared
+    @State private var appearance = AppearanceStore.shared
 
     var body: some Scene {
         WindowGroup {
@@ -22,8 +23,10 @@ struct FinanceApp: App {
                 if phase == .background { privacy.background() }
             }
             .environment(styleDebug)
-            .registryTheme(.finance(using: styleDebug))
-            .tint(styleDebug.accentColor)
+            .environment(appearance)
+            .preferredColorScheme(appearance.mode.colorScheme)
+            .registryTheme(.finance(appearance: appearance, styleDebug: styleDebug))
+            .tint(appearance.resolvedAccent(styleDebug: styleDebug))
         }
     }
 

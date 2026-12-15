@@ -871,4 +871,47 @@ extension FinanceUITests {
         XCTAssertTrue(plan.waitForExistence(timeout: 4))
         XCTAssertTrue(plan.label.contains("1/3 · 2 left"), plan.label)
     }
+
+    func testAppearanceModePresetsAndSettingsVersionFooter() {
+        launch()
+        let settings = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 6))
+        settings.tap()
+
+        let appearanceRow = app.buttons["settings.appearance"]
+        XCTAssertTrue(appearanceRow.waitForExistence(timeout: 4))
+        XCTAssertTrue(appearanceRow.label.contains("Evergreen"), appearanceRow.label)
+        appearanceRow.tap()
+
+        let preview = app.descendants(matching: .any)["appearance.preview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 4))
+
+        let darkMode = app.buttons["appearance.mode.dark"]
+        XCTAssertTrue(darkMode.waitForExistence(timeout: 3))
+        darkMode.tap()
+        XCTAssertTrue(darkMode.isSelected)
+
+        let oceanPreset = app.buttons["appearance.preset.ocean"]
+        for _ in 0..<3 where !oceanPreset.isHittable { app.swipeUp() }
+        XCTAssertTrue(oceanPreset.waitForExistence(timeout: 3))
+        oceanPreset.tap()
+        XCTAssertTrue(oceanPreset.isSelected)
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(appearanceRow.waitForExistence(timeout: 4))
+        XCTAssertTrue(appearanceRow.label.contains("Ocean"), appearanceRow.label)
+
+        let footer = app.staticTexts["settings.versionFooter"]
+        for _ in 0..<4 where !footer.exists || !footer.isHittable { app.swipeUp() }
+        XCTAssertTrue(footer.waitForExistence(timeout: 3))
+        XCTAssertTrue(footer.label.hasPrefix("bro-finance v"), footer.label)
+        XCTAssertTrue(footer.label.contains("(build "), footer.label)
+
+        app.tabBars.buttons["Home"].tap()
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 3))
+        app.tabBars.buttons["Accounts"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["accounts.summary"].waitForExistence(timeout: 3))
+        app.tabBars.buttons["Insights"].tap()
+        XCTAssertTrue(app.staticTexts["insights.net"].waitForExistence(timeout: 3))
+    }
 }
