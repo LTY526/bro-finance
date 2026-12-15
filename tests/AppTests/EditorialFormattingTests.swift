@@ -133,3 +133,37 @@ import Testing
     #expect(EditorialLayoutMetrics.innerCornerRadius(for: 0) == 10)
     #expect(EditorialLayoutMetrics.innerCornerRadius(for: -5) == 10)
 }
+
+@Test func expenseFlowSequenceMatchesEditorialOrderAndExcludesDate() {
+    #expect(
+        ExpenseFlowSequence.fields(for: .expense, locked: false)
+            == [.amount, .note, .account, .category]
+    )
+    #expect(
+        ExpenseFlowSequence.fields(for: .income, locked: false)
+            == [.amount, .note, .account, .category]
+    )
+    #expect(
+        ExpenseFlowSequence.fields(for: .transfer, locked: false)
+            == [.amount, .note, .from, .to]
+    )
+    #expect(
+        ExpenseFlowSequence.fields(for: .expense, locked: true)
+            == [.note, .category]
+    )
+    #expect(
+        ExpenseFlowSequence.fields(for: .income, locked: true)
+            == [.note, .category]
+    )
+    #expect(
+        ExpenseFlowSequence.fields(for: .transfer, locked: true)
+            == [.note]
+    )
+
+    for kind in [Purchase.Kind.expense, .income, .transfer] {
+        for locked in [false, true] {
+            let fields = ExpenseFlowSequence.fields(for: kind, locked: locked)
+            #expect(!fields.contains(.date))
+        }
+    }
+}
