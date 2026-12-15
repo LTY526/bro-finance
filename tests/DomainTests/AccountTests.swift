@@ -30,3 +30,40 @@ import Testing
     savings.last4 = "\n"
     #expect(savings.institution == nil && savings.last4 == nil)
 }
+
+@Test func accountOpenedAtDefaultsToNilDecodesLegacyJSONAndValidatesFiniteDate() throws {
+    let fresh = Account(name: "Checking", kind: .bank, openingBalance: 5_000)
+    #expect(fresh.openedAt == nil)
+
+    let openedDate = Date(timeIntervalSince1970: 1_735_689_600)
+    let dated = Account(name: "Brokerage", kind: .investment, openingBalance: 100_000, openedAt: openedDate)
+    #expect(dated.openedAt == openedDate)
+
+    let encoded = try JSONEncoder().encode(dated)
+    let decoded = try JSONDecoder().decode(Account.self, from: encoded)
+    #expect(decoded == dated)
+    #expect(decoded.openedAt == openedDate)
+
+    // Legacy v1/v2 account JSON without `openedAt` decodes cleanly to nil.
+    let legacyJSON = """
+    {
+        "id": "\(UUID().uuidString)",
+        "name": "Legacy Bank",
+        "kind": "bank",
+        "openingBalance": 12000,
+        "currencyCode": "USD",
+        "isDeleted": false,
+        "isArchived": false
+    }
+    """
+    let legacyAccount = try JSONDecoder().decode(Account.self, from: Data(legacyJSON.utf8))
+    #expect(legacyAccount.name == "Legacy Bank")
+    #expect(legacyAccount.openingBalance == 12_000)
+    #expect(legacyAccount.openedAt == nil)
+
+    // Non-finite openedAt is rejected by Ledger.validate().
+    let bad = Account(name: "Bad", kind: .bank, openedAt: Date(timeIntervalSinceReferenceDate: .infinity))
+    #expect(throws: LedgerError.self) {
+        try Ledger(accounts: [bad]).validate()
+    }
+}

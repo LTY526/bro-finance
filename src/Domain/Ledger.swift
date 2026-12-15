@@ -295,6 +295,9 @@ public struct Ledger: Codable, Sendable, Equatable {
             guard Self.supportedCurrencies.contains(account.currencyCode) else {
                 throw LedgerError.invalid("Choose a supported currency for this account.")
             }
+            if let openedAt = account.openedAt, !openedAt.timeIntervalSinceReferenceDate.isFinite {
+                throw LedgerError.invalid("Enter a valid opening date for this account.")
+            }
         }
         let accountIDs = Set(accounts.map(\.id))
         let accountKinds = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.kind) })
