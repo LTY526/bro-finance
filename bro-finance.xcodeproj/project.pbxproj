@@ -42,6 +42,7 @@
 		572491340FF2FB640F71CFF3 /* BroFinanceIntentsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7520C4967C64B54D80D1224 /* BroFinanceIntentsTests.swift */; };
 		5C12A08B0089FC93EEFC118F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 349528DBD3A6B7A21A2B8015 /* Assets.xcassets */; };
 		5DB7D935910D3A98948CDDE0 /* SplitBillSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 812B9B3DE5DD39EC787CEF55 /* SplitBillSheet.swift */; };
+		5F56E6EE45A32BCC19EED3DD /* LedgerBackupV2Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFE032981652A21ACC0D9301 /* LedgerBackupV2Tests.swift */; };
 		614682839B708254483C195B /* BalanceHistoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54831FBAFFA86B377FAB1642 /* BalanceHistoryTests.swift */; };
 		6158439442BE95B4ABB34FD8 /* LedgerBackupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 070E0AD93A7083F4763D956F /* LedgerBackupTests.swift */; };
 		64FC58493310A55BDE2AA6E6 /* CategoryCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91E6B7F2A237C5E282B57641 /* CategoryCatalogTests.swift */; };
@@ -161,7 +162,7 @@
 		6D0452446FE08E076EA2E44E /* AppearanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceView.swift; sourceTree = "<group>"; };
 		6E028ADD4D2105CA226A4AA6 /* SpendingBreakdownCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpendingBreakdownCard.swift; sourceTree = "<group>"; };
 		6F7F09571BB108EF4AE52A4E /* AccountsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountsView.swift; sourceTree = "<group>"; };
-		70264A4B4967FAF7FBCDF371 /* wave-v2-wave-3-a259b7fd46eeaf9f */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "wave-v2-wave-3-a259b7fd46eeaf9f"; path = .; sourceTree = SOURCE_ROOT; };
+		72D937542A857605965C71C7 /* feat-v2-t07-zip-backup--1954a88c880b9e75 */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "feat-v2-t07-zip-backup--1954a88c880b9e75"; path = .; sourceTree = SOURCE_ROOT; };
 		7AED204C4DFF579360A57A05 /* CalendarMonthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarMonthView.swift; sourceTree = "<group>"; };
 		7B3881E26B901E6FD5D8B292 /* StyleDebugOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StyleDebugOverlay.swift; sourceTree = "<group>"; };
 		812B9B3DE5DD39EC787CEF55 /* SplitBillSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplitBillSheet.swift; sourceTree = "<group>"; };
@@ -184,6 +185,7 @@
 		A9D34CBE336FF77FC8B11AF6 /* ReceiptsCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiptsCardView.swift; sourceTree = "<group>"; };
 		ADB017CDFC1ABD3DD74C52FA /* AccountEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountEditor.swift; sourceTree = "<group>"; };
 		AF61D83B402DCBFCFE273E3B /* ReceiptsGalleryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiptsGalleryView.swift; sourceTree = "<group>"; };
+		AFE032981652A21ACC0D9301 /* LedgerBackupV2Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerBackupV2Tests.swift; sourceTree = "<group>"; };
 		B0510CEB3737872A5619B669 /* InvestmentValuationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvestmentValuationView.swift; sourceTree = "<group>"; };
 		B8267B10A2BBA02CC46C7A7A /* AppShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShell.swift; sourceTree = "<group>"; };
 		BBDDA5121C6C14E27BA746EE /* InsightsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightsView.swift; sourceTree = "<group>"; };
@@ -302,7 +304,7 @@
 		511309DFE5A254E7B9F1392A /* Packages */ = {
 			isa = PBXGroup;
 			children = (
-				70264A4B4967FAF7FBCDF371 /* wave-v2-wave-3-a259b7fd46eeaf9f */,
+				72D937542A857605965C71C7 /* feat-v2-t07-zip-backup--1954a88c880b9e75 */,
 			);
 			name = Packages;
 			sourceTree = "<group>";
@@ -549,6 +551,7 @@
 			isa = PBXGroup;
 			children = (
 				070E0AD93A7083F4763D956F /* LedgerBackupTests.swift */,
+				AFE032981652A21ACC0D9301 /* LedgerBackupV2Tests.swift */,
 				C84D993594CA69F93AC4A022 /* LocalPurchaseStoreTests.swift */,
 			);
 			path = InfrastructureTests;
@@ -757,6 +760,7 @@
 				6E089B5A21783FE0F46C814B /* InvestmentReturnsTests.swift in Sources */,
 				B9B90DB2F5781DA444D572B7 /* InvestmentValuationTests.swift in Sources */,
 				6158439442BE95B4ABB34FD8 /* LedgerBackupTests.swift in Sources */,
+				5F56E6EE45A32BCC19EED3DD /* LedgerBackupV2Tests.swift in Sources */,
 				10C43B56FB345E26123ACD5D /* LedgerSessionTests.swift in Sources */,
 				0A83C77DC5313F87641A427A /* LocalPurchaseStoreTests.swift in Sources */,
 				CD83064EFB3D884629966761 /* MoneyInputTests.swift in Sources */,
@@ -871,7 +875,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 7;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -885,7 +889,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.1.5;
+				MARKETING_VERSION = 0.2.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -931,7 +935,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 7;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -951,7 +955,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.1.5;
+				MARKETING_VERSION = 0.2.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
