@@ -18,18 +18,23 @@ public enum LedgerFileError: LocalizedError, Equatable {
 
 public final class LocalPurchaseStore: PurchaseStore {
     private struct Document: Codable {
+        static let currentVersion = 2
+        static let supportedVersions = 1...2
+
         let version: Int
         let ledger: Ledger
 
         init(_ ledger: Ledger) {
-            version = 1
+            version = Self.currentVersion
             self.ledger = ledger
         }
 
         init(from decoder: Decoder) throws {
             let fields = try decoder.container(keyedBy: CodingKeys.self)
             version = try fields.decode(Int.self, forKey: .version)
-            guard version == 1 else { throw LedgerFileError.unsupportedVersion(version) }
+            guard Self.supportedVersions.contains(version) else {
+                throw LedgerFileError.unsupportedVersion(version)
+            }
             ledger = try fields.decode(Ledger.self, forKey: .ledger)
         }
     }

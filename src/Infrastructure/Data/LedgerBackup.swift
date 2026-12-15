@@ -2,23 +2,126 @@ import Application
 import Domain
 import Foundation
 
-public enum LedgerBackupError: LocalizedError, Equatable {
+public enum LedgerBackupError: LocalizedError, Equatable, Sendable {
     case unsupportedVersion(Int)
     case unreadable
     case invalidLedger(String)
+    case invalidArchive(String)
+    case archiveSecurityViolation(String)
+    case archiveLimitExceeded(String)
 
     public var errorDescription: String? {
         switch self {
         case .unsupportedVersion(let version): "Backup version \(version) is not supported."
-        case .unreadable: "Choose a readable bro-finance JSON backup."
+        case .unreadable: "Choose a readable bro-finance ZIP or JSON backup."
         case .invalidLedger(let reason): "Invalid backup: \(reason)"
+        case .invalidArchive(let reason): "Invalid backup archive: \(reason)"
+        case .archiveSecurityViolation(let reason): "Backup archive rejected: \(reason)"
+        case .archiveLimitExceeded(let reason): reason
         }
     }
 }
 
-public struct LedgerBackup: Codable {
+public enum LedgerBackupFormat: String, Sendable, Equatable {
+    case zip
+    case json
+}
+
+public struct PreparedLedgerRestore: Sendable, Equatable {
+    public let format: LedgerBackupFormat
+    public let ledger: Ledger
+    public let stagingDirectory: URL?
+    public let bundledReceiptCount: Int
+
+    public var referencedReceiptCount: Int {
+        ledger.purchases.reduce(0) { $0 + $1.receipts.count }
+    }
+
+    public var missingReceiptCount: Int {
+        max(0, referencedReceiptCount - bundledReceiptCount)
+    }
+
+    public init(
+        format: LedgerBackupFormat,
+        ledger: Ledger,
+        stagingDirectory: URL?,
+        bundledReceiptCount: Int
+    ) {
+        self.format = format
+        self.ledger = ledger
+        self.stagingDirectory = stagingDirectory
+        self.bundledReceiptCount = bundledReceiptCount
+    }
+
+    /// Removes any temporary staging directory created during restore preparation. Safe to call multiple times.
+    public func cleanup() {
+        guard let stagingDirectory else { return }
+        try? FileManager.default.removeItem(at: stagingDirectory)
+    }
+
+    public func confirmationMessage() -> String {
+        let counts = Self.entityCountsText(
+            ledger: ledger,
+            format: format,
+            bundledReceiptCount: bundledReceiptCount
+        )
+        switch format {
+        case .zip:
+            return "The ZIP backup contains \(counts). It will replace all current ledger data and receipt files."
+        case .json:
+            return "The JSON backup contains \(counts). It will replace all current ledger data without changing existing receipt files."
+        }
+    }
+
+    public func restoredSummaryMessage() -> String {
+        let counts = Self.entityCountsText(
+            ledger: ledger,
+            format: format,
+            bundledReceiptCount: bundledReceiptCount
+        )
+        return "Restored \(counts)."
+    }
+
+    private static func entityCountsText(
+        ledger: Ledger,
+        format: LedgerBackupFormat,
+        bundledReceiptCount: Int
+    ) -> String {
+        let receiptCount = format == .zip
+            ? bundledReceiptCount
+            : ledger.purchases.reduce(0) { $0 + $1.receipts.count }
+        let receiptLabel = format == .zip
+            ? plural(receiptCount, singular: "receipt")
+            : plural(receiptCount, singular: "receipt reference")
+        let parts = [
+            plural(ledger.accounts.count, singular: "account"),
+            plural(ledger.purchases.count, singular: "transaction"),
+            plural(ledger.savingsGoals.count, singular: "savings goal"),
+            plural(ledger.investmentValuations.count, singular: "valuation"),
+            plural(ledger.budgets.count, singular: "budget"),
+            plural(ledger.schedules.count, singular: "schedule"),
+            receiptLabel
+        ]
+        guard parts.count > 1 else { return parts.first ?? "" }
+        return parts.dropLast().joined(separator: ", ") + " and " + (parts.last ?? "")
+    }
+
+    private static func plural(_ count: Int, singular: String) -> String {
+        "\(count) \(singular)\(count == 1 ? "" : "s")"
+    }
+}
+
+public struct LedgerBackup: Codable, Sendable {
     private struct Header: Decodable { let schemaVersion: Int }
-    private static let version = 1
+
+    public static let currentVersion = 2
+    public static let supportedVersions = 1...2
+    public static let maxJSONBytes: Int64 = 64 * 1024 * 1024
+
+    private static let storeOnlyExtensions: Set<String> = [
+        "jpg", "jpeg", "png", "heic", "heif", "webp", "gif"
+    ]
+
     let schemaVersion: Int
     let exportedAt: Date
     let appVersion: String?
@@ -28,6 +131,8 @@ public struct LedgerBackup: Codable {
         do { try ledger.validate() }
         catch { throw LedgerBackupError.invalidLedger(error.localizedDescription) }
     }
+
+    // MARK: - JSON Export & Parse
 
     public static func exportJSON(_ ledger: Ledger, appVersion: String? = nil, exportedAt: Date = .now) throws -> Data {
         try validate(ledger)
@@ -42,37 +147,371 @@ public struct LedgerBackup: Codable {
             var container = encoder.singleValueContainer()
             try container.encode(stamp)
         }
-        return try encoder.encode(Self(schemaVersion: version, exportedAt: exportedAt, appVersion: appVersion, ledger: ledger))
+        return try encoder.encode(Self(
+            schemaVersion: currentVersion,
+            exportedAt: exportedAt,
+            appVersion: appVersion,
+            ledger: ledger
+        ))
     }
 
     public static func parseJSON(_ data: Data) throws -> Ledger {
+        guard Int64(data.count) <= maxJSONBytes else {
+            throw LedgerBackupError.archiveLimitExceeded("Backup JSON exceeds the maximum allowed size (64 MB).")
+        }
         let decoder = JSONDecoder()
-        guard let header = try? decoder.decode(Header.self, from: data) else { throw LedgerBackupError.unreadable }
-        guard header.schemaVersion == version else { throw LedgerBackupError.unsupportedVersion(header.schemaVersion) }
+        guard let header = try? decoder.decode(Header.self, from: data) else {
+            throw LedgerBackupError.unreadable
+        }
+        guard supportedVersions.contains(header.schemaVersion) else {
+            throw LedgerBackupError.unsupportedVersion(header.schemaVersion)
+        }
         decoder.dateDecodingStrategy = .custom { decoder in
             let stamp = try decoder.singleValueContainer().decode(String.self)
             if let dot = stamp.firstIndex(of: "."), stamp.hasSuffix("Z") {
                 let digits = stamp[stamp.index(after: dot)...].dropLast()
                 guard (1...9).contains(digits.count), digits.allSatisfy(\.isNumber),
-                      let fraction = Double("0." + digits) else { throw LedgerBackupError.unreadable }
+                      let fraction = Double("0." + digits) else {
+                    throw LedgerBackupError.unreadable
+                }
                 return try Date(String(stamp[..<dot]) + "Z", strategy: .iso8601).addingTimeInterval(fraction)
             }
             return try Date(stamp, strategy: .iso8601)
         }
-        guard let backup = try? decoder.decode(Self.self, from: data) else { throw LedgerBackupError.unreadable }
+        guard let backup = try? decoder.decode(Self.self, from: data) else {
+            throw LedgerBackupError.unreadable
+        }
         try validate(backup.ledger)
         return backup.ledger
     }
 
+    // MARK: - ZIP Bundle Export
+
+    public static func exportZIP(
+        _ ledger: Ledger,
+        receiptsRootDirectory: URL,
+        to destinationURL: URL,
+        appVersion: String? = nil,
+        exportedAt: Date = .now
+    ) throws {
+        let jsonData = try exportJSON(ledger, appVersion: appVersion, exportedAt: exportedAt)
+        var entries: [ZipWriteEntry] = [
+            ZipWriteEntry(
+                path: "ledger.json",
+                source: .data(jsonData),
+                compression: .deflate,
+                modifiedAt: exportedAt
+            )
+        ]
+
+        let resolvedRoot = receiptsRootDirectory.standardizedFileURL
+        let rootPrefix = resolvedRoot.path.hasSuffix("/") ? resolvedRoot.path : resolvedRoot.path + "/"
+        let fm = FileManager.default
+
+        let uniquePaths = Set(ledger.purchases.flatMap(\.receipts).map(\.relativePath)).sorted()
+        for relativePath in uniquePaths {
+            guard ReceiptAttachment.isValidRelativePath(relativePath) else { continue }
+            let fileURL = resolvedRoot.appendingPathComponent(relativePath, isDirectory: false).standardizedFileURL
+            guard fileURL.path.hasPrefix(rootPrefix) else { continue }
+            guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+                  values.isRegularFile == true,
+                  values.isSymbolicLink != true,
+                  fm.fileExists(atPath: fileURL.path) else {
+                // Gracefully skip receipts deleted externally in Files app.
+                continue
+            }
+            let ext = fileURL.pathExtension.lowercased()
+            let compression: ZipCompressionMethod = storeOnlyExtensions.contains(ext) ? .store : .deflate
+            entries.append(ZipWriteEntry(
+                path: relativePath,
+                source: .file(fileURL),
+                compression: compression,
+                modifiedAt: exportedAt
+            ))
+        }
+
+        do {
+            try ZipArchive.write(entries: entries, to: destinationURL)
+        } catch let error as ZipArchiveError {
+            throw mapArchiveError(error)
+        }
+    }
+
+    // MARK: - Staged Restore (Auto-Detect ZIP or JSON)
+
+    public static func prepareRestore(
+        from fileURL: URL,
+        stagingParentDirectory: URL = FileManager.default.temporaryDirectory,
+        limits: ZipLimits = .default
+    ) throws -> PreparedLedgerRestore {
+        let isZIP: Bool
+        do {
+            isZIP = try ZipArchive.hasZIPMagicBytes(at: fileURL)
+        } catch {
+            throw LedgerBackupError.unreadable
+        }
+
+        if isZIP {
+            return try prepareZIPRestore(
+                from: fileURL,
+                stagingParentDirectory: stagingParentDirectory,
+                limits: limits
+            )
+        } else {
+            return try prepareJSONRestore(from: fileURL)
+        }
+    }
+
+    private static func prepareJSONRestore(from fileURL: URL) throws -> PreparedLedgerRestore {
+        if let size = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize),
+           Int64(size) > maxJSONBytes {
+            throw LedgerBackupError.archiveLimitExceeded("Backup JSON exceeds the maximum allowed size (64 MB).")
+        }
+        let data: Data
+        do {
+            data = try Data(contentsOf: fileURL)
+        } catch {
+            throw LedgerBackupError.unreadable
+        }
+        let ledger = try parseJSON(data)
+        return PreparedLedgerRestore(
+            format: .json,
+            ledger: ledger,
+            stagingDirectory: nil,
+            bundledReceiptCount: 0
+        )
+    }
+
+    private static func prepareZIPRestore(
+        from fileURL: URL,
+        stagingParentDirectory: URL,
+        limits: ZipLimits
+    ) throws -> PreparedLedgerRestore {
+        let fm = FileManager.default
+        let stagingDir = stagingParentDirectory
+            .appendingPathComponent("bro-finance-restore-\(UUID().uuidString)", isDirectory: true)
+            .standardizedFileURL
+
+        do {
+            try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+            let extractedPaths = try ZipArchive.extract(
+                from: fileURL,
+                to: stagingDir,
+                limits: limits,
+                disposition: Self.archiveEntryDisposition(path:isDirectory:)
+            )
+
+            let ledgerURL = stagingDir.appendingPathComponent("ledger.json", isDirectory: false)
+            guard fm.fileExists(atPath: ledgerURL.path) else {
+                throw LedgerBackupError.invalidArchive("Backup archive is missing ledger.json.")
+            }
+            if let size = (try? ledgerURL.resourceValues(forKeys: [.fileSizeKey]).fileSize),
+               Int64(size) > maxJSONBytes {
+                throw LedgerBackupError.archiveLimitExceeded("Backup ledger.json exceeds the maximum allowed size (64 MB).")
+            }
+
+            let ledgerData = try Data(contentsOf: ledgerURL)
+            let ledger = try parseJSON(ledgerData)
+
+            let extractedSet = Set(extractedPaths)
+            let bundledReceiptCount = ledger.purchases
+                .flatMap(\.receipts)
+                .filter { extractedSet.contains($0.relativePath) }
+                .count
+
+            return PreparedLedgerRestore(
+                format: .zip,
+                ledger: ledger,
+                stagingDirectory: stagingDir,
+                bundledReceiptCount: bundledReceiptCount
+            )
+        } catch let error as LedgerBackupError {
+            try? fm.removeItem(at: stagingDir)
+            throw error
+        } catch let error as ZipArchiveError {
+            try? fm.removeItem(at: stagingDir)
+            throw mapArchiveError(error)
+        } catch {
+            try? fm.removeItem(at: stagingDir)
+            throw LedgerBackupError.invalidArchive(error.localizedDescription)
+        }
+    }
+
+    private static func archiveEntryDisposition(path: String, isDirectory: Bool) -> ZipEntryDisposition {
+        // Always reject traversal / control characters even inside metadata prefixes.
+        guard !path.isEmpty,
+              !path.hasPrefix("/"),
+              !path.contains("\\"),
+              !path.contains("\0") else {
+            return .reject(path)
+        }
+        let trimmed = isDirectory ? String(path.dropLast()) : path
+        let components = trimmed.split(separator: "/", omittingEmptySubsequences: false)
+        for component in components {
+            if component.isEmpty || component == "." || component == ".." {
+                return .reject(path)
+            }
+        }
+
+        // Safely ignore macOS Finder / Files metadata entries.
+        if components.first == "__MACOSX" || components.last == ".DS_Store" {
+            return .skip
+        }
+
+        if path == "ledger.json" {
+            return isDirectory ? .reject(path) : .extract
+        }
+
+        if isDirectory {
+            if components.first == "Receipts" {
+                return .extract
+            }
+            return .reject(path)
+        }
+
+        if ReceiptAttachment.isValidRelativePath(path) {
+            return .extract
+        }
+        return .reject(path)
+    }
+
+    public static func applyRestore(
+        _ prepared: PreparedLedgerRestore,
+        into session: LedgerSession,
+        receiptsRootDirectory: URL
+    ) throws {
+        try validate(prepared.ledger)
+
+        switch prepared.format {
+        case .json:
+            try session.replaceLedger(prepared.ledger)
+            prepared.cleanup()
+        case .zip:
+            try applyZIPRestore(prepared, into: session, receiptsRootDirectory: receiptsRootDirectory)
+        }
+    }
+
+    private static func applyZIPRestore(
+        _ prepared: PreparedLedgerRestore,
+        into session: LedgerSession,
+        receiptsRootDirectory: URL
+    ) throws {
+        guard let stagingDir = prepared.stagingDirectory else {
+            throw LedgerBackupError.invalidArchive("Restore staging directory is missing.")
+        }
+
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: stagingDir.path) else {
+            throw LedgerBackupError.invalidArchive("Restore staging directory is no longer available.")
+        }
+
+        let resolvedRoot = receiptsRootDirectory.standardizedFileURL
+        try fm.createDirectory(at: resolvedRoot, withIntermediateDirectories: true)
+
+        let liveReceiptsDir = resolvedRoot.appendingPathComponent("Receipts", isDirectory: true)
+        let stagedReceiptsDir = stagingDir.appendingPathComponent("Receipts", isDirectory: true)
+        let token = UUID().uuidString
+        let incomingReceiptsDir = resolvedRoot.appendingPathComponent(".Receipts-incoming-\(token)", isDirectory: true)
+        let backupReceiptsDir = resolvedRoot.appendingPathComponent(".Receipts-backup-\(token)", isDirectory: true)
+
+        let hasStagedReceipts = fm.fileExists(atPath: stagedReceiptsDir.path)
+        var movedLiveToBackup = false
+        var installedIncoming = false
+
+        do {
+            if hasStagedReceipts {
+                try fm.copyItem(at: stagedReceiptsDir, to: incomingReceiptsDir)
+            }
+
+            if fm.fileExists(atPath: liveReceiptsDir.path) {
+                try fm.moveItem(at: liveReceiptsDir, to: backupReceiptsDir)
+                movedLiveToBackup = true
+            }
+
+            if hasStagedReceipts {
+                try fm.moveItem(at: incomingReceiptsDir, to: liveReceiptsDir)
+                installedIncoming = true
+            }
+
+            try session.replaceLedger(prepared.ledger)
+
+            // Commit succeeded: remove rollback backup and staging directory.
+            if movedLiveToBackup {
+                try? fm.removeItem(at: backupReceiptsDir)
+            }
+            prepared.cleanup()
+        } catch {
+            // Rollback live Receipts directory to its exact pre-restore state without
+            // ever deleting an untouched live directory if staging/backup failed before swap.
+            if installedIncoming, fm.fileExists(atPath: liveReceiptsDir.path) {
+                try? fm.removeItem(at: liveReceiptsDir)
+            }
+            if movedLiveToBackup, fm.fileExists(atPath: backupReceiptsDir.path) {
+                if fm.fileExists(atPath: liveReceiptsDir.path) {
+                    try? fm.removeItem(at: liveReceiptsDir)
+                }
+                try? fm.moveItem(at: backupReceiptsDir, to: liveReceiptsDir)
+            }
+            if fm.fileExists(atPath: incomingReceiptsDir.path) {
+                try? fm.removeItem(at: incomingReceiptsDir)
+            }
+            throw error
+        }
+    }
+
+    /// Restores a plain JSON backup payload directly into `session`.
     public static func restore(data: Data, into session: LedgerSession) throws {
         try session.replaceLedger(parseJSON(data))
     }
+
+    /// Auto-detects ZIP or JSON at `fileURL`, validates, and atomically restores into `session` and `receiptsRootDirectory`.
+    @discardableResult
+    public static func restore(
+        from fileURL: URL,
+        into session: LedgerSession,
+        receiptsRootDirectory: URL,
+        limits: ZipLimits = .default
+    ) throws -> PreparedLedgerRestore {
+        let prepared = try prepareRestore(from: fileURL, limits: limits)
+        do {
+            try applyRestore(prepared, into: session, receiptsRootDirectory: receiptsRootDirectory)
+            return prepared
+        } catch {
+            prepared.cleanup()
+            throw error
+        }
+    }
+
+    private static func mapArchiveError(_ error: ZipArchiveError) -> LedgerBackupError {
+        switch error {
+        case .symlinkNotAllowed(let path):
+            .archiveSecurityViolation("Symbolic links are not allowed (\(path)).")
+        case .unsafePath(let path):
+            .archiveSecurityViolation("Disallowed path in archive (\(path)).")
+        case .entryLimitExceeded, .sizeLimitExceeded:
+            .archiveLimitExceeded(error.localizedDescription)
+        case .duplicateEntry(let path):
+            .invalidArchive("Duplicate entry '\(path)'.")
+        case .invalidArchive(let reason):
+            .invalidArchive(reason)
+        case .unsupportedCompression(let method):
+            .invalidArchive("Unsupported compression method (\(method)).")
+        case .encryptedArchiveUnsupported:
+            .invalidArchive("Encrypted ZIP archives are not supported.")
+        case .checksumMismatch(let path):
+            .invalidArchive("Corrupt entry '\(path)' (checksum mismatch).")
+        case .ioError(let reason):
+            .invalidArchive(reason)
+        }
+    }
+
+    // MARK: - Filenames & CSV Export
 
     private static func day(_ date: Date) -> String {
         date.ISO8601Format(.iso8601.year().month().day())
     }
 
-    public static func backupFilename(date: Date = .now) -> String { "bro-finance-backup-\(day(date)).json" }
+    public static func backupFilename(date: Date = .now) -> String { "bro-finance-backup-\(day(date)).zip" }
     public static func csvFilename(date: Date = .now) -> String { "bro-finance-transactions-\(day(date)).csv" }
 
     private static func amount(_ cents: Int64) -> String {

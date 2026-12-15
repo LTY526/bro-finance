@@ -1,6 +1,6 @@
 # bro-finance
 
-bro-finance is a local-first, iPhone-only ledger for iOS 26 and later. Track spending across currencies, split bills, plan recurring transactions and see how much of your monthly budget remains.
+bro-finance is a local-first, iPhone-only ledger for iOS 26 and later. Track spending across currencies, split bills, plan recurring transactions, reserve savings goals, monitor investment returns, attach receipts, explore balance history and log expenses with Apple Shortcuts.
 
 ## Run the app
 
@@ -14,18 +14,20 @@ The SwiftUI app bundles [SweetUI](src/App/Shared/SweetUI/SOURCE.md). The project
 
 | Tab | What you can do |
 | --- | --- |
-| **Home** | Review unpaid shares across months in **List** or tap a day in **Calendar**. **Search** finds transactions by title, tag and other filters. Tap the eye to hide balances. |
-| **Insights** | Set monthly **Budgets** overall or by expense category. Check your daily allowance. Swift Charts shows a spending breakdown by category and a 6- or 12-month cash flow comparison. |
-| **Accounts** | Review **Net worth**, **Available** and **Debt** in your base currency. Search activity in each account’s currency. Reorder active accounts or archive one to keep its balance in totals and hide it from new transactions. |
-| **Settings** | Manage categories, schedules, currencies, reporting periods, privacy, backups and developer controls. |
+| **Home** | Review unpaid shares, transactions and savings goal movements across months in **List** or tap a day in **Calendar**. **Search** finds entries by title, tag, account, friend or **Uncategorized** status. Tap the eye to hide balances. |
+| **Insights** | Set monthly **Budgets** overall or by expense category, manage multi-account **Savings Goals** in a 2-column pot grid, check your daily allowance and inspect category spending and 6- or 12-month cash flow charts. |
+| **Accounts** | Review **Net worth**, **Available** and **Debt** in your base currency. Tap any hero card to open **Net Worth History** or **Account Balance History** (Area chart with W/M/Y views and category breakdowns). Track **Investments** in their own section with dated valuations and Monthly/Yearly return bars. |
+| **Settings** | Manage categories, schedules, currencies, **Appearance** (System/Light/Dark and 6 theme presets), **Receipts Gallery**, **Shortcuts**, reporting periods, privacy, ZIP/JSON backups and developer controls. |
 
-The seven account types are Bank, Wallet, Cash, Savings, Investment, Credit card and Loan. **Available** includes the first four. **Debt** totals amounts owed on credit cards and loans. Deleting an account removes it from these totals and keeps its transaction history.
+The seven account types are Bank, Wallet, Cash, Savings, Investment, Credit card and Loan. **Available** includes the first four liquid types (minus active savings goal reserves). **Debt** totals amounts owed on credit cards and loans. Deleting an account removes it from totals while keeping its transaction history.
 
 ## Record a transaction
 
 On **Home**, tap **+** to record an **Expense**, **Income** or **Transfer**. The keypad starts at `0.00`. Type `1`, `2`, `3` to enter `1.23`. Tap a parent category to expand its subcategories and add tags such as `trip` to find the entry later. For a foreign currency, enter the rate to calculate the converted amount or enter the converted amount to derive the rate.
 
-Use **Rep/Inst.** on a new entry to schedule it. Home’s Due Queue lists overdue items and today’s payments under **Due now**. With auto-post off, choose **Confirm → Post** to record a payment or **Skip** to advance the date without using an installment.
+- **Receipts** — Attach images or PDFs directly from **Take Photo**, **Choose from Photos**, **Choose from Files** or **Scan Document**. Photos are downscaled and JPEG-compressed; PDFs stay raw. Files are saved under **On My iPhone › bro-finance › Receipts/YYYY/MM/** and can be browsed in **Settings → Receipts Gallery**.
+- **Schedules** — Use **Rep/Inst.** on a new entry to schedule it. Home’s Due Queue lists overdue items and today’s payments under **Due now**. With auto-post off, choose **Confirm → Post** to record a payment or **Skip** to advance the date without using an installment.
+- **Overspend Guard** — If an expense or outgoing transfer would drop a liquid account below its reserved savings goal funds, bro-finance prompts you to choose which pots to release before saving.
 
 ### Split a dinner
 
@@ -33,22 +35,41 @@ Enter a $100 expense on Card, tap **Split this bill** and add three friends. An 
 
 Card takes the full $100 charge. Home initially shows $100 spent and $75 to collect. If a friend pays $10 into Wallet, Home shows $90 spent and $65 to collect. You can settle that friend’s remaining $15 or reopen it later. Neither action moves money. Once all three friends have paid $25 each, your out-of-pocket cost is $25.
 
+## Savings goals, investments and history
+
+- **Savings Goals** — Virtual multi-account pots reserve funds across active liquid accounts sharing the goal’s currency without changing account balances or net worth. Top up and Withdraw movements appear in Home and Account Details with single-tap Undo/Delete. Closing or cancelling a goal either unlocks funds back to their source accounts or consolidates them into one chosen account.
+- **Investments** — Investment accounts appear in a dedicated **Investments** section on Accounts. Log dated valuation snapshots at any time using either **New value** or **Return %**; deposits and withdrawals stay regular transfers so capital flows are never miscounted as profit. Valuations update investment balances and Net Worth History without affecting monthly income, spending or budgets.
+- **Balance History** — Tap the Accounts hero card for combined **Net Worth History** or open an account and tap its hero card for single-account history. Drag horizontally to scrub the 12-period sliding area chart, step across multi-year periods, switch **W / M / Y** granularity and inspect each period’s **Categories** and **Transactions**.
+
+## Apple Shortcuts
+
+bro-finance exposes four App Intents (**Log Transaction**, **Open Add Transaction**, **Get Account Balance**, **Contribute to Savings Goal**) and two ready-made App Shortcuts (**Quick Expense** and **Add Transaction**).
+
+- Configure **Default Shortcut Account** (`Ask Each Time` or a specific enabled account) and per-account visibility under **Settings → Shortcuts** (or in each account’s editor).
+- Entries logged without a category land as **Uncategorized**, count toward monthly spending and overall budgets, can be filtered in Search and open straight to the category picker on edit.
+- **Get Account Balance** enforces privacy: it refuses to return balances when **Face ID / Passcode lock** or **Hide balances** is enabled.
+
 ## Configure your ledger in Settings
 
 - **Categories** lets you add, rename and reorder expense and income categories and subcategories.
 - **Recurring & Installments** manages repeating transactions, installment counts, optional reminders and auto-posting when the app is open and unlocked.
 - **Currency & Exchange Rates** sets the reporting currency and manual exchange rates. **Month start day** accepts 1–28. Choosing 25 groups November 25 through December 24 together on Home and in Insights.
+- **Appearance** lets you switch **System / Light / Dark** mode and pick from six coordinated theme presets (**Evergreen**, **Ocean**, **Indigo**, **Ember**, **Rose**, **Graphite**).
+- **Receipts Gallery** summarizes storage usage, groups receipts by `YYYY / MM` and handles files removed externally in the iOS Files app.
 - **Privacy** offers **Face ID / Passcode lock** and **Hide balances**. The eye buttons on Home and Insights control the same masking preference.
 - **Developer → Style Debug overlay** is off by default, including in Release builds. Enable it to adjust colors, typography and spacing. Reset restores the style values and leaves the panel open.
 
 ## Back up your data
 
-The app saves `ledger.json` in its local Application Support directory. Removing the app can delete the ledger. Under **Settings → Data & Backup**, export a JSON backup before changing devices. **Restore Backup** validates the file and asks before replacing the current ledger. CSV is a transaction export for spreadsheets. Only JSON backups can be restored.
+The app saves `ledger.json` in its local Application Support directory and receipt files in `Documents/Receipts/YYYY/MM/` (visible in the iOS Files app). Removing the app can delete local data.
 
-Both exports include **unmasked amounts**, even when balances are hidden. Keep the files private. The app uses the iOS document picker (`UIDocumentPickerViewController` with `asCopy: true`) to import and export copies.
+- Under **Settings → Data & Backup**, tap **Export Backup** to export a portable `.zip` bundle (`bro-finance-backup-YYYY-MM-DD.zip`) containing schema v2 `ledger.json` and all existing receipt files.
+- **Restore Backup** auto-detects and validates both `.zip` bundles (atomically restoring both ledger and receipts with full rollback on failure) and plain `.json` ledger backups (including v1 backups from `v0.1.5`).
+- **Export Transactions (CSV)** produces a spreadsheet-friendly CSV export (export-only).
+- All exports include **unmasked amounts**, even when balances are hidden. Keep the files private. Import and export use `UIDocumentPickerViewController` with `asCopy: true`.
 
 ## Run tests
 
-Run `./scripts/check.sh -only-testing:BroFinanceTests` for unit tests or `./scripts/check.sh` for the full suite. The [runner](scripts/check.sh) requires an available iOS 26+ iPhone simulator and prefers iPhone 18 Pro. Set `SIMULATOR_ID` to choose one. The script disables parallel testing. Run UI tests sequentially on a single simulator.
+Run `./scripts/check.sh -only-testing:BroFinanceTests` for unit tests or `./scripts/check.sh` for the full Debug suite (`./scripts/check.sh -configuration Release` for Release). The [runner](scripts/check.sh) requires an available iOS 26+ iPhone simulator and prefers iPhone 18 Pro. Set `SIMULATOR_ID` to choose one. The script disables parallel testing so UI tests run sequentially on one simulator.
 
 See the [verification plan](project-plan.md) for worked examples and the [architecture guide](docs/architecture/overview.md) for the source and test map.

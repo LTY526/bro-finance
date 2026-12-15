@@ -1260,4 +1260,28 @@ extension FinanceUITests {
         uncategorizedChip.tap()
         XCTAssertFalse(uncategorizedChip.isSelected)
     }
+
+    func testBackupSectionAndV020VersionFooter() {
+        launch()
+        let settings = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 6))
+        settings.tap()
+
+        let exportButton = app.buttons["settings.exportBackup"]
+        for _ in 0..<4 where !exportButton.exists || !exportButton.isHittable { app.swipeUp() }
+        XCTAssertTrue(exportButton.waitForExistence(timeout: 4))
+        XCTAssertEqual(exportButton.label, "Export Backup")
+
+        let csvButton = app.buttons["settings.exportCSV"]
+        XCTAssertTrue(csvButton.waitForExistence(timeout: 3))
+
+        let restoreButton = app.buttons["settings.restoreBackup"]
+        XCTAssertTrue(restoreButton.waitForExistence(timeout: 3))
+        XCTAssertEqual(restoreButton.label, "Restore Backup")
+
+        let footer = app.staticTexts["settings.versionFooter"]
+        for _ in 0..<4 where !footer.exists || !footer.isHittable { app.swipeUp() }
+        XCTAssertTrue(footer.waitForExistence(timeout: 3))
+        XCTAssertEqual(footer.label, "bro-finance v0.2.0 (build 7)")
+    }
 }

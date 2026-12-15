@@ -23,16 +23,16 @@ private func backupFixture() -> Ledger {
                   categories: CategoryGroupDefinition.defaultGroups + [group], monthStartDay: 25)
 }
 
-@Test func versionOneBackupRoundTripsFullLedger() throws {
+@Test func versionTwoBackupRoundTripsFullLedger() throws {
     let ledger = backupFixture()
     let date = Date(timeIntervalSince1970: 0)
-    let data = try LedgerBackup.exportJSON(ledger, appVersion: "1.2", exportedAt: date)
+    let data = try LedgerBackup.exportJSON(ledger, appVersion: "0.2.0", exportedAt: date)
     let json = String(decoding: data, as: UTF8.self)
-    #expect(json.contains("\"schemaVersion\" : 1"))
+    #expect(json.contains("\"schemaVersion\" : 2"))
     #expect(json.contains("1970-01-01T00:00:00"))
-    #expect(json.contains("\"appVersion\" : \"1.2\""))
+    #expect(json.contains("\"appVersion\" : \"0.2.0\""))
     #expect(try LedgerBackup.parseJSON(data) == ledger)
-    #expect(LedgerBackup.backupFilename(date: date) == "bro-finance-backup-1970-01-01.json")
+    #expect(LedgerBackup.backupFilename(date: date) == "bro-finance-backup-1970-01-01.zip")
     #expect(LedgerBackup.csvFilename(date: date) == "bro-finance-transactions-1970-01-01.csv")
 }
 
@@ -48,7 +48,8 @@ private func backupFixture() -> Ledger {
         .replacingOccurrences(of: "\"monthStartDay\" : 25", with: "\"monthStartDay\" : 29")
     let cases: [(Data, LedgerBackupError)] = [
         (Data("{".utf8), .unreadable),
-        (Data(#"{"schemaVersion":2}"#.utf8), .unsupportedVersion(2)),
+        (Data(#"{"schemaVersion":0}"#.utf8), .unsupportedVersion(0)),
+        (Data(#"{"schemaVersion":3}"#.utf8), .unsupportedVersion(3)),
         (Data(invalid.utf8), .invalidLedger("Choose a month start day between 1 and 28."))
     ]
     for (data, error) in cases {

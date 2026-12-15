@@ -437,7 +437,7 @@ private enum BackupSheet: Identifiable {
 }
 
 private enum BackupAlert {
-    case confirmRestore(Ledger)
+    case confirmRestore(PreparedLedgerRestore)
     case restored(String)
     case confirmClear
     case confirmResetStep1
@@ -462,17 +462,30 @@ private final class BackupController {
     var sheet: BackupSheet?
     var alert: BackupAlert?
     private var exportedFileURL: URL?
+    @ObservationIgnored nonisolated(unsafe) private var stagedRestoreDirectory: URL?
 
-    func export(_ data: Data, name: String) {
+    deinit {
+        if let dir = stagedRestoreDirectory {
+            try? FileManager.default.removeItem(at: dir)
+        }
+    }
+
+    func exportFile(name: String, writer: (URL) throws -> Void) {
         perform {
             cleanupExportFile()
             let directory = FileManager.default.temporaryDirectory
                 .appendingPathComponent("bro-finance-exports", isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let url = directory.appendingPathComponent(name)
-            try data.write(to: url, options: .atomic)
+            try writer(url)
             exportedFileURL = url
             sheet = .exporter(url)
+        }
+    }
+
+    func export(_ data: Data, name: String) {
+        exportFile(name: name) { url in
+            try data.write(to: url, options: .atomic)
         }
     }
 
@@ -480,6 +493,13 @@ private final class BackupController {
         if let url = exportedFileURL {
             try? FileManager.default.removeItem(at: url)
             exportedFileURL = nil
+        }
+    }
+
+    func cleanupPendingRestore() {
+        if let dir = stagedRestoreDirectory {
+            try? FileManager.default.removeItem(at: dir)
+            stagedRestoreDirectory = nil
         }
     }
 
@@ -495,13 +515,18 @@ private final class BackupController {
         }
     }
 
-    func handleImport(_ result: Result<Data, any Error>) {
+    func handleImport(_ result: Result<URL, any Error>) {
         sheet = nil
+        cleanupPendingRestore()
         switch result {
-        case .success(let data):
+        case .success(let stagedFileURL):
+            defer {
+                try? FileManager.default.removeItem(at: stagedFileURL.deletingLastPathComponent())
+            }
             do {
-                let ledger = try LedgerBackup.parseJSON(data)
-                presentDeferred(.confirmRestore(ledger))
+                let prepared = try LedgerBackup.prepareRestore(from: stagedFileURL)
+                stagedRestoreDirectory = prepared.stagingDirectory
+                presentDeferred(.confirmRestore(prepared))
             } catch {
                 presentDeferred(.error(error.localizedDescription))
             }
@@ -509,11 +534,32 @@ private final class BackupController {
             presentDeferred(.error(error.localizedDescription))
         }
     }
+
+    func commitRestore(_ prepared: PreparedLedgerRestore, into model: AppModel) {
+        do {
+            try LedgerBackup.applyRestore(
+                prepared,
+                into: model,
+                receiptsRootDirectory: ReceiptFileStore.shared.rootDirectory
+            )
+            stagedRestoreDirectory = nil
+            presentDeferred(.restored(prepared.restoredSummaryMessage()), delayMilliseconds: 250)
+        } catch {
+            prepared.cleanup()
+            stagedRestoreDirectory = nil
+            presentDeferred(.error(error.localizedDescription), delayMilliseconds: 250)
+        }
+    }
+
+    func cancelRestore(_ prepared: PreparedLedgerRestore) {
+        prepared.cleanup()
+        stagedRestoreDirectory = nil
+    }
 }
 
 private struct DocumentImportPicker: UIViewControllerRepresentable {
     let contentTypes: [UTType]
-    let onPick: (Result<Data, any Error>) -> Void
+    let onPick: (Result<URL, any Error>) -> Void
     let onCancel: () -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -533,10 +579,10 @@ private struct DocumentImportPicker: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
 
     final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        let onPick: (Result<Data, any Error>) -> Void
+        let onPick: (Result<URL, any Error>) -> Void
         let onCancel: () -> Void
 
-        init(onPick: @escaping (Result<Data, any Error>) -> Void, onCancel: @escaping () -> Void) {
+        init(onPick: @escaping (Result<URL, any Error>) -> Void, onCancel: @escaping () -> Void) {
             self.onPick = onPick
             self.onCancel = onCancel
         }
@@ -554,14 +600,36 @@ private struct DocumentImportPicker: UIViewControllerRepresentable {
                 }
             }
             do {
-                var coordinatorError: NSError?
-                var readResult: Result<Data, any Error>?
-                NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &coordinatorError) { coordinatedURL in
-                    readResult = Result { try Data(contentsOf: coordinatedURL) }
+                let fm = FileManager.default
+                let stageDir = fm.temporaryDirectory
+                    .appendingPathComponent("bro-finance-picked-\(UUID().uuidString)", isDirectory: true)
+                try fm.createDirectory(at: stageDir, withIntermediateDirectories: true)
+                var handedOff = false
+                defer {
+                    if !handedOff {
+                        try? fm.removeItem(at: stageDir)
+                    }
                 }
-                if let coordinatorError { throw coordinatorError }
-                guard let readResult else { throw LedgerBackupError.unreadable }
-                onPick(.success(try readResult.get()))
+                let stagedFileURL = stageDir.appendingPathComponent(
+                    url.lastPathComponent.isEmpty ? "backup" : url.lastPathComponent
+                )
+                var coordinatorError: NSError?
+                var copyResult: Result<URL, any Error>?
+                NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &coordinatorError) { coordinatedURL in
+                    copyResult = Result {
+                        try fm.copyItem(at: coordinatedURL, to: stagedFileURL)
+                        return stagedFileURL
+                    }
+                }
+                if let coordinatorError {
+                    throw coordinatorError
+                }
+                guard let copyResult else {
+                    throw LedgerBackupError.unreadable
+                }
+                let finalURL = try copyResult.get()
+                handedOff = true
+                onPick(.success(finalURL))
             } catch {
                 onPick(.failure(error))
             }
@@ -612,11 +680,15 @@ private struct BackupSection: View {
 
     var body: some View {
         Section {
-            Button("Export Backup (JSON)") {
-                backup.perform {
-                    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-                    let data = try LedgerBackup.exportJSON(model.ledger, appVersion: version)
-                    backup.export(data, name: LedgerBackup.backupFilename())
+            Button("Export Backup") {
+                let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+                backup.exportFile(name: LedgerBackup.backupFilename()) { destinationURL in
+                    try LedgerBackup.exportZIP(
+                        model.ledger,
+                        receiptsRootDirectory: ReceiptFileStore.shared.rootDirectory,
+                        to: destinationURL,
+                        appVersion: version
+                    )
                 }
             }
             .accessibilityIdentifier("settings.exportBackup")
@@ -634,7 +706,7 @@ private struct BackupSection: View {
         } header: {
             Text("Data & Backup")
         } footer: {
-            Text("Exports include unmasked amounts. Keep these files private. Only JSON backups can be restored.")
+            Text("Exports include unmasked amounts. Keep these files private. Backups export as ZIP bundles with receipts; restore accepts ZIP or JSON backups.")
         }
         .listRowBackground(Color.financeCard)
     }
@@ -652,7 +724,7 @@ private struct BackupPresentations: ViewModifier {
                 switch sheet {
                 case .importer:
                     DocumentImportPicker(
-                        contentTypes: [.json, .plainText, .data],
+                        contentTypes: [.zip, .json, .plainText, .data],
                         onPick: { backup.handleImport($0) },
                         onCancel: { backup.sheet = nil }
                     )
@@ -669,19 +741,13 @@ private struct BackupPresentations: ViewModifier {
                 set: { if !$0 { backup.alert = nil } }
             ), presenting: backup.alert) { current in
                 switch current {
-                case .confirmRestore(let ledger):
+                case .confirmRestore(let prepared):
                     Button("Restore", role: .destructive) {
-                        do {
-                            try model.replaceLedger(ledger)
-                            backup.presentDeferred(
-                                .restored("Restored \(ledger.accounts.count) accounts, \(ledger.purchases.count) transactions, \(ledger.budgets.count) budgets and \(ledger.schedules.count) schedules."),
-                                delayMilliseconds: 250
-                            )
-                        } catch {
-                            backup.presentDeferred(.error(error.localizedDescription), delayMilliseconds: 250)
-                        }
+                        backup.commitRestore(prepared, into: model)
                     }
-                    Button("Cancel", role: .cancel) {}
+                    Button("Cancel", role: .cancel) {
+                        backup.cancelRestore(prepared)
+                    }
                 case .restored:
                     Button("OK", role: .cancel) {}
                 case .confirmClear:
@@ -711,8 +777,8 @@ private struct BackupPresentations: ViewModifier {
                 }
             } message: { current in
                 switch current {
-                case .confirmRestore(let ledger):
-                    Text("The backup contains \(ledger.accounts.count) accounts, \(ledger.purchases.count) transactions, \(ledger.budgets.count) budgets and \(ledger.schedules.count) schedules. It will replace all current ledger data.")
+                case .confirmRestore(let prepared):
+                    Text(prepared.confirmationMessage())
                 case .restored(let summary):
                     Text(summary)
                 case .confirmClear:
