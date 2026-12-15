@@ -859,6 +859,8 @@ private struct HistoryCategoryBreakdownSection: View {
 
     private func categoryRowView(row: HistoryCategoryRow, tint: Color, kind: Purchase.Kind) -> some View {
         let isExpanded = expandedCategoryID == row.id
+        let isUncategorized = CategoryCatalog.isUncategorized(row.parent)
+        let rowTint: Color = isUncategorized ? Color(.systemGray) : tint
         let shareText = row.shareOfTotal.formatted(.percent.precision(.fractionLength(0...1)))
         let countText = row.transactionCount == 1 ? "1 transaction" : "\(row.transactionCount) transactions"
         let amountFormatted = MoneyInput.display(row.amount, currency: currencyCode)
@@ -874,15 +876,15 @@ private struct HistoryCategoryBreakdownSection: View {
                 HStack(spacing: 12) {
                     Image(systemName: CategoryCatalog.icon(for: row.parent, in: model.ledger, kind: kind))
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(tint)
+                        .foregroundStyle(isUncategorized ? Color.secondary : rowTint)
                         .frame(width: 36, height: 36)
-                        .background(tint.opacity(0.14), in: Circle())
+                        .background(rowTint.opacity(0.14), in: Circle())
                         .accessibilityHidden(true)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(row.parent)
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(isUncategorized ? Color.secondary : Color.primary)
                             .lineLimit(1)
                         Text(countText)
                             .font(.caption)
@@ -914,7 +916,7 @@ private struct HistoryCategoryBreakdownSection: View {
                         Capsule()
                             .fill(Color.secondary.opacity(0.14))
                         Capsule()
-                            .fill(tint)
+                            .fill(rowTint)
                             .frame(width: max(4, geo.size.width * min(1, max(0, row.shareOfTotal))))
                     }
                 }

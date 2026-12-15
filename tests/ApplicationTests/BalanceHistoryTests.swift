@@ -205,7 +205,7 @@ private final class HistoryMemoryStore: PurchaseStore {
     let combined = ledger.balanceHistory(accountID: nil, granularity: .month, asOf: asOf, calendar: cal)
 
     func point(in series: BalanceHistorySeries, year: Int, month: Int) -> HistoryPeriodPoint {
-        let target = utcDate(year, month, 1)
+        let target = utcDate(year, month, 1, hour: 0)
         return series.points.first { $0.interval.start == target }!
     }
 
@@ -253,7 +253,7 @@ private final class HistoryMemoryStore: PurchaseStore {
     let netWorthSeries = ledger.balanceHistory(accountID: nil, granularity: .month, asOf: asOf, calendar: cal)
 
     func point(in series: BalanceHistorySeries, month: Int) -> HistoryPeriodPoint {
-        series.points.first { $0.interval.start == utcDate(2026, month, 1) }!
+        series.points.first { $0.interval.start == utcDate(2026, month, 1, hour: 0) }!
     }
 
     // VOO: Jan 100k, Feb 120k (transfer in), Mar 135k (+15k gain), Apr 135k, May 130k (-5k loss).
@@ -393,4 +393,67 @@ private final class HistoryMemoryStore: PurchaseStore {
     #expect(foreignCombined.isMultiCurrencyCombined == true)
     #expect(foreignCombined.currencyCode == "MYR")
     #expect(foreignCombined.points.last?.primaryValue == 31_500)
+}
+
+@Test func balanceHistoryGroupsUncategorizedPurchasesCleanlyInFlowsAndCategoryBreakdown() {
+    let cal = utcCalendar()
+    let asOf = utcDate(2026, 12, 15)
+    let bank = Account(
+        name: "Bank",
+        kind: .bank,
+        openingBalance: 100_000,
+        currencyCode: "USD",
+        displayAtShortcut: true,
+        openedAt: utcDate(2026, 10, 1)
+    )
+    let quickExpense = Purchase(
+        kind: .expense,
+        title: "Shortcut coffee",
+        category: Purchase.uncategorizedCategory,
+        accountID: bank.id,
+        total: 2_500,
+        date: utcDate(2026, 12, 10)
+    )
+    let foodExpense = Purchase(
+        kind: .expense,
+        title: "Lunch",
+        category: "Food/Lunch",
+        accountID: bank.id,
+        total: 7_500,
+        date: utcDate(2026, 12, 11)
+    )
+    let quickIncome = Purchase(
+        kind: .income,
+        title: "Refund",
+        category: "uncategorized",
+        accountID: bank.id,
+        total: 4_000,
+        date: utcDate(2026, 12, 12)
+    )
+
+    let ledger = Ledger(
+        accounts: [bank],
+        purchases: [quickExpense, foodExpense, quickIncome],
+        currencyCode: "USD",
+        defaultShortcutAccountID: bank.id
+    )
+    let series = ledger.balanceHistory(accountID: nil, granularity: .month, asOf: asOf, calendar: cal)
+    let dec = series.points.last!
+
+    #expect(dec.outflows == 10_000)
+    #expect(dec.inflows == 4_000)
+    #expect(dec.cashFlow == -6_000)
+    #expect(dec.primaryValue == 94_000)
+    #expect(dec.expenseCategories.count == 2)
+    #expect(dec.expenseCategories[0].parent == "Food")
+    #expect(abs(dec.expenseCategories[0].shareOfTotal - 0.75) < 0.0001)
+    #expect(dec.expenseCategories[1].parent == Purchase.uncategorizedCategory)
+    #expect(dec.expenseCategories[1].amount == 2_500)
+    #expect(abs(dec.expenseCategories[1].shareOfTotal - 0.25) < 0.0001)
+    #expect(dec.expenseCategories[1].purchases.map(\.id) == [quickExpense.id])
+
+    #expect(dec.incomeCategories.count == 1)
+    #expect(dec.incomeCategories[0].parent == Purchase.uncategorizedCategory)
+    #expect(dec.incomeCategories[0].amount == 4_000)
+    #expect(abs(dec.incomeCategories[0].shareOfTotal - 1.0) < 0.0001)
 }

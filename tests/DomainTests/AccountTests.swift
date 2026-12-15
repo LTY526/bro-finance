@@ -36,15 +36,23 @@ import Testing
     #expect(fresh.openedAt == nil)
 
     let openedDate = Date(timeIntervalSince1970: 1_735_689_600)
-    let dated = Account(name: "Brokerage", kind: .investment, openingBalance: 100_000, openedAt: openedDate)
+    let dated = Account(
+        name: "Brokerage",
+        kind: .investment,
+        openingBalance: 100_000,
+        displayAtShortcut: false,
+        openedAt: openedDate
+    )
     #expect(dated.openedAt == openedDate)
+    #expect(dated.displayAtShortcut == false)
 
     let encoded = try JSONEncoder().encode(dated)
     let decoded = try JSONDecoder().decode(Account.self, from: encoded)
     #expect(decoded == dated)
     #expect(decoded.openedAt == openedDate)
+    #expect(decoded.displayAtShortcut == false)
 
-    // Legacy v1/v2 account JSON without `openedAt` decodes cleanly to nil.
+    // Legacy v1/v2 account JSON without `openedAt` or `displayAtShortcut` decodes cleanly to defaults.
     let legacyJSON = """
     {
         "id": "\(UUID().uuidString)",
@@ -60,6 +68,7 @@ import Testing
     #expect(legacyAccount.name == "Legacy Bank")
     #expect(legacyAccount.openingBalance == 12_000)
     #expect(legacyAccount.openedAt == nil)
+    #expect(legacyAccount.displayAtShortcut == true)
 
     // Non-finite openedAt is rejected by Ledger.validate().
     let bad = Account(name: "Bad", kind: .bank, openedAt: Date(timeIntervalSinceReferenceDate: .infinity))

@@ -632,7 +632,11 @@ public extension Ledger {
     // MARK: - Helpers
 
     private func parentCategoryName(_ category: String) -> String {
-        String(category.prefix { $0 != "/" })
+        let raw = String(category.prefix { $0 != "/" }).trimmingCharacters(in: .whitespacesAndNewlines)
+        if raw.isEmpty || Purchase.isUncategorizedCategory(raw) {
+            return Purchase.uncategorizedCategory
+        }
+        return raw
     }
 
     private func buildCategoryRows(
