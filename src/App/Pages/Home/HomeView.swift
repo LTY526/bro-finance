@@ -146,7 +146,9 @@ struct HomeView: View {
         ) { purchase in
             Button("Delete", role: .destructive) {
                 do {
+                    let receiptsToDelete = purchase.receipts
                     try model.deletePurchase(id: purchase.id)
+                    ReceiptFileStore.shared.delete(receiptsToDelete)
                 } catch {
                     errorMessage = error.localizedDescription
                 }

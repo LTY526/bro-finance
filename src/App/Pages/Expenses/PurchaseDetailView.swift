@@ -13,6 +13,7 @@ struct PurchaseDetailView: View {
     @State private var selectedShare: Share?
     @State private var confirmingDelete = false
     @State private var pendingUndo: Repayment?
+    @State private var previewingReceipt: ReceiptAttachment?
     @State private var errorMessage: String?
 
     var body: some View {
@@ -131,6 +132,12 @@ struct PurchaseDetailView: View {
                     .listRowBackground(Color.financeCard)
                 }
 
+                if !purchase.receipts.isEmpty {
+                    PurchaseDetailReceiptsSection(receipts: purchase.receipts) { attachment in
+                        previewingReceipt = attachment
+                    }
+                }
+
                 Section {
                     Button("Delete transaction", role: .destructive) { confirmingDelete = true }
                         .disabled(!purchase.repayments.isEmpty)
@@ -153,10 +160,20 @@ struct PurchaseDetailView: View {
             .sheet(item: $selectedShare) { share in
                 RepaymentSheet(purchaseID: purchaseID, shareID: share.id)
             }
+            .sheet(item: $previewingReceipt) { attachment in
+                ReceiptPreviewSheet(
+                    attachment: attachment,
+                    onUnlinkMissing: {
+                        unlinkMissingReceipt(id: attachment.id, from: purchase)
+                    }
+                )
+            }
             .alert("Delete this transaction?", isPresented: $confirmingDelete) {
                 Button("Delete", role: .destructive) {
                     do {
+                        let receiptsToDelete = purchase.receipts
                         try model.deletePurchase(id: purchaseID)
+                        ReceiptFileStore.shared.delete(receiptsToDelete)
                         dismiss()
                     } catch {
                         errorMessage = error.localizedDescription
@@ -385,6 +402,18 @@ struct PurchaseDetailView: View {
             }
         }
         .padding(.vertical, 4)
+    }
+
+    private func unlinkMissingReceipt(id attachmentID: UUID, from purchase: Purchase) {
+        var updated = purchase
+        let before = updated.receipts.count
+        updated.receipts.removeAll { $0.id == attachmentID }
+        guard updated.receipts.count != before else { return }
+        do {
+            try model.savePurchase(updated)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     private func sectionTitle(for kind: Purchase.Kind) -> String {

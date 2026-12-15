@@ -914,4 +914,56 @@ extension FinanceUITests {
         app.tabBars.buttons["Insights"].tap()
         XCTAssertTrue(app.staticTexts["insights.net"].waitForExistence(timeout: 3))
     }
+
+    func testReceiptsCardFourSourceMenuAndGalleryAndVersionFooter() {
+        launch()
+        XCTAssertTrue(app.buttons["home.add"].waitForExistence(timeout: 6))
+        app.buttons["home.add"].tap()
+
+        // Close the initial tray so the full scrollable form and Receipts Card are visible.
+        if app.buttons["tray.close"].waitForExistence(timeout: 2) {
+            app.buttons["tray.close"].tap()
+        }
+
+        let receiptsCard = app.descendants(matching: .any)["expense.receipts.card"]
+        for _ in 0..<3 where !receiptsCard.exists || !receiptsCard.isHittable { app.swipeUp() }
+        XCTAssertTrue(receiptsCard.waitForExistence(timeout: 3))
+
+        // Production build must never show prototype sample-generator clutter.
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Generate Sample Receipt")).count, 0)
+
+        let addReceipt = app.buttons["expense.receipts.add"]
+        XCTAssertTrue(addReceipt.waitForExistence(timeout: 3))
+        addReceipt.tap()
+
+        for title in ["Take Photo", "Choose from Photos", "Choose from Files", "Scan Document"] {
+            XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 3), "Expected receipt source: \(title)")
+        }
+
+        // Dismiss menu & cancel transaction form.
+        app.buttons["expense.cancel"].tap()
+        if app.buttons["expense.cancel"].exists {
+            app.buttons["expense.cancel"].tap()
+        }
+
+        // Navigate to Settings -> Receipts Gallery and verify storage summary + empty state.
+        app.tabBars.buttons["Settings"].tap()
+        let galleryRow = app.buttons["settings.receiptsGallery"]
+        XCTAssertTrue(galleryRow.waitForExistence(timeout: 4))
+        galleryRow.tap()
+
+        XCTAssertTrue(app.descendants(matching: .any)["receipts.gallery.summary"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["receipts.gallery.count"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["receipts.gallery.count"].label, "0")
+        XCTAssertTrue(app.descendants(matching: .any)["receipts.gallery.empty"].waitForExistence(timeout: 3))
+
+        // Back in Settings, verify Info.plist dynamic MARKETING_VERSION / CURRENT_PROJECT_VERSION are intact.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let footer = app.staticTexts["settings.versionFooter"]
+        for _ in 0..<4 where !footer.exists || !footer.isHittable { app.swipeUp() }
+        XCTAssertTrue(footer.waitForExistence(timeout: 3))
+        XCTAssertTrue(footer.label.hasPrefix("bro-finance v"), footer.label)
+        XCTAssertTrue(footer.label.contains("(build "), footer.label)
+        XCTAssertFalse(footer.label.contains("v1.0 (build 1)"), footer.label)
+    }
 }

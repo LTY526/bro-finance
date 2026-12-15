@@ -41,6 +41,7 @@ private struct ExpenseForm: View {
     @State private var foreignCurrency: String?
     @State private var conversion: FXConversion
     @State private var purchase: Purchase
+    @State private var receiptTracker: ReceiptEditTracker
     @State private var calculator: CalculatorEngine
     @State private var split: SplitDraft
     @State private var activeTrayField: TransactionTrayField?
@@ -65,6 +66,7 @@ private struct ExpenseForm: View {
         let target = purchase.destinationAccountID.map { ledger.currency(for: $0) } ?? account
         let credited = purchase.kind == .transfer ? purchase.destinationTotal : purchase.total
         _purchase = State(initialValue: purchase)
+        _receiptTracker = State(initialValue: ReceiptEditTracker(initial: purchase.receipts))
         _foreignCurrency = State(initialValue: purchase.originalCurrency)
         _calculator = State(initialValue: CalculatorEngine(initialCents: source))
         _conversion = State(initialValue: FXConversion(
@@ -102,6 +104,7 @@ private struct ExpenseForm: View {
 
     private var entry: Purchase? {
         var copy = purchase
+        copy.receipts = receiptTracker.attachments
         copy.tags = Purchase.normalizeTags(copy.tags + [tagInput])
         if !locked {
             guard let total = calculator.evaluatedCents, (1...Self.maxAmountCents).contains(total) else { return nil }
@@ -176,14 +179,18 @@ private struct ExpenseForm: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .accessibilityIdentifier("expense.cancel")
+                    Button("Cancel") {
+                        receiptTracker.cancelEdit(using: ReceiptFileStore.shared)
+                        dismiss()
+                    }
+                    .accessibilityIdentifier("expense.cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         guard !saved, case .success(let bill) = preview else { return }
                         do {
                             try model.savePurchase(bill)
+                            receiptTracker.commitSave(using: ReceiptFileStore.shared)
                             saved = true
                             onSaved?(bill.date)
                             dismiss()
@@ -215,7 +222,10 @@ private struct ExpenseForm: View {
                 AccountEditor(account: nil)
             }
             .sheet(item: $scheduling, onDismiss: {
-                if createdSchedule && !editing { dismiss() }
+                if createdSchedule && !editing {
+                    receiptTracker.cancelEdit(using: ReceiptFileStore.shared)
+                    dismiss()
+                }
             }) { draft in
                 let day = calendar.component(.day, from: draft.date)
                 let firstDue = editing ? RecurringSchedule.nextDate(
@@ -481,6 +491,23 @@ private struct ExpenseForm: View {
                     if purchase.kind == .expense {
                         traySplitCard(candidate: candidate, preview: preview)
                     }
+
+                    ReceiptsCardView(
+                        attachments: receiptTracker.attachments,
+                        onBeginCapture: {
+                            noteFocused = false
+                            tagsFocused = false
+                            activeTrayField = nil
+                        },
+                        onAdd: { attachment in
+                            receiptTracker.append(attachment)
+                            purchase.receipts = receiptTracker.attachments
+                        },
+                        onRemove: { id in
+                            receiptTracker.remove(id: id)
+                            purchase.receipts = receiptTracker.attachments
+                        }
+                    )
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 6)
@@ -860,7 +887,7 @@ private struct ExpenseForm: View {
         let names = purchase.shares.filter { share in
             purchase.repayments.contains { $0.shareID == share.id }
         }.map(\.name).formatted()
-        return "Undo repayments from \(names) to change the amount, account or date. You can still edit the title, category, tags or split."
+        return "Undo repayments from \(names) to change the amount, account or date. You can still edit the title, category, tags, receipts or split."
     }
 }
 
