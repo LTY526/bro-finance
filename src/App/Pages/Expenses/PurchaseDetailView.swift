@@ -61,6 +61,27 @@ struct PurchaseDetailView: View {
                             LabeledContent("Received") { privacy.amountText(model.money(received, currency: model.accountCurrency(destination))) }
                         }
                     }
+                    if purchase.kind != .transfer && purchase.isUncategorized {
+                        Button {
+                            editing = true
+                        } label: {
+                            HStack(spacing: 8) {
+                                Label("Uncategorized", systemImage: "questionmark.circle")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(Color.secondary.opacity(0.14), in: Capsule())
+                                Spacer()
+                                Text("Choose category")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Color.financeAccent)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("detail.recategorize")
+                    }
                     if !purchase.tags.isEmpty {
                         LabeledContent("Tags", value: purchase.tags.map { "#" + $0 }.joined(separator: "  "))
                             .foregroundStyle(Color.financeAccent)

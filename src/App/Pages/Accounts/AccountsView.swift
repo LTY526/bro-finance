@@ -9,6 +9,7 @@ struct AccountsView: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.colorScheme) private var scheme
     @State private var adding = false
+    @State private var showingNetWorthHistory = false
     @State private var pendingDelete: Account?
     @State private var accountError: String?
 
@@ -47,6 +48,9 @@ struct AccountsView: View {
         }
         .tint(Color.financeAccent)
         .navigationTitle("Accounts")
+        .navigationDestination(isPresented: $showingNetWorthHistory) {
+            BalanceHistoryView(accountID: nil)
+        }
         .toolbar {
             if summary.standardBalances.count > 1 || summary.investmentBalances.count > 1 {
                 EditButton()
@@ -84,22 +88,29 @@ struct AccountsView: View {
     // MARK: - Sections
 
     private func heroSection(summary: AccountSummary) -> some View {
-        AccountHeroCard(
-            title: "Net worth",
-            value: summary.net.map(model.money) ?? "Out of range",
-            isNegative: (summary.net ?? 0) < 0,
-            badge: model.currencyCode,
-            systemImage: "wallet.bifold.fill"
-        ) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                metric("Available", summary.available)
-                if (summary.reserved ?? 0) > 0 {
-                    metric("Reserved", summary.reserved)
+        Button {
+            TrayHaptics.shared.selection()
+            showingNetWorthHistory = true
+        } label: {
+            AccountHeroCard(
+                title: "Net worth",
+                value: summary.net.map(model.money) ?? "Out of range",
+                isNegative: (summary.net ?? 0) < 0,
+                badge: model.currencyCode,
+                systemImage: "wallet.bifold.fill"
+            ) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    metric("Available", summary.available)
+                    if (summary.reserved ?? 0) > 0 {
+                        metric("Reserved", summary.reserved)
+                    }
+                    metric("Debt", summary.debt)
                 }
-                metric("Debt", summary.debt)
             }
         }
+        .buttonStyle(.plain)
         .accessibilityIdentifier("accounts.summary")
+        .accessibilityHint("View net worth history")
         .listRowInsets(EdgeInsets())
         .listRowBackground(Color.clear)
     }
@@ -448,6 +459,7 @@ private struct AccountHistoryView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
     @State private var editing = false
+    @State private var showingBalanceHistory = false
     @State private var undoingMovement: GoalMovement?
     @State private var movementError: String?
     @State private var addingValuation = false
@@ -476,6 +488,9 @@ private struct AccountHistoryView: View {
             .scrollContentBackground(.hidden)
             .background(Color.financePaper)
             .navigationTitle(account.name)
+            .navigationDestination(isPresented: $showingBalanceHistory) {
+                BalanceHistoryView(accountID: accountID)
+            }
             .searchable(text: $search, prompt: "Purchase, friend, goal or category")
             .toolbar {
                 Button("Edit") { editing = true }
@@ -642,23 +657,31 @@ private struct AccountHistoryView: View {
         baseEquivalent: Int64,
         investmentSummary: InvestmentAccountSummary?
     ) -> some View {
-        AccountHeroCard(
-            title: summary.label,
-            value: MoneyInput.display(summary.displayAmount, currency: summary.currencyCode),
-            isNegative: summary.balance < 0,
-            badge: summary.currencyCode,
-            systemImage: account.kind.icon
-        ) {
-            if let investmentSummary {
-                investmentHeroFooter(
-                    summary: summary,
-                    baseEquivalent: baseEquivalent,
-                    investmentSummary: investmentSummary
-                )
-            } else {
-                accountHeroFooter(account: account, summary: summary, baseEquivalent: baseEquivalent)
+        Button {
+            TrayHaptics.shared.selection()
+            showingBalanceHistory = true
+        } label: {
+            AccountHeroCard(
+                title: summary.label,
+                value: MoneyInput.display(summary.displayAmount, currency: summary.currencyCode),
+                isNegative: summary.balance < 0,
+                badge: summary.currencyCode,
+                systemImage: account.kind.icon
+            ) {
+                if let investmentSummary {
+                    investmentHeroFooter(
+                        summary: summary,
+                        baseEquivalent: baseEquivalent,
+                        investmentSummary: investmentSummary
+                    )
+                } else {
+                    accountHeroFooter(account: account, summary: summary, baseEquivalent: baseEquivalent)
+                }
             }
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("account.hero")
+        .accessibilityHint("View balance history")
         .listRowInsets(EdgeInsets())
         .listRowBackground(Color.clear)
     }

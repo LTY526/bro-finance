@@ -446,21 +446,31 @@ struct PurchaseRow: View {
         switch item.kind {
         case .expense:
             let detail = item.shares.isEmpty ? model.accountName(item.accountID) : "\(privacy.mask(model.money(item.total, currency: currency))) split"
-            TransactionRow(
-                title: Text(item.title),
-                subtitle: Text("\(date) · \(detail)")
-                    .accessibilityLabel(Text(privacy.hideBalances && !item.shares.isEmpty ? "\(date) · Hidden amount split" : "\(date) · \(detail)")),
-                amount: privacy.amountText(formatted),
-                systemImage: CategoryCatalog.icon(for: item.category, in: model.ledger, kind: item.kind)
-            )
+            VStack(alignment: .leading, spacing: 4) {
+                TransactionRow(
+                    title: Text(item.title),
+                    subtitle: Text("\(date) · \(detail)")
+                        .accessibilityLabel(Text(privacy.hideBalances && !item.shares.isEmpty ? "\(date) · Hidden amount split" : "\(date) · \(detail)")),
+                    amount: privacy.amountText(formatted),
+                    systemImage: CategoryCatalog.icon(for: item.category, in: model.ledger, kind: item.kind)
+                )
+                if item.isUncategorized {
+                    uncategorizedBadge
+                }
+            }
         case .income:
-            TransactionRow(
-                title: Text(item.title),
-                subtitle: Text("\(date) · \(model.accountName(item.accountID))"),
-                amount: privacy.amountText("+\(formatted)"),
-                systemImage: CategoryCatalog.icon(for: item.category, in: model.ledger, kind: item.kind)
-            )
-            .registryTone(.positive)
+            VStack(alignment: .leading, spacing: 4) {
+                TransactionRow(
+                    title: Text(item.title),
+                    subtitle: Text("\(date) · \(model.accountName(item.accountID))"),
+                    amount: privacy.amountText("+\(formatted)"),
+                    systemImage: CategoryCatalog.icon(for: item.category, in: model.ledger, kind: item.kind)
+                )
+                .registryTone(.positive)
+                if item.isUncategorized {
+                    uncategorizedBadge
+                }
+            }
         case .transfer:
             let destination = item.destinationAccountID.map(model.accountName) ?? "Unknown"
             TransactionRow(
@@ -470,5 +480,16 @@ struct PurchaseRow: View {
                 systemImage: "arrow.left.arrow.right"
             )
         }
+    }
+
+    private var uncategorizedBadge: some View {
+        Label("Uncategorized", systemImage: "questionmark.circle")
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .background(Color.secondary.opacity(0.14), in: Capsule())
+            .padding(.leading, 52)
+            .accessibilityIdentifier("purchaseRow.uncategorizedBadge")
     }
 }

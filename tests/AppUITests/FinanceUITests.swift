@@ -1129,4 +1129,135 @@ extension FinanceUITests {
         XCTAssertTrue(footer.label.contains("(build "), footer.label)
         XCTAssertFalse(footer.label.contains("v1.0 (build 1)"), footer.label)
     }
+
+    func testBalanceHistoryNavigationGranularityMetricsAndCategoryBreakdown() {
+        launch()
+        // Log a $100.00 Food/Dinner expense on Card so Net Worth History has real cash flow & categories.
+        startDinner()
+        app.buttons["expense.save"].tap()
+        XCTAssertTrue(app.buttons["home.expense.0"].waitForExistence(timeout: 4))
+
+        // Navigate to Accounts and open Net Worth History by tapping the hero card.
+        app.tabBars.buttons["Accounts"].tap()
+        let summaryHero = app.buttons["accounts.summary"]
+        XCTAssertTrue(summaryHero.waitForExistence(timeout: 4))
+        summaryHero.tap()
+
+        XCTAssertTrue(app.navigationBars["Net Worth History"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["history.headlineValue"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any)["history.chart"].waitForExistence(timeout: 3))
+
+        // Switch granularity via native Liquid Glass toolbar [W/M/Y] menu.
+        let granularityMenu = app.buttons["history.granularityMenu"]
+        XCTAssertTrue(granularityMenu.waitForExistence(timeout: 3))
+        granularityMenu.tap()
+        app.buttons["history.granularity.week"].tap()
+        granularityMenu.tap()
+        app.buttons["history.granularity.year"].tap()
+        granularityMenu.tap()
+        app.buttons["history.granularity.month"].tap()
+
+        // Step backwards & forwards across periods and tap a period pill.
+        let prevButton = app.buttons["history.prevPeriod"]
+        let nextButton = app.buttons["history.nextPeriod"]
+        XCTAssertTrue(prevButton.waitForExistence(timeout: 3))
+        prevButton.tap()
+        XCTAssertTrue(nextButton.isEnabled)
+        nextButton.tap()
+
+        // Switch across combined metric chips.
+        for metric in ["available", "debt", "cashFlow", "netWorth"] {
+            let chip = app.buttons["history.metric.\(metric)"]
+            XCTAssertTrue(chip.waitForExistence(timeout: 3))
+            chip.tap()
+        }
+
+        // Verify Categories breakdown & toggle to Transactions.
+        let expensesCard = app.descendants(matching: .any)["history.categories.expenses"].firstMatch
+        for _ in 0..<3 where !expensesCard.exists { app.swipeUp() }
+        XCTAssertTrue(expensesCard.waitForExistence(timeout: 3))
+
+        let detailToggle = app.segmentedControls["history.detailTab"]
+        for _ in 0..<2 where !detailToggle.isHittable { app.swipeDown() }
+        detailToggle.buttons["Transactions"].tap()
+        let firstTxn = app.buttons["history.transaction.0"]
+        for _ in 0..<2 where !firstTxn.exists { app.swipeUp() }
+        XCTAssertTrue(firstTxn.waitForExistence(timeout: 3))
+        XCTAssertTrue(firstTxn.label.contains("Dinner"), firstTxn.label)
+
+        // Navigate back to Accounts -> Card -> tap Account Hero Card -> Card History.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let cardRow = app.buttons["accounts.Card"]
+        XCTAssertTrue(cardRow.waitForExistence(timeout: 4))
+        cardRow.tap()
+        let accountHero = app.buttons["account.hero"]
+        XCTAssertTrue(accountHero.waitForExistence(timeout: 4))
+        accountHero.tap()
+        XCTAssertTrue(app.navigationBars["Card History"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["history.metric.balance"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["history.metric.reserved"].waitForExistence(timeout: 3))
+    }
+
+    func testShortcutsCatalogDefaultAccountTogglesAndUncategorizedSearchChip() {
+        launch()
+        let settings = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 6))
+        settings.tap()
+
+        let shortcutsRow = app.buttons["settings.shortcuts"]
+        XCTAssertTrue(shortcutsRow.waitForExistence(timeout: 4))
+        XCTAssertTrue(shortcutsRow.label.contains("Ask Each Time"), shortcutsRow.label)
+        shortcutsRow.tap()
+
+        // Verify native ShortcutsLink, 2 ready-made shortcuts, and 4 Action Catalog cards
+        XCTAssertTrue(app.descendants(matching: .any)["shortcuts.openApp"].firstMatch.waitForExistence(timeout: 4))
+        for identifier in [
+            "shortcuts.prebuilt.quickExpense",
+            "shortcuts.prebuilt.addTransaction",
+            "shortcuts.catalog.logTransaction",
+            "shortcuts.catalog.openAddTransaction",
+            "shortcuts.catalog.getAccountBalance",
+            "shortcuts.catalog.contributeToSavingsGoal"
+        ] {
+            let item = app.descendants(matching: .any)[identifier].firstMatch
+            for _ in 0..<4 where !item.exists { app.swipeUp() }
+            XCTAssertTrue(item.waitForExistence(timeout: 3), "Expected Shortcuts catalog element: \(identifier)")
+        }
+
+        // Scroll back to top and choose Bank as Default Shortcut Account
+        for _ in 0..<4 where !app.buttons["shortcuts.defaultAccount"].isHittable { app.swipeDown() }
+        choose("shortcuts.defaultAccount", "Bank")
+
+        // Scroll down to Accounts in Shortcuts and toggle Bank off -> resets Default to Ask Each Time
+        let bankToggle = app.switches["shortcuts.accountToggle.Bank"]
+        for _ in 0..<5 where !bankToggle.exists || !bankToggle.isHittable { app.swipeUp() }
+        XCTAssertTrue(bankToggle.waitForExistence(timeout: 3))
+        bankToggle.switches.firstMatch.tap()
+
+        // Navigate back to Settings and verify Default reset to Ask Each Time
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(shortcutsRow.waitForExistence(timeout: 4))
+        XCTAssertTrue(shortcutsRow.label.contains("Ask Each Time"), shortcutsRow.label)
+
+        // Verify AccountEditor exposes displayAtShortcut toggle
+        app.tabBars.buttons["Accounts"].tap()
+        let walletRow = app.buttons["accounts.Wallet"]
+        XCTAssertTrue(walletRow.waitForExistence(timeout: 4))
+        walletRow.tap()
+        app.buttons["account.edit"].tap()
+        let accountToggle = app.switches["account.displayAtShortcut"]
+        for _ in 0..<4 where !accountToggle.exists || !accountToggle.isHittable { app.swipeUp() }
+        XCTAssertTrue(accountToggle.waitForExistence(timeout: 3))
+        app.buttons["account.cancel"].tap()
+
+        // Verify TransactionSearchView exposes dedicated Uncategorized filter chip
+        app.tabBars.buttons["Home"].tap()
+        app.buttons["home.search"].tap()
+        let uncategorizedChip = app.buttons["search.uncategorized"]
+        XCTAssertTrue(uncategorizedChip.waitForExistence(timeout: 4))
+        uncategorizedChip.tap()
+        XCTAssertTrue(uncategorizedChip.isSelected)
+        uncategorizedChip.tap()
+        XCTAssertFalse(uncategorizedChip.isSelected)
+    }
 }

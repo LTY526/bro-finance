@@ -43,6 +43,8 @@ public struct Repayment: Identifiable, Codable, Sendable, Equatable {
 }
 
 public struct Purchase: Identifiable, Codable, Sendable, Equatable {
+    public static let uncategorizedCategory = "Uncategorized"
+
     public enum Kind: String, Codable, Sendable, CaseIterable {
         case expense, income, transfer
     }
@@ -125,6 +127,14 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
         receipts = try container.decodeIfPresent([ReceiptAttachment].self, forKey: .receipts) ?? []
         scheduledOccurrence = try container.decodeIfPresent(String.self, forKey: .scheduledOccurrence)
         revision = try container.decodeIfPresent(UUID.self, forKey: .revision)
+    }
+
+    public static func isUncategorizedCategory(_ value: String) -> Bool {
+        value.trimmed.caseInsensitiveCompare(uncategorizedCategory) == .orderedSame
+    }
+
+    public var isUncategorized: Bool {
+        Self.isUncategorizedCategory(category)
     }
 
     public static func normalizeTags(_ tags: [String]) -> [String] {
