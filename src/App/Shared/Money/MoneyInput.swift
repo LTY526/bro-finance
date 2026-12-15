@@ -28,4 +28,57 @@ enum MoneyInput {
     static func display(_ cents: Int64, currency: String, locale: Locale = .current) -> String {
         (Decimal(cents) / 100).formatted(.currency(code: currency).locale(locale).precision(.fractionLength(2)))
     }
+
+    static func heroSymbol(for currency: String) -> String {
+        let code = currency.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        switch code {
+        case "MYR": return "RM"
+        case "USD": return "$"
+        case "SGD": return "S$"
+        case "AUD": return "A$"
+        case "CAD": return "C$"
+        case "NZD": return "NZ$"
+        case "HKD": return "HK$"
+        case "EUR": return "€"
+        case "GBP": return "£"
+        case "JPY", "CNY": return "¥"
+        case "THB": return "฿"
+        case "INR": return "₹"
+        case "PHP": return "₱"
+        case "IDR": return "Rp"
+        default: return code
+        }
+    }
+
+    static func symbolDisplay(_ cents: Int64, currency: String) -> String {
+        let sign = cents < 0 ? "-" : ""
+        let absAmount = Decimal(cents.magnitude) / 100
+        let formatted = absAmount.formatted(
+            .number
+                .locale(Locale(identifier: "en_US"))
+                .grouping(.automatic)
+                .precision(.fractionLength(2))
+        )
+        let symbol = heroSymbol(for: currency)
+        let separator = symbol.count > 1 ? " " : ""
+        return "\(sign)\(symbol)\(separator)\(formatted)"
+    }
+
+    static func compactDisplay(_ cents: Int64, currency: String) -> String {
+        let symbol = heroSymbol(for: currency)
+        let separator = symbol.count > 1 ? " " : ""
+        let sign = cents < 0 ? "-" : ""
+        let absValue = Double(cents.magnitude) / 100.0
+        let posix = Locale(identifier: "en_US_POSIX")
+        if cents.magnitude >= 99_995_000 {
+            return "\(sign)\(symbol)\(separator)\(String(format: "%.1fm", locale: posix, absValue / 1_000_000))"
+        }
+        if absValue >= 1_000 {
+            return "\(sign)\(symbol)\(separator)\(String(format: "%.1fk", locale: posix, absValue / 1_000))"
+        }
+        if cents.magnitude % 100 == 0 {
+            return "\(sign)\(symbol)\(separator)\(cents.magnitude / 100)"
+        }
+        return "\(sign)\(symbol)\(separator)\(String(format: "%.2f", locale: posix, absValue))"
+    }
 }
