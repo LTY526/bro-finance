@@ -382,6 +382,23 @@ public extension Ledger {
                 ))
             }
         }
+        for account in scopedAccounts where account.kind == .loan {
+            guard let accrual = loanAccrualState(for: account.id, asOf: now, calendar: calendar) else { continue }
+            for event in accrual.capitalizedEvents where event.capitalizedInterestCents > 0 {
+                balanceDeltas.append(BalanceDelta(
+                    date: event.date,
+                    accountID: account.id,
+                    delta: -Int128(event.capitalizedInterestCents)
+                ))
+            }
+            if accrual.unbilledInterestCents > 0 {
+                balanceDeltas.append(BalanceDelta(
+                    date: now,
+                    accountID: account.id,
+                    delta: -Int128(accrual.unbilledInterestCents)
+                ))
+            }
+        }
         balanceDeltas.sort { $0.date < $1.date }
 
         // 4. Build chronological reserve deltas across active and closed goals.

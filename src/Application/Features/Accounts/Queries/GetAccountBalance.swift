@@ -10,6 +10,9 @@ public extension Ledger {
                 total += Int128(item.gainCents)
             }
         }
+        if account.kind == .loan, let accrual = loanAccrualState(for: accountID) {
+            total -= Int128(accrual.totalCapitalizedInterestCents) + Int128(accrual.unbilledInterestCents)
+        }
         return Int64(clamping: total)
     }
 
@@ -47,6 +50,9 @@ public extension Ledger {
             for item in resolvedInvestmentValuations(for: accountID) where item.valuation.date <= date {
                 total += Int128(item.gainCents)
             }
+        }
+        if account.kind == .loan, let accrual = loanAccrualState(for: accountID, asOf: date) {
+            total -= Int128(accrual.totalCapitalizedInterestCents) + Int128(accrual.unbilledInterestCents)
         }
         return Int64(clamping: total)
     }

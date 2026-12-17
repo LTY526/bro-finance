@@ -163,6 +163,44 @@ public struct Ledger: Codable, Sendable, Equatable {
         return (account.isArchived || activeAccounts.count > 1) && reservedAmount(for: id) == 0
     }
 
+    /// Opening balance plus every purchase, repayment, income and transfer on or before `date` affecting `accountID`.
+    public func cashFlowBalance(for accountID: UUID, through date: Date) -> Int64 {
+        guard let account = accounts.first(where: { $0.id == accountID }) else { return 0 }
+        var balance = Int128(account.openingBalance)
+        for flow in cashFlows(for: accountID) where flow.date <= date {
+            balance += Int128(flow.deltaCents)
+        }
+        return Int64(clamping: balance)
+    }
+
+    /// Dated signed cash flows (ledger sign convention) that touch `accountID`.
+    public func cashFlows(for accountID: UUID) -> [(date: Date, deltaCents: Int64)] {
+        var flows: [(date: Date, deltaCents: Int64)] = []
+        for purchase in purchases {
+            switch purchase.kind {
+            case .expense:
+                if purchase.accountID == accountID {
+                    flows.append((purchase.date, -purchase.total))
+                }
+                for payment in purchase.repayments where payment.accountID == accountID {
+                    flows.append((payment.date, payment.creditedAmount ?? payment.amount))
+                }
+            case .income:
+                if purchase.accountID == accountID {
+                    flows.append((purchase.date, purchase.total))
+                }
+            case .transfer:
+                if purchase.accountID == accountID {
+                    flows.append((purchase.date, -purchase.total))
+                }
+                if purchase.destinationAccountID == accountID {
+                    flows.append((purchase.date, purchase.destinationTotal ?? purchase.total))
+                }
+            }
+        }
+        return flows
+    }
+
     public func cashFlowBalance(for accountID: UUID) -> Int64 {
         guard let account = accounts.first(where: { $0.id == accountID }) else { return 0 }
         var balance = Int128(account.openingBalance)
@@ -506,6 +544,10 @@ public struct Ledger: Codable, Sendable, Equatable {
         }
         if sanitized.kind != .loan {
             sanitized.loanConfig = nil
+        } else if var loan = sanitized.loanConfig, loan.interestMethod != .reducingBalance {
+            loan.interestAccrual = .off
+            loan.interestBillingDay = nil
+            sanitized.loanConfig = loan
         }
         guard let index = accounts.firstIndex(where: { $0.id == sanitized.id }) else {
             accounts.append(sanitized)
@@ -566,7 +608,9 @@ public struct Ledger: Codable, Sendable, Equatable {
             throw LedgerError.invalid("Enter a valid remaining loan balance.")
         }
         let targetBalance: Int64 = -targetRemainingPrincipal
-        let currentBalance = cashFlowBalance(for: accountID)
+        let currentBalance = (accounts[index].loanConfig?.interestAccrual ?? .off) != .off
+            ? cashFlowBalance(for: accountID, through: date)
+            : cashFlowBalance(for: accountID)
         let delta = Int128(targetBalance) - Int128(currentBalance)
         let nextOpening = Int128(accounts[index].openingBalance) + delta
         guard nextOpening >= Int128(-moneyLimit), nextOpening <= Int128(moneyLimit) else {
@@ -1743,9 +1787,39 @@ public extension Ledger {
             return nil
         }
         let config = account.loanConfig ?? LoanConfig(interestMethod: .simple)
+        let accrual = loanAccrualState(for: accountID, asOf: now, calendar: calendar)
+        let effectiveBalance: Int64
+        if let accrual {
+            let interest = Int128(accrual.totalCapitalizedInterestCents) + Int128(accrual.unbilledInterestCents)
+            effectiveBalance = Int64(clamping: Int128(cashFlowBalance(for: accountID, through: now)) - interest)
+        } else {
+            effectiveBalance = cashFlowBalance(for: accountID)
+        }
         return LoanCalculator.calculate(
             config: config,
-            currentBalanceCents: cashFlowBalance(for: accountID),
+            currentBalanceCents: effectiveBalance,
+            accrualState: accrual,
+            asOf: now,
+            calendar: calendar
+        )
+    }
+
+    /// Auto-interest accrual replay for a loan account, or `nil` when accrual is off or not configured.
+    func loanAccrualState(
+        for accountID: UUID,
+        asOf now: Date = .now,
+        calendar: Calendar = .current
+    ) -> LoanAccrualState? {
+        guard let account = accounts.first(where: { $0.id == accountID }),
+              account.kind == .loan,
+              let config = account.loanConfig,
+              config.interestAccrual != .off else {
+            return nil
+        }
+        return LoanCalculator.accrualState(
+            config: config,
+            openingBalanceCents: account.openingBalance,
+            cashFlows: cashFlows(for: accountID),
             asOf: now,
             calendar: calendar
         )

@@ -314,6 +314,9 @@ struct LoanDetailCard: View {
         case .simple:
             return "Simple loan"
         case .reducingBalance:
+            if let label = summary.accrualState?.accrual.shortLabel {
+                return String(format: "Reducing · \(label) · %.2f%% p.a.", summary.currentAnnualRate)
+            }
             return String(format: "Reducing · %.2f%% p.a.", summary.currentAnnualRate)
         case .flatRate:
             return String(format: "Flat (Rule of 78) · %.2f%%", summary.currentAnnualRate)
@@ -374,6 +377,10 @@ struct LoanDetailCard: View {
                         value: MoneyInput.display(summary.nextPaymentInterest, currency: account.currencyCode),
                         tint: .orange
                     )
+                }
+
+                if let accrual = summary.accrualState {
+                    accrualBreakdown(accrual)
                 }
 
                 if let payoff = summary.estimatedPayoffDate {
@@ -458,6 +465,43 @@ struct LoanDetailCard: View {
         .padding(.vertical, 4)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("account.loan.card")
+    }
+
+    @ViewBuilder
+    private func accrualBreakdown(_ accrual: LoanAccrualState) -> some View {
+        let billed = MoneyInput.display(accrual.billedPrincipalCents, currency: account.currencyCode)
+        let unbilled = MoneyInput.display(accrual.unbilledInterestCents, currency: account.currencyCode)
+        VStack(alignment: .leading, spacing: 4) {
+            if accrual.unbilledDays > 0 {
+                privacy.amountText("Billed \(billed) · Accrued (\(accrual.unbilledDays)d) +\(unbilled)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .accessibilityLabel(
+                        "Billed \(privacy.accessibilityAmount(billed)), accrued \(accrual.unbilledDays) days plus \(privacy.accessibilityAmount(unbilled))"
+                    )
+            } else {
+                privacy.amountText("Billed \(billed)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .accessibilityLabel("Billed \(privacy.accessibilityAmount(billed))")
+            }
+            if let nextBill = accrual.nextBillingDate {
+                HStack {
+                    Text("Next interest bill")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text(nextBill.formatted(date: .abbreviated, time: .omitted))
+                        .font(.caption.weight(.semibold))
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .accessibilityIdentifier("account.loan.accrual.breakdown")
     }
 
     private func loanMetric(title: String, value: String, tint: Color = .primary) -> some View {
