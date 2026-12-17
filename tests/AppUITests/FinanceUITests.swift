@@ -245,12 +245,16 @@ extension FinanceUITests {
         app.buttons[option].tap()
     }
 
-    private func reveal(_ element: XCUIElement, maxSwipes: Int = 4, up: Bool = true) {
+    private func reveal(_ element: XCUIElement, maxSwipes: Int = 6, up: Bool = true) {
         for _ in 0..<maxSwipes where !element.exists || !element.isHittable {
             if up {
-                app.swipeUp()
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15))
+                start.press(forDuration: 0.02, thenDragTo: end)
             } else {
-                app.swipeDown()
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+                start.press(forDuration: 0.02, thenDragTo: end)
             }
         }
     }
