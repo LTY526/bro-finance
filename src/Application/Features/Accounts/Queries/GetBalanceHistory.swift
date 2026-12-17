@@ -249,7 +249,7 @@ public extension Ledger {
             seriesCurrency = account.currencyCode
             isMultiCurrencyCombined = false
         } else {
-            scopedAccounts = visibleAccounts
+            scopedAccounts = visibleAccounts.filter(\.includeInTotals)
             seriesCurrency = currencyCode
             isMultiCurrencyCombined = scopedAccounts.contains { $0.currencyCode != seriesCurrency }
         }

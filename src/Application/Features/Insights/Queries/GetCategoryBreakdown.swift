@@ -24,6 +24,7 @@ public struct CategorySpend: Identifiable, Sendable, Equatable {
 private struct Expense {
     let purchase: Purchase
     let parent: String
+    let fullCategory: String
     let cost: Int64
 }
 
@@ -35,11 +36,19 @@ extension Ledger {
     func categoryBreakdown(for summary: MonthSummary) -> [CategorySpend] {
         guard summary.spent > 0 else { return [] }
         let expenses = summary.purchases.compactMap { purchase -> Expense? in
-            guard purchase.kind == .expense else { return nil }
-            let cost = convert(purchase.netCost, from: currency(for: purchase.accountID), to: currencyCode)
-            guard cost > 0 else { return nil }
-            let parent = String(purchase.category.prefix { $0 != "/" })
-            return Expense(purchase: purchase, parent: parent, cost: cost)
+            if purchase.kind == .expense {
+                let cost = convert(purchase.netCost, from: currency(for: purchase.accountID), to: currencyCode)
+                guard cost > 0 else { return nil }
+                let parent = String(purchase.category.prefix { $0 != "/" })
+                return Expense(purchase: purchase, parent: parent, fullCategory: purchase.category, cost: cost)
+            }
+            if purchase.kind == .transfer,
+               case .expense(let category, let baseAmount) = transferAccountingEffect(for: purchase),
+               baseAmount > 0 {
+                let parent = String(category.prefix { $0 != "/" })
+                return Expense(purchase: purchase, parent: parent, fullCategory: category, cost: baseAmount)
+            }
+            return nil
         }
 
         // Keep the denominator wide even if an extreme exchange rate saturates the displayed total.
@@ -47,7 +56,7 @@ extension Ledger {
         // Grouping preserves the summary's newest-first order within every drill-down.
         return Dictionary(grouping: expenses, by: \.parent).map { parent, items in
             let spent = items.reduce(into: Int128(0)) { $0 += Int128($1.cost) }
-            let paths = Dictionary(grouping: items, by: \.purchase.category)
+            let paths = Dictionary(grouping: items, by: \.fullCategory)
             let children = paths.compactMap { path, entries -> SubcategorySpend? in
                 // Show unassigned spending alongside named children only when both exist.
                 if path == parent && paths.count == 1 { return nil }

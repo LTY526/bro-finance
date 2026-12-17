@@ -20,6 +20,7 @@
 		11CD0B0303E47D7F7BB07D64 /* InsightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBDDA5121C6C14E27BA746EE /* InsightsView.swift */; };
 		12BDD0A47E155FA89A264F03 /* SchedulesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 446CC5FB189B92D81797925D /* SchedulesView.swift */; };
 		156747E202C18039EE1FB577 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD885FA8DB7A6DC92029FC5A /* SettingsView.swift */; };
+		1C27DB044EEDF333FC99A6D5 /* V4AccountLoanCategorySessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B83615E0E5F0CD087349608 /* V4AccountLoanCategorySessionTests.swift */; };
 		229D45C3DD0B43A49D21FB14 /* BudgetEditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC97DECCBA911E925B604C39 /* BudgetEditorSheet.swift */; };
 		22BCC71AC713DF72463ACE2A /* SplitDraftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 565D929CC4B350633CE54C2E /* SplitDraftTests.swift */; };
 		22CB3C2BCF024F8BC6A3B2CC /* CalculatorEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E6CDA0F1A6170C6E0B2B14F /* CalculatorEngine.swift */; };
@@ -63,6 +64,7 @@
 		852DEA5FCA16F6E76DBAF886 /* ReceiptPreviewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF367C025B4BE580F9D816A9 /* ReceiptPreviewSheet.swift */; };
 		8664A04200F5663833EB66CD /* AppearanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0452446FE08E076EA2E44E /* AppearanceView.swift */; };
 		896400AC4B0598F3D4628AA9 /* ScheduleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F260AE4D5AEC982FB8847B4C /* ScheduleTests.swift */; };
+		8DB1BB41411AF5E03B5DA456 /* V4AccountLoanCategoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BBB3170BB332549EA4D23B7 /* V4AccountLoanCategoryTests.swift */; };
 		8E8DCA24CD7DC4B823E143EF /* RegistryButtonStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 160037D6CF92ACE4B2B4798E /* RegistryButtonStyle.swift */; };
 		8F835E8A19CE89617CE3E48E /* Infrastructure in Frameworks */ = {isa = PBXBuildFile; productRef = 34F1FED2418EBF6BE1F3D943 /* Infrastructure */; };
 		93C22886ACAF3F8CFA40026E /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 832E41B32E7279316790195C /* Theme.swift */; };
@@ -148,6 +150,7 @@
 		446CC5FB189B92D81797925D /* SchedulesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchedulesView.swift; sourceTree = "<group>"; };
 		462C188860A8BD9E0467EBBD /* EditorialComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorialComponents.swift; sourceTree = "<group>"; };
 		48D4EB5A611C5E02E0163305 /* SavingsGoalDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavingsGoalDetailView.swift; sourceTree = "<group>"; };
+		4B83615E0E5F0CD087349608 /* V4AccountLoanCategorySessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V4AccountLoanCategorySessionTests.swift; sourceTree = "<group>"; };
 		4E6B00653CAA2AFE8C7C680B /* BroFinanceTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = BroFinanceTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		4ECC4CACAB1A94EE20F2018B /* CategoryManagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategoryManagerView.swift; sourceTree = "<group>"; };
 		4F77E605F6C056D56084494F /* BalanceHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BalanceHistoryView.swift; sourceTree = "<group>"; };
@@ -183,6 +186,7 @@
 		94461AD2A9BD88830954B009 /* Wave2IntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Wave2IntegrationTests.swift; sourceTree = "<group>"; };
 		976FD34FA934728B745E63D7 /* TransactionRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransactionRow.swift; sourceTree = "<group>"; };
 		9A372CEB665219E1C75CCD28 /* AccountPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountPicker.swift; sourceTree = "<group>"; };
+		9BBB3170BB332549EA4D23B7 /* V4AccountLoanCategoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V4AccountLoanCategoryTests.swift; sourceTree = "<group>"; };
 		9E6CDA0F1A6170C6E0B2B14F /* CalculatorEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalculatorEngine.swift; sourceTree = "<group>"; };
 		9FE475FEE395931D166C1AB3 /* CalculatorEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalculatorEngineTests.swift; sourceTree = "<group>"; };
 		A3CFF5077C278DC799263BB0 /* FloatingAddButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingAddButton.swift; sourceTree = "<group>"; };
@@ -372,6 +376,7 @@
 				0EB78E990FD99BE929796BB2 /* LedgerSessionTests.swift */,
 				8763315B345E6AC10F06B947 /* SavingsGoalSessionTests.swift */,
 				F7C247EA9B4FC486C283CE25 /* ShortcutsSessionTests.swift */,
+				4B83615E0E5F0CD087349608 /* V4AccountLoanCategorySessionTests.swift */,
 				94461AD2A9BD88830954B009 /* Wave2IntegrationTests.swift */,
 			);
 			path = ApplicationTests;
@@ -537,6 +542,7 @@
 				23208D10A2337C06CEC27360 /* SavingsGoalTests.swift */,
 				F260AE4D5AEC982FB8847B4C /* ScheduleTests.swift */,
 				504D17A3F910DF3B775C09E3 /* ShortcutsDomainTests.swift */,
+				9BBB3170BB332549EA4D23B7 /* V4AccountLoanCategoryTests.swift */,
 			);
 			path = DomainTests;
 			sourceTree = "<group>";
@@ -782,6 +788,8 @@
 				255C7E6EAC0A155920C8089D /* ShortcutsSessionTests.swift in Sources */,
 				22BCC71AC713DF72463ACE2A /* SplitDraftTests.swift in Sources */,
 				38DE7248B8C18FEDB770BBF6 /* StyleDebugStoreTests.swift in Sources */,
+				1C27DB044EEDF333FC99A6D5 /* V4AccountLoanCategorySessionTests.swift in Sources */,
+				8DB1BB41411AF5E03B5DA456 /* V4AccountLoanCategoryTests.swift in Sources */,
 				771F62A51AEB3FAB0FAE8E2B /* Wave2IntegrationTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

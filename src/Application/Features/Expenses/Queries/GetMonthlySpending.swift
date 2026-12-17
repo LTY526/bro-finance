@@ -78,7 +78,15 @@ public extension Ledger {
             case .income:
                 income += Int128(convert(purchase.total, from: sourceCurrency, to: currencyCode))
             case .transfer:
-                break
+                switch transferAccountingEffect(for: purchase) {
+                case .neutral:
+                    break
+                case .expense(_, let baseAmount):
+                    paid += Int128(baseAmount)
+                    spent += Int128(baseAmount)
+                case .income(let baseAmount):
+                    income += Int128(baseAmount)
+                }
             }
         }
         return MonthSummary(
