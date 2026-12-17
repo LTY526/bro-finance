@@ -451,9 +451,10 @@ struct PurchaseRow: View {
                     title: Text(item.title),
                     subtitle: Text("\(date) · \(detail)")
                         .accessibilityLabel(Text(privacy.hideBalances && !item.shares.isEmpty ? "\(date) · Hidden amount split" : "\(date) · \(detail)")),
-                    amount: privacy.amountText(formatted),
+                    amount: privacy.amountText("-\(formatted)"),
                     systemImage: CategoryCatalog.icon(for: item.category, in: model.ledger, kind: item.kind)
                 )
+                .registryTone(.negative)
                 if item.isUncategorized {
                     uncategorizedBadge
                 }
@@ -473,12 +474,32 @@ struct PurchaseRow: View {
             }
         case .transfer:
             let destination = item.destinationAccountID.map(model.accountName) ?? "Unknown"
-            TransactionRow(
-                title: Text(item.title),
-                subtitle: Text("\(date) · \(model.accountName(item.accountID)) → \(destination)"),
-                amount: privacy.amountText(formatted),
-                systemImage: "arrow.left.arrow.right"
-            )
+            let effect = model.ledger.transferAccountingEffect(for: item)
+            switch effect {
+            case .expense(let category, _):
+                TransactionRow(
+                    title: Text(item.title),
+                    subtitle: Text("\(date) · \(model.accountName(item.accountID)) → \(destination) · \(category)"),
+                    amount: privacy.amountText("-\(formatted)"),
+                    systemImage: CategoryCatalog.icon(for: category, in: model.ledger, kind: .expense)
+                )
+                .registryTone(.negative)
+            case .income:
+                TransactionRow(
+                    title: Text(item.title),
+                    subtitle: Text("\(date) · \(model.accountName(item.accountID)) → \(destination)"),
+                    amount: privacy.amountText("+\(formatted)"),
+                    systemImage: "arrow.left.arrow.right"
+                )
+                .registryTone(.positive)
+            case .neutral:
+                TransactionRow(
+                    title: Text(item.title),
+                    subtitle: Text("\(date) · \(model.accountName(item.accountID)) → \(destination)"),
+                    amount: privacy.amountText(formatted),
+                    systemImage: "arrow.left.arrow.right"
+                )
+            }
         }
     }
 
