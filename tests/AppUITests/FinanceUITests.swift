@@ -19,6 +19,7 @@ final class FinanceUITests: XCTestCase {
         let toggle = app.buttons["home.privacyToggle"]
         let row = app.buttons["home.expense.0"]
         XCTAssertTrue(row.waitForExistence(timeout: 4))
+        XCTAssertTrue(row.label.contains("-$100.00"), row.label)
         XCTAssertEqual(spent.label, "$100.00")
         toggle.tap()
         // VoiceOver replaces the visible •••• mask with a spoken label.
@@ -30,7 +31,7 @@ final class FinanceUITests: XCTestCase {
 
         app.tabBars.buttons["Settings"].tap()
         let clear = app.buttons["settings.clearTransactions"]
-        if !clear.isHittable { app.swipeUp() }
+        reveal(clear)
         clear.tap()
         app.alerts.buttons["settings.clearTransactionsConfirm"].firstMatch.tap()
         app.tabBars.buttons["Home"].tap()
@@ -38,8 +39,10 @@ final class FinanceUITests: XCTestCase {
         XCTAssertEqual(spent.label, "$0.00")
         XCTAssertFalse(row.exists)
         app.tabBars.buttons["Accounts"].tap()
-        for name in ["Bank", "Wallet", "Cash", "Card"] {
-            XCTAssertTrue(app.buttons["accounts.\(name)"].waitForExistence(timeout: 3))
+        for name in ["Cash", "Bank", "Wallet", "Card"] {
+            let accountButton = app.buttons["accounts.\(name)"]
+            reveal(accountButton)
+            XCTAssertTrue(accountButton.waitForExistence(timeout: 3))
         }
         XCTAssertTrue(app.buttons["accounts.Card"].label.contains("$0.00"))
     }
@@ -242,6 +245,32 @@ extension FinanceUITests {
         app.buttons[option].tap()
     }
 
+    private func reveal(_ element: XCUIElement, maxSwipes: Int = 4, up: Bool = true) {
+        for _ in 0..<maxSwipes where !element.exists || !element.isHittable {
+            if up {
+                app.swipeUp()
+            } else {
+                app.swipeDown()
+            }
+        }
+    }
+
+    private func setToggle(_ toggle: XCUIElement, on: Bool) {
+        let expected = on ? "1" : "0"
+        XCTAssertTrue(toggle.waitForExistence(timeout: 3))
+        if (toggle.value as? String) == expected { return }
+        let innerSwitch = toggle.switches.firstMatch
+        if innerSwitch.exists {
+            innerSwitch.tap()
+        } else {
+            toggle.tap()
+        }
+        if (toggle.value as? String) != expected {
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        }
+        XCTAssertEqual(toggle.value as? String, expected)
+    }
+
     private func attach(_ name: String) {
         let image = XCTAttachment(screenshot: app.screenshot())
         image.name = name
@@ -364,10 +393,13 @@ extension FinanceUITests {
         ).firstMatch
         XCTAssertTrue(auditRow.waitForExistence(timeout: 3))
         for _ in 0..<3 where !app.buttons["detail.delete"].isHittable { app.swipeUp() }
+        XCTAssertTrue(app.descendants(matching: .any)["detail.metadataCard"].firstMatch.exists)
         XCTAssertTrue(app.buttons["detail.delete"].exists)
         XCTAssertFalse(app.buttons["detail.delete"].isEnabled)
         XCTAssertTrue(app.buttons["detail.delete"].label.contains("Undo repayments first"))
-        app.buttons["detail.undo.3"].tap()
+        let undo3 = app.buttons["detail.undo.3"]
+        reveal(undo3, up: false)
+        undo3.tap()
         app.alerts.buttons["detail.undoConfirm"].firstMatch.tap()
         XCTAssertTrue(app.buttons["detail.undo.3"].waitForNonExistence(timeout: 3))
         app.tabBars.buttons["Home"].tap()
@@ -458,7 +490,9 @@ extension FinanceUITests {
         XCTAssertTrue(app.buttons["home.expense.0"].label.contains("$100.00"))
         XCTAssertEqual(app.staticTexts["home.owed"].label, "$36.75")
         app.buttons["home.expense.0"].tap()
-        app.buttons["detail.delete"].tap()
+        let deleteButton = app.buttons["detail.delete"]
+        reveal(deleteButton)
+        deleteButton.tap()
         app.alerts.buttons["detail.deleteConfirm"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 4))
         XCTAssertEqual(app.staticTexts["home.spent"].label, "$0.00")
@@ -655,21 +689,26 @@ extension FinanceUITests {
             choose("account.type", kind)
             field("account.opening", opening)
             app.buttons["account.save"].tap()
-            XCTAssertTrue(app.buttons["accounts.\(name)"].waitForExistence(timeout: 3))
+            let created = app.buttons["accounts.\(name)"]
+            reveal(created)
+            XCTAssertTrue(created.waitForExistence(timeout: 3))
         }
 
         let summary = app.descendants(matching: .any)["accounts.summary"].firstMatch
+        reveal(summary, up: false)
         XCTAssertTrue(summary.waitForExistence(timeout: 3))
         for text in ["Net worth", "$375.00", "Available", "$0.00", "Debt", "$125.00"] {
             XCTAssertTrue(summary.label.contains(text), summary.label)
         }
         let portfolio = app.buttons["accounts.Portfolio"]
-        if !portfolio.isHittable { app.swipeUp() }
+        reveal(portfolio)
         portfolio.swipeLeft()
         app.buttons["accounts.archive.Portfolio"].tap()
-        XCTAssertTrue(app.staticTexts["Archived"].waitForExistence(timeout: 3))
+        let archivedHeader = app.staticTexts["Archived"]
+        reveal(archivedHeader)
+        XCTAssertTrue(archivedHeader.waitForExistence(timeout: 3))
         XCTAssertTrue(portfolio.exists)
-        app.swipeDown()
+        reveal(summary, up: false)
         XCTAssertTrue(summary.label.contains("$375.00"))
 
         app.tabBars.buttons["Home"].tap()
@@ -688,6 +727,8 @@ extension FinanceUITests {
         field("account.opening", "123.45")
         app.buttons["account.save"].tap()
         let card = app.buttons["accounts.Travel"]
+        reveal(card)
+        XCTAssertTrue(card.waitForExistence(timeout: 3))
         XCTAssertTrue(card.label.contains("$123.45"))
         XCTAssertTrue(card.label.contains("Amount owed"))
         card.tap()
@@ -697,7 +738,10 @@ extension FinanceUITests {
         app.terminate()
         app.launch()
         app.tabBars.buttons["Accounts"].tap()
-        XCTAssertTrue(app.buttons["accounts.Business"].label.contains("$123.45"))
+        let business = app.buttons["accounts.Business"]
+        reveal(business)
+        XCTAssertTrue(business.waitForExistence(timeout: 3))
+        XCTAssertTrue(business.label.contains("$123.45"))
         XCTAssertFalse(app.buttons["accounts.Travel"].exists)
     }
 
@@ -1302,6 +1346,7 @@ extension FinanceUITests {
         // Navigate back to Accounts -> Card -> tap Account Hero Card -> Card History.
         app.navigationBars.buttons.element(boundBy: 0).tap()
         let cardRow = app.buttons["accounts.Card"]
+        reveal(cardRow)
         XCTAssertTrue(cardRow.waitForExistence(timeout: 4))
         cardRow.tap()
         let accountHero = app.buttons["account.hero"]
@@ -1375,14 +1420,14 @@ extension FinanceUITests {
         XCTAssertFalse(uncategorizedChip.isSelected)
     }
 
-    func testBackupSectionAndV020VersionFooter() {
+    func testBackupSectionAndVersionFooter() {
         launch()
         let settings = app.tabBars.buttons["Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 6))
         settings.tap()
 
         let exportButton = app.buttons["settings.exportBackup"]
-        for _ in 0..<4 where !exportButton.exists || !exportButton.isHittable { app.swipeUp() }
+        reveal(exportButton, maxSwipes: 5)
         XCTAssertTrue(exportButton.waitForExistence(timeout: 4))
         XCTAssertEqual(exportButton.label, "Export Backup")
 
@@ -1394,9 +1439,9 @@ extension FinanceUITests {
         XCTAssertEqual(restoreButton.label, "Restore Backup")
 
         let footer = app.staticTexts["settings.versionFooter"]
-        for _ in 0..<4 where !footer.exists || !footer.isHittable { app.swipeUp() }
+        reveal(footer, maxSwipes: 5)
         XCTAssertTrue(footer.waitForExistence(timeout: 3))
-        XCTAssertEqual(footer.label, "bro-finance v0.3.0 (build 8)")
+        XCTAssertEqual(footer.label, "bro-finance v0.4.0 (build 9)")
     }
 }
 
@@ -1477,5 +1522,286 @@ extension FinanceUITests {
         let sgdBank = app.buttons["accounts.SGD Bank"]
         XCTAssertTrue(sgdBank.waitForExistence(timeout: 3))
         XCTAssertTrue(sgdBank.label.contains("45.00"), sgdBank.label)
+    }
+}
+
+extension FinanceUITests {
+    func testV4CreditCardLoanSyncRateAndGroupedAccounts() {
+        launch()
+        app.tabBars.buttons["Accounts"].tap()
+
+        // 1. Configure Credit Card limit and due date rule (auto-enables statement day).
+        let cardRow = app.buttons["accounts.Card"]
+        reveal(cardRow)
+        XCTAssertTrue(cardRow.waitForExistence(timeout: 4))
+        cardRow.tap()
+        app.buttons["account.edit"].tap()
+
+        let limitField = app.textFields["account.cc.limit"]
+        reveal(limitField)
+        XCTAssertTrue(limitField.waitForExistence(timeout: 3))
+        field("account.cc.limit", "5000")
+
+        let dueModePicker = app.buttons["account.cc.dueMode"]
+        reveal(dueModePicker)
+        choose("account.cc.dueMode", "Days after statement")
+        app.buttons["account.save"].tap()
+
+        let ccCard = app.descendants(matching: .any)["account.cc.card"].firstMatch
+        XCTAssertTrue(ccCard.waitForExistence(timeout: 4))
+        let limitMatch = NSPredicate(format: "label CONTAINS %@", "$5,000.00")
+        XCTAssertTrue(app.staticTexts.matching(limitMatch).firstMatch.waitForExistence(timeout: 3))
+        let dueMatch = NSPredicate(format: "label CONTAINS %@", "Next due date")
+        XCTAssertTrue(app.staticTexts.matching(dueMatch).firstMatch.waitForExistence(timeout: 3))
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        reveal(cardRow)
+        XCTAssertTrue(cardRow.waitForExistence(timeout: 3))
+        XCTAssertTrue(cardRow.label.contains("Available $5,000.00"), cardRow.label)
+
+        // 2. Create a Reducing-balance Loan excluded from totals, then Sync Balance & Update Rate.
+        app.buttons["accounts.add"].tap()
+        field("account.name", "Home Loan")
+        choose("account.type", "Loan")
+
+        let includeToggle = app.switches["account.includeInTotals"]
+        reveal(includeToggle)
+        setToggle(includeToggle, on: false)
+
+        let openingField = app.textFields["account.opening"]
+        reveal(openingField)
+        field("account.opening", "100000")
+        if app.buttons["keyboard.hide"].exists {
+            app.buttons["keyboard.hide"].tap()
+        }
+
+        let methodPicker = app.buttons["account.loan.method"]
+        reveal(methodPicker)
+        choose("account.loan.method", "Reducing balance (Mortgage / EIR)")
+
+        let principalField = app.textFields["account.loan.principal"]
+        reveal(principalField)
+        field("account.loan.principal", "100000")
+
+        let rateField = app.textFields["account.loan.rate"]
+        reveal(rateField)
+        field("account.loan.rate", "4.20")
+        app.buttons["account.save"].tap()
+
+        let summary = app.descendants(matching: .any)["accounts.summary"].firstMatch
+        reveal(summary, up: false)
+        XCTAssertTrue(summary.waitForExistence(timeout: 3))
+        XCTAssertFalse(summary.label.contains("$100,000.00"), summary.label)
+
+        let loanRow = app.buttons["accounts.Home Loan"]
+        reveal(loanRow, maxSwipes: 5)
+        XCTAssertTrue(loanRow.waitForExistence(timeout: 4))
+        XCTAssertTrue(loanRow.label.contains("Excluded from totals"), loanRow.label)
+        XCTAssertTrue(loanRow.label.contains("4.20%"), loanRow.label)
+        loanRow.tap()
+
+        XCTAssertTrue(app.descendants(matching: .any)["account.loan.card"].firstMatch.waitForExistence(timeout: 4))
+
+        let syncButton = app.buttons["loan.syncBalance"]
+        reveal(syncButton)
+        syncButton.tap()
+        XCTAssertTrue(app.textFields["loan.sync.amount"].waitForExistence(timeout: 3))
+        field("loan.sync.amount", "95000", replacing: true)
+        app.buttons["loan.sync.save"].tap()
+
+        let hero = app.buttons["account.hero"]
+        reveal(hero, up: false)
+        XCTAssertTrue(hero.waitForExistence(timeout: 4))
+        XCTAssertTrue(hero.label.contains("$95,000.00"), hero.label)
+
+        let updateRateButton = app.buttons["loan.updateRate"]
+        reveal(updateRateButton)
+        updateRateButton.tap()
+        XCTAssertTrue(app.textFields["loan.rate.value"].waitForExistence(timeout: 3))
+        field("loan.rate.value", "4.50", replacing: true)
+        app.buttons["loan.rate.save"].tap()
+
+        let updatedRate = NSPredicate(format: "label CONTAINS %@", "4.50%")
+        XCTAssertTrue(app.staticTexts.matching(updatedRate).firstMatch.waitForExistence(timeout: 4))
+
+        // 3. Open and save the grouped Accounts reorder sheet.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let reorderGroups = app.buttons["accounts.reorderGroups"]
+        XCTAssertTrue(reorderGroups.waitForExistence(timeout: 3))
+        reorderGroups.tap()
+        XCTAssertTrue(app.navigationBars["Reorder groups"].waitForExistence(timeout: 3))
+        let saveOrder = app.buttons["accounts.groupOrder.save"]
+        XCTAssertTrue(saveOrder.waitForExistence(timeout: 3))
+        saveOrder.tap()
+        XCTAssertTrue(saveOrder.waitForNonExistence(timeout: 3))
+    }
+
+    func testV4TransferAsExpenseAndDetailMetadataCard() {
+        launch()
+
+        // 1. Add a Savings account eligible for Transfer-as-Expense.
+        app.tabBars.buttons["Accounts"].tap()
+        app.buttons["accounts.add"].tap()
+        field("account.name", "Emergency")
+        choose("account.type", "Savings")
+        app.buttons["account.save"].tap()
+        let emergencyRow = app.buttons["accounts.Emergency"]
+        reveal(emergencyRow)
+        XCTAssertTrue(emergencyRow.waitForExistence(timeout: 3))
+
+        // 2. Enable Transfer-as-Expense in Settings -> Transfer-Expense Setting and choose Bills.
+        app.tabBars.buttons["Settings"].tap()
+        let transferExpenseRow = app.buttons["settings.transferExpense"]
+        XCTAssertTrue(transferExpenseRow.waitForExistence(timeout: 4))
+        transferExpenseRow.tap()
+
+        let emergencyToggle = app.switches["transferExpense.Emergency"]
+        setToggle(emergencyToggle, on: true)
+
+        let categoryPicker = app.buttons["transferExpense.category.Emergency"]
+        XCTAssertTrue(categoryPicker.waitForExistence(timeout: 3))
+        choose("transferExpense.category.Emergency", "Bills")
+
+        // 3. Record a $75.00 transfer from Bank to Emergency and verify Home + Detail metadata card.
+        app.tabBars.buttons["Home"].tap()
+        app.buttons["home.add"].tap()
+        let kindPicker = app.descendants(matching: .any)["expense.kind"]
+        XCTAssertTrue(kindPicker.waitForExistence(timeout: 3))
+        kindPicker.buttons["Transfer"].tap()
+        app.buttons["tray.field.from"].tap()
+        app.buttons["tray.account.Bank"].tap()
+        app.buttons["tray.account.Emergency"].tap()
+        enterAmount(75_00, note: "Monthly save")
+        app.buttons["expense.save"].tap()
+
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$75.00")
+
+        let row = app.buttons["home.expense.0"]
+        XCTAssertTrue(row.waitForExistence(timeout: 3))
+        XCTAssertTrue(row.label.contains("-$75.00"), row.label)
+        XCTAssertTrue(row.label.contains("Bills"), row.label)
+
+        row.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["detail.metadataCard"].firstMatch.waitForExistence(timeout: 3))
+        for expected in ["From, Bank", "To, Emergency", "Counted as, Expense · Bills"] {
+            let match = NSPredicate(format: "label CONTAINS %@", expected)
+            XCTAssertTrue(app.staticTexts.matching(match).firstMatch.waitForExistence(timeout: 3), expected)
+        }
+    }
+
+    func testV4DisableableCategoriesAndNonDestructiveDeletion() {
+        launch()
+
+        // 1. Log a $20.00 Food/Dinner expense and verify Home '-' prefix + Detail metadata card.
+        app.buttons["home.add"].tap()
+        enterDigits("2000")
+        app.buttons["tray.field.account"].tap()
+        app.buttons["tray.account.Wallet"].tap()
+        app.buttons["tray.category.Food"].tap()
+        app.buttons["tray.subcategory.Dinner"].tap()
+        app.buttons["expense.save"].tap()
+
+        let firstRow = app.buttons["home.expense.0"]
+        XCTAssertTrue(firstRow.waitForExistence(timeout: 3))
+        XCTAssertTrue(firstRow.label.contains("-$20.00"), firstRow.label)
+        firstRow.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["detail.metadataCard"].firstMatch.waitForExistence(timeout: 3))
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Food/Dinner")).firstMatch.waitForExistence(timeout: 3)
+        )
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        // 2. Disable parent category Apparel and subcategory Food/Breakfast, then verify both are hidden in entry tray.
+        app.tabBars.buttons["Settings"].tap()
+        app.buttons["settings.categories"].tap()
+
+        let apparelGroup = app.buttons["categories.group.Apparel"]
+        XCTAssertTrue(apparelGroup.waitForExistence(timeout: 3))
+        apparelGroup.tap()
+        setToggle(app.switches["categories.enabledToggle"], on: false)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(apparelGroup.waitForExistence(timeout: 3))
+        XCTAssertTrue(apparelGroup.label.contains("Hidden"), apparelGroup.label)
+
+        let foodGroup = app.buttons["categories.group.Food"]
+        XCTAssertTrue(foodGroup.waitForExistence(timeout: 3))
+        foodGroup.tap()
+
+        let breakfast = app.buttons["categories.child.Breakfast"]
+        XCTAssertTrue(breakfast.waitForExistence(timeout: 3))
+        breakfast.swipeLeft()
+        let hideButton = app.buttons["Hide"]
+        XCTAssertTrue(hideButton.waitForExistence(timeout: 3))
+        hideButton.tap()
+        XCTAssertTrue(hideButton.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(breakfast.label.contains("Hidden"), breakfast.label)
+
+        app.tabBars.buttons["Home"].tap()
+        app.buttons["home.add"].tap()
+        app.buttons["tray.field.category"].tap()
+        XCTAssertTrue(app.buttons["tray.category.Food"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["tray.category.Transportation"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["tray.category.Apparel"].exists)
+        app.buttons["tray.category.Food"].tap()
+        XCTAssertTrue(app.buttons["tray.subcategory.Dinner"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["tray.subcategory.Breakfast"].exists)
+        app.buttons["expense.cancel"].tap()
+
+        // 3. Delete Food/Dinner with default categories.keepHistory ON -> preserves Food/Dinner on history.
+        app.tabBars.buttons["Settings"].tap()
+        let dinnerChild = app.buttons["categories.child.Dinner"]
+        if !dinnerChild.exists {
+            if app.buttons["settings.categories"].exists {
+                app.buttons["settings.categories"].tap()
+            }
+            if app.buttons["categories.group.Food"].exists {
+                app.buttons["categories.group.Food"].tap()
+            }
+        }
+        XCTAssertTrue(dinnerChild.waitForExistence(timeout: 3))
+        dinnerChild.swipeLeft()
+        app.buttons["Delete"].tap()
+
+        let keepHistory = app.switches["categories.keepHistory"]
+        XCTAssertTrue(keepHistory.waitForExistence(timeout: 3))
+        XCTAssertEqual(keepHistory.value as? String, "1")
+        app.buttons["categories.confirmDelete"].tap()
+        XCTAssertTrue(dinnerChild.waitForNonExistence(timeout: 3))
+
+        app.tabBars.buttons["Home"].tap()
+        XCTAssertTrue(firstRow.waitForExistence(timeout: 3))
+        firstRow.tap()
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Food/Dinner")).firstMatch.waitForExistence(timeout: 3)
+        )
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        // 4. Record Food/Lunch and delete it with categories.keepHistory OFF -> reassigns to Food.
+        app.buttons["home.add"].tap()
+        enterDigits("1500")
+        app.buttons["tray.field.account"].tap()
+        app.buttons["tray.account.Wallet"].tap()
+        app.buttons["tray.category.Food"].tap()
+        app.buttons["tray.subcategory.Lunch"].tap()
+        app.buttons["expense.save"].tap()
+
+        app.tabBars.buttons["Settings"].tap()
+        let lunchChild = app.buttons["categories.child.Lunch"]
+        XCTAssertTrue(lunchChild.waitForExistence(timeout: 3))
+        lunchChild.swipeLeft()
+        app.buttons["Delete"].tap()
+
+        setToggle(app.switches["categories.keepHistory"], on: false)
+        XCTAssertTrue(app.buttons["categories.replacement"].waitForExistence(timeout: 3))
+        app.buttons["categories.confirmDelete"].tap()
+        XCTAssertTrue(lunchChild.waitForNonExistence(timeout: 3))
+
+        app.tabBars.buttons["Home"].tap()
+        XCTAssertTrue(firstRow.waitForExistence(timeout: 3))
+        firstRow.tap()
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label == %@", "Category, Food")).firstMatch.waitForExistence(timeout: 3)
+        )
     }
 }
