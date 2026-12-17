@@ -98,8 +98,9 @@ struct CreditCardLimitBar: View {
         let safeHeld = heldFraction.isFinite ? max(0, min(1 - safeUsed, heldFraction)) : 0
         GeometryReader { geo in
             let w = geo.size.width
+            let gap: CGFloat = (safeUsed > 0 && safeHeld > 0) ? 1 : 0
             let usedW = max(0, min(w, w * safeUsed))
-            let heldW = max(0, min(w - usedW, w * safeHeld))
+            let heldW = max(0, min(w - usedW - gap, w * safeHeld))
             ZStack(alignment: .leading) {
                 Capsule()
                     .fill(Color.secondary.opacity(0.16))
@@ -190,11 +191,14 @@ struct CreditCardDetailCard: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Color.financeAccent)
             } else {
+                let hasCycle = status.nextStatementDate != nil || status.nextDueDate != nil
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Credit card cycle & limit")
+                        Text(hasCycle ? "Credit limit" : "Credit card cycle & limit")
                             .font(.subheadline.weight(.medium))
-                        Text("Set your limit, statement day, and due date to track available credit.")
+                        Text(hasCycle
+                             ? "Set a credit limit to track available credit and utilization."
+                             : "Set your limit, statement day, and due date to track available credit.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -480,14 +484,14 @@ struct LoanBalanceSyncSheet: View {
     @Environment(\.dismiss) private var dismiss
     let account: Account
     let currentRemainingCents: Int64
-    @State private var balanceText: String
+    @State private var balanceText: String = ""
+    @State private var didPrefill = false
     @State private var errorMessage: String?
     @FocusState private var typingAmount: Bool
 
     init(account: Account, currentRemainingCents: Int64) {
         self.account = account
         self.currentRemainingCents = currentRemainingCents
-        _balanceText = State(initialValue: MoneyInput.edit(currentRemainingCents))
     }
 
     private var parsedBalance: Int64? {
@@ -553,6 +557,13 @@ struct LoanBalanceSyncSheet: View {
             } message: {
                 Text(errorMessage ?? "")
             }
+            .onAppear {
+                guard !didPrefill else { return }
+                didPrefill = true
+                if !privacy.hideBalances {
+                    balanceText = MoneyInput.edit(currentRemainingCents)
+                }
+            }
         }
         .tint(Color.financeAccent)
     }
@@ -572,7 +583,11 @@ struct LoanRateUpdateSheet: View {
     init(account: Account) {
         self.account = account
         let rate = account.loanConfig?.currentAnnualRate ?? 0
-        _rateText = State(initialValue: rate > 0 ? String(format: "%.2f", rate) : "")
+        _rateText = State(initialValue: rate > 0 ? Self.formatRate(rate) : "")
+    }
+
+    private static func formatRate(_ rate: Double) -> String {
+        rate.formatted(.number.precision(.fractionLength(2...3)).grouping(.never))
     }
 
     private var parsedRate: Double? {

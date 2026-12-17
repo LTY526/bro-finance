@@ -75,7 +75,9 @@ struct AccountDraft {
         loanMethod = loan?.interestMethod ?? .simple
         loanPrincipalText = (loan?.originalPrincipal ?? 0) > 0 ? MoneyInput.edit(loan!.originalPrincipal) : ""
         loanTenureMonths = loan?.tenureMonths ?? 60
-        let formattedRate = (loan?.currentAnnualRate ?? 0) > 0 ? String(format: "%.2f", loan!.currentAnnualRate) : ""
+        let formattedRate = (loan?.currentAnnualRate ?? 0) > 0
+            ? loan!.currentAnnualRate.formatted(.number.precision(.fractionLength(2...3)).grouping(.never))
+            : ""
         loanRateText = formattedRate
         initialLoanRateText = formattedRate
         overrideMonthlyPayment = loan?.monthlyPaymentOverride != nil
@@ -206,7 +208,8 @@ struct AccountDraft {
                       monthlyOverrideIsValid else { return nil }
                 var rateHistory = edited.loanConfig?.rateHistory ?? []
                 let effectiveAnnualRate: Double
-                if loanRateText == initialLoanRateText, let existing = edited.loanConfig {
+                if loanRateText.trimmingCharacters(in: .whitespacesAndNewlines) == initialLoanRateText,
+                   let existing = edited.loanConfig {
                     effectiveAnnualRate = existing.annualInterestRate
                 } else {
                     effectiveAnnualRate = rate
@@ -280,6 +283,17 @@ struct AccountEditor: View {
         hasReservedSavings ? AccountKind.allCases.filter(\.isLiquid) : AccountKind.allCases
     }
 
+    private func defaultEnabledExpenseCategory(for kind: AccountKind) -> String {
+        let enabled = CategoryCatalog.groups(for: .expense, in: model.ledger)
+            .filter { !$0.isDisabled }
+            .map(\.name)
+        let preferred = kind.defaultTransferExpenseCategory
+        if let match = enabled.first(where: { $0.caseInsensitiveCompare(preferred) == .orderedSame }) {
+            return match
+        }
+        return enabled.first ?? preferred
+    }
+
     private var expenseCategoryChoices: [String] {
         let enabled = CategoryCatalog.groups(for: .expense, in: model.ledger)
             .filter { !$0.isDisabled }
@@ -315,7 +329,7 @@ struct AccountEditor: View {
                             if next.supportsTransferAsExpense,
                                !draft.account.countTransfersAsExpense,
                                (draft.transferExpenseCategory.isEmpty || draft.transferExpenseCategory == old.defaultTransferExpenseCategory) {
-                                draft.transferExpenseCategory = next.defaultTransferExpenseCategory
+                                draft.transferExpenseCategory = defaultEnabledExpenseCategory(for: next)
                             }
                         }
                     }
@@ -333,18 +347,21 @@ struct AccountEditor: View {
                     Toggle("Include in totals", isOn: $draft.account.includeInTotals)
                         .accessibilityIdentifier("account.includeInTotals")
                 } footer: {
-                    if hasInvestmentValuations && isCurrencyLocked {
-                        Text("Type and currency are locked while this account has investment valuations.")
-                    } else if hasInvestmentValuations {
-                        Text("Type is locked while this account has investment valuations.")
-                    } else if hasReservedSavings && isCurrencyLocked {
-                        Text("Account type is limited to liquid accounts while funds are reserved in savings goals. Currency is locked while this account has activity.")
-                    } else if hasReservedSavings {
-                        Text("Account type is limited to liquid accounts while funds are reserved in savings goals.")
-                    } else if isCurrencyLocked {
-                        Text("Currency is locked while this account has transactions, repayments, schedules, savings goals or investment valuations.")
-                    } else if !draft.account.includeInTotals {
-                        Text("Excluded from Net worth, Available, and Debt totals on Accounts.")
+                    VStack(alignment: .leading, spacing: 4) {
+                        if hasInvestmentValuations && isCurrencyLocked {
+                            Text("Type and currency are locked while this account has investment valuations.")
+                        } else if hasInvestmentValuations {
+                            Text("Type is locked while this account has investment valuations.")
+                        } else if hasReservedSavings && isCurrencyLocked {
+                            Text("Account type is limited to liquid accounts while funds are reserved in savings goals. Currency is locked while this account has activity.")
+                        } else if hasReservedSavings {
+                            Text("Account type is limited to liquid accounts while funds are reserved in savings goals.")
+                        } else if isCurrencyLocked {
+                            Text("Currency is locked while this account has transactions, repayments, schedules, savings goals or investment valuations.")
+                        }
+                        if !draft.account.includeInTotals {
+                            Text("Excluded from Net worth, Available, and Debt totals on Accounts.")
+                        }
                     }
                 }
                 .listRowBackground(Color.financeCard)
@@ -697,6 +714,10 @@ struct AccountEditor: View {
         Section {
             Toggle("Count transfers in as expense", isOn: $draft.account.countTransfersAsExpense)
                 .accessibilityIdentifier("account.transferAsExpense")
+                .onChange(of: draft.account.countTransfersAsExpense) { _, enabled in
+                    guard enabled, draft.account.transferExpenseCategory == nil else { return }
+                    draft.transferExpenseCategory = defaultEnabledExpenseCategory(for: draft.account.kind)
+                }
             if draft.account.countTransfersAsExpense {
                 Picker("Expense category", selection: $draft.transferExpenseCategory) {
                     ForEach(expenseCategoryChoices, id: \.self) { name in

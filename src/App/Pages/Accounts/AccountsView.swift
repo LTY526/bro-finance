@@ -274,10 +274,22 @@ struct AccountsView: View {
         let gainColor: Color = totalGain > 0 ? positiveColor : (totalGain < 0 ? negativeColor : .secondary)
 
         var subtitleParts: [String] = []
-        if let inst = account.institution { subtitleParts.append(inst) }
-        subtitleParts.append(lastUpdated.map { "Updated \(InvestmentFormat.shortDate($0))" } ?? "Not updated yet")
-        if !account.includeInTotals { subtitleParts.append("Excl.") }
-        if account.countTransfersAsExpense { subtitleParts.append("Expense") }
+        var subtitleAccessibilityParts: [String] = []
+        if let inst = account.institution {
+            subtitleParts.append(inst)
+            subtitleAccessibilityParts.append(inst)
+        }
+        let updatedText = lastUpdated.map { "Updated \(InvestmentFormat.shortDate($0))" } ?? "Not updated yet"
+        subtitleParts.append(updatedText)
+        subtitleAccessibilityParts.append(updatedText)
+        if !account.includeInTotals {
+            subtitleParts.append("Excl.")
+            subtitleAccessibilityParts.append("Excluded from totals")
+        }
+        if account.countTransfersAsExpense {
+            subtitleParts.append("Expense")
+            subtitleAccessibilityParts.append("Transfers count as expense")
+        }
 
         let gainLabel: String = {
             guard investmentSummary?.latestValuation != nil else { return "No valuations" }
@@ -328,6 +340,7 @@ struct AccountsView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                        .accessibilityLabel(subtitleAccessibilityParts.joined(separator: ", "))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -382,19 +395,22 @@ struct AccountsView: View {
             metaAccessibilityParts.append(inst)
         }
         if item.reserved > 0 {
-            let formatted = MoneyInput.compactDisplay(item.reserved, currency: item.currencyCode)
-            metaParts.append("Reserved \(privacy.mask(formatted))")
-            metaAccessibilityParts.append("Reserved \(privacy.accessibilityAmount(formatted))")
+            let compact = MoneyInput.compactDisplay(item.reserved, currency: item.currencyCode)
+            let full = MoneyInput.display(item.reserved, currency: item.currencyCode)
+            metaParts.append("Reserved \(privacy.mask(compact))")
+            metaAccessibilityParts.append("Reserved \(privacy.accessibilityAmount(full))")
         }
         if let ccStatus {
             if let avail = ccStatus.availableLimitCents {
-                let formatted = MoneyInput.compactDisplay(avail, currency: item.currencyCode)
-                metaParts.append("Avail \(privacy.mask(formatted))")
-                metaAccessibilityParts.append("Available \(privacy.accessibilityAmount(formatted))")
+                let compact = MoneyInput.compactDisplay(avail, currency: item.currencyCode)
+                let full = MoneyInput.display(avail, currency: item.currencyCode)
+                metaParts.append("Avail \(privacy.mask(compact))")
+                metaAccessibilityParts.append("Available \(privacy.accessibilityAmount(full))")
             } else if ccStatus.heldInstallmentsCents > 0 {
-                let formatted = MoneyInput.compactDisplay(ccStatus.heldInstallmentsCents, currency: item.currencyCode)
-                metaParts.append("Held \(privacy.mask(formatted))")
-                metaAccessibilityParts.append("Held installments \(privacy.accessibilityAmount(formatted))")
+                let compact = MoneyInput.compactDisplay(ccStatus.heldInstallmentsCents, currency: item.currencyCode)
+                let full = MoneyInput.display(ccStatus.heldInstallmentsCents, currency: item.currencyCode)
+                metaParts.append("Held \(privacy.mask(compact))")
+                metaAccessibilityParts.append("Held installments \(privacy.accessibilityAmount(full))")
             }
             if let due = ccStatus.nextDueDate {
                 let dueStr = "Due \(due.formatted(.dateTime.day().month(.abbreviated)))"
@@ -470,6 +486,11 @@ struct AccountsView: View {
                             .foregroundStyle((item.owed > 0 || item.balance < 0) ? negativeColor : .primary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
+                            .accessibilityLabel(
+                                account.kind.isLiability
+                                    ? "\(item.label) \(privacy.accessibilityAmount(amountText))"
+                                    : privacy.accessibilityAmount(amountText)
+                            )
                         if item.isForeign {
                             privacy.amountText("≈ \(model.money(item.owed > 0 ? item.baseOwed : item.baseBalance))")
                                 .font(.caption2.monospacedDigit())
