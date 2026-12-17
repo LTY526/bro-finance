@@ -25,6 +25,10 @@ struct SettingsView: View {
                 .accessibilityIdentifier("settings.schedules")
                 .listRowBackground(Color.financeCard)
 
+            NavigationLink("Transfer-Expense Setting") { TransferExpenseSettingsView() }
+                .accessibilityIdentifier("settings.transferExpense")
+                .listRowBackground(Color.financeCard)
+
             NavigationLink {
                 CurrencySettingsView()
             } label: {
@@ -706,7 +710,7 @@ private struct BackupSection: View {
         } header: {
             Text("Data & Backup")
         } footer: {
-            Text("Exports include unmasked amounts. Keep these files private. Backups export as ZIP bundles with receipts; restore accepts ZIP or JSON backups.")
+            Text("Exports include unmasked amounts. Keep these files private. Backups export as ZIP bundles with receipts; restore accepts ZIP, JSON, or Money Manager (.mmbak) backups.")
         }
         .listRowBackground(Color.financeCard)
     }
@@ -724,7 +728,14 @@ private struct BackupPresentations: ViewModifier {
                 switch sheet {
                 case .importer:
                     DocumentImportPicker(
-                        contentTypes: [.zip, .json, .plainText, .data],
+                        contentTypes: [
+                            .zip,
+                            .json,
+                            .plainText,
+                            .data,
+                            UTType(filenameExtension: "mmbak") ?? .data,
+                            .item
+                        ],
                         onPick: { backup.handleImport($0) },
                         onCancel: { backup.sheet = nil }
                     )
