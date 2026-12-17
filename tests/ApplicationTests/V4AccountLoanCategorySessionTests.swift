@@ -522,7 +522,7 @@ struct V4LoanAutoInterestSessionTests {
     func updateLoanRateDoesNotRepricePastCycles() throws {
         let calendar = utcCalendar()
         let bank = Account(name: "Bank", kind: .bank, openingBalance: 5_000_000, currencyCode: "MYR")
-        let loan = accrualLoan(openingCents: -10_000_000, rate: 4.0, start: utcDate(2026, 5, 4), billingDay: 3)
+        let loan = accrualLoan(openingBalance: -10_000_000, startDate: utcDate(2026, 5, 4), billingDay: 3)
         let session = try LedgerSession(store: V4MemoryStore(Ledger(accounts: [bank, loan], currencyCode: "MYR")))
 
         let beforeUpdate = try #require(session.ledger.loanAccrualState(for: loan.id, asOf: utcDate(2026, 8, 3), calendar: calendar))

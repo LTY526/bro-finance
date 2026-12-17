@@ -766,10 +766,11 @@ struct V4LoanAutoInterestTests {
             interestAccrual: .dailyRest, interestBillingDay: 15
         )
         // Same-day overpayment: zero owed from day 1, zero capitalized interest
+        let sameDayFlow: [(date: Date, deltaCents: Int64)] = [(utcDate(2026, 1, 1), 1_200_000)]
         let sameDay = try #require(LoanCalculator.accrualState(
             config: baseConfig,
             openingBalanceCents: -1_000_000,
-            cashFlows: [(utcDate(2026, 1, 1), 1_200_000)],
+            cashFlows: sameDayFlow,
             asOf: utcDate(2026, 3, 1), calendar: utcCalendar()
         ))
         #expect(sameDay.billedPrincipalCents == 0)
@@ -777,10 +778,11 @@ struct V4LoanAutoInterestTests {
         #expect(sameDay.capitalizedEvents.isEmpty)
 
         // Next-day overpayment: day 1 accrues 137c (absorbed by +200,000c credit), Feb has 0 interest, owed stays 0
+        let nextDayFlow: [(date: Date, deltaCents: Int64)] = [(utcDate(2026, 1, 2), 1_200_000)]
         let nextDay = try #require(LoanCalculator.accrualState(
             config: baseConfig,
             openingBalanceCents: -1_000_000,
-            cashFlows: [(utcDate(2026, 1, 2), 1_200_000)],
+            cashFlows: nextDayFlow,
             asOf: utcDate(2026, 3, 1), calendar: utcCalendar()
         ))
         #expect(nextDay.billedPrincipalCents == 0)
