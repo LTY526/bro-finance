@@ -289,8 +289,8 @@ struct V4AccountLoanCategorySessionTests {
             accounts: [bank],
             purchases: [txnGroup, txnSub],
             currencyCode: "MYR",
-            budgets: [japanBudget],
-            categories: [food, japan, salary]
+            categories: [food, japan, salary],
+            budgets: [japanBudget]
         )
         let session = try LedgerSession(store: V4MemoryStore(initial))
 
