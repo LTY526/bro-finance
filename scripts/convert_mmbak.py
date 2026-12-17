@@ -333,7 +333,7 @@ def convert_mmbak(
     if not has_sqlite_magic_bytes(mmbak_path):
         raise ValueError(f"Not a valid SQLite 3 (.mmbak) file: {mmbak_path}")
 
-    conn = sqlite3.connect(f"file:{mmbak_path}?mode=ro", uri=True)
+    conn = sqlite3.connect(f"{mmbak_path.resolve().as_uri()}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     cur = conn.cursor()
 

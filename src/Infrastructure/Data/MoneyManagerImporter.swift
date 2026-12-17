@@ -942,7 +942,9 @@ public enum MoneyManagerImporter {
         }
         defer { sqlite3_finalize(stmt) }
         let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-        sqlite3_bind_text(stmt, 1, name, -1, transient)
+        guard sqlite3_bind_text(stmt, 1, name, -1, transient) == SQLITE_OK else {
+            throw LedgerBackupError.unreadable
+        }
         let rc = sqlite3_step(stmt)
         if rc == SQLITE_ROW { return true }
         if rc == SQLITE_DONE { return false }
