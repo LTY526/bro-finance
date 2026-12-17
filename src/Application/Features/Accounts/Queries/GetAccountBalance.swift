@@ -10,12 +10,15 @@ public extension Ledger {
                 total += Int128(item.gainCents)
             }
         }
+        if account.kind == .loan, let accrual = loanAccrualState(for: accountID) {
+            total -= Int128(accrual.totalCapitalizedInterestCents) + Int128(accrual.unbilledInterestCents)
+        }
         return Int64(clamping: total)
     }
 
     /// Reconstructs the exact balance for `accountID` as of `date` (inclusive),
     /// anchoring `openingBalance` at `effectiveStart = min(openedAt ?? .distantPast, earliestActivity ?? .distantFuture)`.
-    func balance(for accountID: UUID, asOf date: Date) -> Int64 {
+    func balance(for accountID: UUID, asOf date: Date, calendar: Calendar = .current) -> Int64 {
         guard let account = accounts.first(where: { $0.id == accountID }) else { return 0 }
         let start = effectiveStartDate(for: account)
         guard date >= start else { return 0 }
@@ -47,6 +50,9 @@ public extension Ledger {
             for item in resolvedInvestmentValuations(for: accountID) where item.valuation.date <= date {
                 total += Int128(item.gainCents)
             }
+        }
+        if account.kind == .loan, let accrual = loanAccrualState(for: accountID, asOf: date, calendar: calendar) {
+            total -= Int128(accrual.totalCapitalizedInterestCents) + Int128(accrual.unbilledInterestCents)
         }
         return Int64(clamping: total)
     }

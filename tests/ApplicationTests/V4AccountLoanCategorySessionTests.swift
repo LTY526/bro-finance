@@ -356,3 +356,243 @@ private extension Array {
         indices.contains(index) ? self[index] : nil
     }
 }
+
+@Suite("v4.1 Application — Loan auto-interest: Sync Balance idempotency, balances & Balance History parity")
+struct V4LoanAutoInterestSessionTests {
+    private func accrualLoan(
+        id: UUID = UUID(),
+        openingBalance: Int64 = -14_337_500,
+        startDate: Date = utcDate(2026, 5, 4),
+        accrual: LoanInterestAccrual = .dailyRest,
+        billingDay: Int? = 3
+    ) -> Account {
+        Account(
+            id: id,
+            name: "Mortgage",
+            kind: .loan,
+            openingBalance: openingBalance,
+            currencyCode: "MYR",
+            loanConfig: LoanConfig(
+                interestMethod: .reducingBalance,
+                originalPrincipal: 14_337_500,
+                tenureMonths: 420,
+                annualInterestRate: 4.25,
+                startDate: startDate,
+                interestAccrual: accrual,
+                interestBillingDay: billingDay
+            ),
+            openedAt: startDate
+        )
+    }
+
+    private func payment(from bank: Account, to loan: Account, cents: Int64, on date: Date) -> Purchase {
+        Purchase(
+            kind: .transfer,
+            title: "Instalment",
+            category: "Transfer",
+            accountID: bank.id,
+            destinationAccountID: loan.id,
+            total: cents,
+            date: date
+        )
+    }
+
+    @Test("Sync Balance re-anchors idempotently: exact target, zero unbilled, no double counting afterwards")
+    func syncBalanceReanchorsIdempotently() throws {
+        let calendar = utcCalendar()
+        let bank = Account(name: "Bank", kind: .bank, openingBalance: 5_000_000, currencyCode: "MYR")
+        let loan = accrualLoan()
+        let syncDate = utcDate(2026, 8, 20)
+        let earlyPayment = payment(from: bank, to: loan, cents: 65_700, on: utcDate(2026, 8, 10))
+        let sameDayPayment = payment(from: bank, to: loan, cents: 65_700, on: utcDate(2026, 8, 20, hour: 9))
+        let session = try LedgerSession(store: V4MemoryStore(
+            Ledger(accounts: [bank, loan], purchases: [earlyPayment, sameDayPayment], currencyCode: "MYR")
+        ))
+
+        // Sync on a non-billing day to a RM 130,000.00 statement balance.
+        try session.syncLoanBalance(accountID: loan.id, targetRemainingPrincipal: 13_000_000, asOf: syncDate)
+        #expect(session.ledger.balance(for: loan.id, asOf: syncDate) == -13_000_000)
+        let afterSync = try #require(session.ledger.loanAccrualState(for: loan.id, asOf: syncDate, calendar: calendar))
+        #expect(afterSync.unbilledDays == 0)
+        #expect(afterSync.unbilledInterestCents == 0)
+        #expect(afterSync.totalCapitalizedInterestCents == 0)
+        #expect(afterSync.capitalizedEvents.isEmpty)
+        #expect(afterSync.totalOutstandingCents == 13_000_000)
+        #expect(session.ledger.accounts.first(where: { $0.id == loan.id })?.loanConfig?.lastSyncedAt == syncDate)
+
+        // Syncing again to the same figure is a no-op on the anchor and the balance.
+        let openingAfterFirst = try #require(session.ledger.accounts.first(where: { $0.id == loan.id })?.openingBalance)
+        try session.syncLoanBalance(accountID: loan.id, targetRemainingPrincipal: 13_000_000, asOf: syncDate)
+        #expect(session.ledger.accounts.first(where: { $0.id == loan.id })?.openingBalance == openingAfterFirst)
+        #expect(session.ledger.balance(for: loan.id, asOf: syncDate) == -13_000_000)
+
+        // Five days later: Aug 20…24 accrue (5 days × RM 15.14), nothing is counted twice.
+        let aug25 = utcDate(2026, 8, 25)
+        let unbilled = try #require(session.ledger.loanAccrualState(for: loan.id, asOf: aug25, calendar: calendar))
+        #expect(unbilled.unbilledDays == 5)
+        #expect(unbilled.unbilledInterestCents == 7_568)
+        #expect(session.ledger.balance(for: loan.id, asOf: aug25) == -13_007_568)
+
+        // Billing day: the Aug 20 … Sep 3 cycle (15 days) is capitalized and the unbilled counter resets.
+        let sep3 = utcDate(2026, 9, 3)
+        let billed = try #require(session.ledger.loanAccrualState(for: loan.id, asOf: sep3, calendar: calendar))
+        #expect(billed.unbilledDays == 0)
+        #expect(billed.capitalizedEvents.map(\.capitalizedInterestCents) == [22_705])
+        #expect(session.ledger.balance(for: loan.id, asOf: sep3) == -13_022_705)
+
+        // A payment recorded after the sync reduces what is owed from its own day.
+        try session.savePurchase(payment(from: bank, to: loan, cents: 100_000, on: utcDate(2026, 8, 22)))
+        #expect(session.ledger.balance(for: loan.id, asOf: syncDate) == -13_000_000)
+        #expect(session.ledger.balance(for: loan.id, asOf: aug25) == -12_907_534)
+
+        // Re-syncing mid-cycle snaps to the new figure exactly and restarts accrual from that day.
+        try session.syncLoanBalance(accountID: loan.id, targetRemainingPrincipal: 12_900_000, asOf: aug25)
+        #expect(session.ledger.balance(for: loan.id, asOf: aug25) == -12_900_000)
+        let resynced = try #require(session.ledger.loanAccrualState(for: loan.id, asOf: aug25, calendar: calendar))
+        #expect(resynced.unbilledDays == 0)
+        #expect(resynced.unbilledInterestCents == 0)
+        #expect(resynced.anchorDate == aug25)
+    }
+
+    @Test("Loan summary and balance agree: remaining principal equals total outstanding including accrued interest")
+    func summaryAndBalanceIncludeAccruedInterest() throws {
+        let calendar = utcCalendar()
+        let bank = Account(name: "Bank", kind: .bank, openingBalance: 5_000_000, currencyCode: "MYR")
+        let loan = accrualLoan(openingBalance: -14_337_500)
+        let ledger = Ledger(
+            accounts: [bank, loan],
+            purchases: [payment(from: bank, to: loan, cents: 65_700, on: utcDate(2026, 6, 3))],
+            currencyCode: "MYR"
+        )
+        try ledger.validate()
+        let asOf = utcDate(2026, 6, 20)
+
+        let summary = try #require(ledger.loanSummary(for: loan.id, asOf: asOf, calendar: calendar))
+        let state = try #require(summary.accrualState)
+        #expect(state.totalCapitalizedInterestCents > 0)
+        #expect(state.unbilledInterestCents > 0)
+        #expect(summary.remainingPrincipal == state.totalOutstandingCents)
+        #expect(-ledger.balance(for: loan.id, asOf: asOf) == summary.remainingPrincipal)
+        #expect(ledger.cashFlowBalance(for: loan.id, through: asOf) == -14_337_500 + 65_700)
+
+        // Accrual off keeps the legacy cash-flow-only behaviour.
+        let manual = accrualLoan(accrual: .off, billingDay: nil)
+        let manualLedger = Ledger(accounts: [bank, manual], currencyCode: "MYR")
+        #expect(manualLedger.loanAccrualState(for: manual.id, asOf: asOf, calendar: calendar) == nil)
+        #expect(manualLedger.balance(for: manual.id, asOf: asOf) == -14_337_500)
+        #expect(manualLedger.loanSummary(for: manual.id, asOf: asOf, calendar: calendar)?.accrualState == nil)
+    }
+
+    @Test("Balance History debt points include capitalized interest and the current point matches the live balance")
+    func balanceHistoryParity() throws {
+        let calendar = utcCalendar()
+        let bank = Account(name: "Bank", kind: .bank, openingBalance: 5_000_000, currencyCode: "MYR", openedAt: utcDate(2026, 5, 4))
+        let loan = accrualLoan()
+        var purchases: [Purchase] = []
+        for month in [6, 7, 9, 10, 11, 12] {
+            purchases.append(payment(from: bank, to: loan, cents: 65_700, on: utcDate(2026, month, 3)))
+        }
+        purchases.append(payment(from: bank, to: loan, cents: 65_800, on: utcDate(2026, 8, 3)))
+        purchases.append(payment(from: bank, to: loan, cents: 65_700, on: utcDate(2026, 10, 2)))
+        purchases.append(payment(from: bank, to: loan, cents: 147_500, on: utcDate(2026, 7, 4)))
+        let ledger = Ledger(accounts: [bank, loan], purchases: purchases, currencyCode: "MYR")
+        try ledger.validate()
+        let asOf = utcDate(2026, 12, 17)
+
+        let series = ledger.balanceHistory(accountID: loan.id, granularity: .month, asOf: asOf, calendar: calendar)
+        let current = try #require(series.points[safe: series.currentPeriodIndex])
+        #expect(current.primaryValue == ledger.balance(for: loan.id, asOf: asOf, calendar: calendar))
+        #expect(current.primaryValue == -14_038_504) // includes RM 212.18 unbilled accrual
+
+        // Every prior month-end point matches balance(for:asOf:calendar:) to the exact cent (capitalized + unbilled).
+        for back in 1...6 {
+            let point = try #require(series.points[safe: series.currentPeriodIndex - back])
+            let pointEnd = point.interval.end.addingTimeInterval(-1)
+            #expect(point.primaryValue == ledger.balance(for: loan.id, asOf: pointEnd, calendar: calendar))
+        }
+
+        // Combined Net Worth / Debt use the same live total outstanding.
+        let aggregate = ledger.balanceHistory(accountID: nil, granularity: .month, asOf: asOf, calendar: calendar)
+        let aggregateCurrent = try #require(aggregate.points[safe: aggregate.currentPeriodIndex])
+        #expect(aggregateCurrent.value(for: .debt) == 14_038_504)
+        #expect(aggregateCurrent.primaryValue == ledger.balance(for: bank.id, asOf: asOf, calendar: calendar) + ledger.balance(for: loan.id, asOf: asOf, calendar: calendar))
+    }
+
+    @Test("updateLoanRate seeds baseline rate so prior daily-rest cycles are never repriced retroactively")
+    func updateLoanRateDoesNotRepricePastCycles() throws {
+        let calendar = utcCalendar()
+        let bank = Account(name: "Bank", kind: .bank, openingBalance: 5_000_000, currencyCode: "MYR")
+        let loan = accrualLoan(openingBalance: -10_000_000, startDate: utcDate(2026, 5, 4), billingDay: 3)
+        let session = try LedgerSession(store: V4MemoryStore(Ledger(accounts: [bank, loan], currencyCode: "MYR")))
+
+        let beforeUpdate = try #require(session.ledger.loanAccrualState(for: loan.id, asOf: utcDate(2026, 8, 3), calendar: calendar))
+        let junChargeBefore = try #require(beforeUpdate.capitalizedEvents.first?.capitalizedInterestCents)
+        let julChargeBefore = try #require(beforeUpdate.capitalizedEvents.dropFirst().first?.capitalizedInterestCents)
+
+        // Apply an OPR rate hike effective 2026-07-15 via session.updateLoanRate
+        try session.updateLoanRate(accountID: loan.id, newRate: 5.0, effectiveDate: utcDate(2026, 7, 15), note: "OPR +100bps")
+
+        let afterUpdate = try #require(session.ledger.loanAccrualState(for: loan.id, asOf: utcDate(2026, 8, 3), calendar: calendar))
+        // Jun & Jul cycles (before Jul 15) MUST remain identical!
+        #expect(afterUpdate.capitalizedEvents[0].capitalizedInterestCents == junChargeBefore)
+        #expect(afterUpdate.capitalizedEvents[1].capitalizedInterestCents == julChargeBefore)
+        // Aug 3 cycle (Jul 4..14 @ 4.0%, Jul 15..Aug 3 @ 5.0%) MUST be strictly higher than before!
+        #expect(afterUpdate.capitalizedEvents[2].capitalizedInterestCents > beforeUpdate.capitalizedEvents[2].capitalizedInterestCents)
+    }
+
+    @Test("Live balance(for:) matches loanSummary and the Balance History current point for a now-relative loan")
+    func liveBalanceParityAtNow() throws {
+        let now = Date.now
+        let start = Calendar.current.date(byAdding: .day, value: -45, to: now) ?? now
+        let billingDay = Calendar.current.component(.day, from: Calendar.current.date(byAdding: .day, value: -10, to: now) ?? now)
+        let loan = Account(
+            name: "Mortgage",
+            kind: .loan,
+            openingBalance: -5_000_000,
+            currencyCode: "MYR",
+            loanConfig: LoanConfig(
+                interestMethod: .reducingBalance,
+                originalPrincipal: 5_000_000,
+                tenureMonths: 120,
+                annualInterestRate: 3.65,
+                startDate: start,
+                interestAccrual: .dailyRest,
+                interestBillingDay: billingDay
+            ),
+            openedAt: start
+        )
+        let ledger = Ledger(accounts: [loan], currencyCode: "MYR")
+        try ledger.validate()
+        let summary = try #require(ledger.loanSummary(for: loan.id))
+        let state = try #require(summary.accrualState)
+        #expect(state.totalCapitalizedInterestCents + state.unbilledInterestCents > 0)
+        #expect(ledger.balance(for: loan.id) == -summary.remainingPrincipal)
+        let series = ledger.balanceHistory(accountID: loan.id, granularity: .month)
+        let current = try #require(series.points[safe: series.currentPeriodIndex])
+        #expect(current.primaryValue == ledger.balance(for: loan.id))
+    }
+
+    @Test("Saving a non-reducing loan strips auto-interest; the ledger rejects accrual on simple / flat-rate configs")
+    func saveStripsAccrualOutsideReducingBalance() throws {
+        let flat = Account(
+            name: "Car Loan",
+            kind: .loan,
+            openingBalance: -3_000_000,
+            currencyCode: "MYR",
+            loanConfig: LoanConfig(
+                interestMethod: .flatRate, originalPrincipal: 3_000_000, tenureMonths: 60,
+                annualInterestRate: 3.0, interestAccrual: .dailyRest, interestBillingDay: 5
+            )
+        )
+        let session = try LedgerSession(store: V4MemoryStore(Ledger(currencyCode: "MYR")))
+        try session.saveAccount(flat)
+        let saved = try #require(session.ledger.accounts.first(where: { $0.id == flat.id })?.loanConfig)
+        #expect(saved.interestAccrual == .off)
+        #expect(saved.interestBillingDay == nil)
+        try session.ledger.validate()
+
+        #expect(throws: LedgerError.self) {
+            try Ledger(accounts: [flat], currencyCode: "MYR").validate()
+        }
+    }
+}

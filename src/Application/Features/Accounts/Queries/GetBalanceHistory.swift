@@ -382,6 +382,28 @@ public extension Ledger {
                 ))
             }
         }
+        for account in scopedAccounts where account.kind == .loan {
+            guard let config = account.loanConfig, config.interestAccrual != .off else { continue }
+            var previousTotalInterest: Int128 = 0
+            for interval in intervals {
+                let pointDate = min(interval.end.addingTimeInterval(-1), now)
+                let totalInterest: Int128
+                if let accrual = loanAccrualState(for: account.id, asOf: pointDate, calendar: calendar) {
+                    totalInterest = Int128(accrual.totalCapitalizedInterestCents) + Int128(accrual.unbilledInterestCents)
+                } else {
+                    totalInterest = 0
+                }
+                let delta = totalInterest - previousTotalInterest
+                if delta != 0 {
+                    balanceDeltas.append(BalanceDelta(
+                        date: pointDate,
+                        accountID: account.id,
+                        delta: -delta
+                    ))
+                    previousTotalInterest = totalInterest
+                }
+            }
+        }
         balanceDeltas.sort { $0.date < $1.date }
 
         // 4. Build chronological reserve deltas across active and closed goals.

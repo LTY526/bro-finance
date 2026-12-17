@@ -28,13 +28,16 @@ struct AccountDraft {
     // Loan config
     var loanMethod: LoanInterestMethod
     var loanPrincipalText: String
-    var loanTenureMonths: Int
+    var loanTenureText: String
     var loanRateText: String
     var overrideMonthlyPayment: Bool
     var monthlyPaymentText: String
     var paidInstallments: Int
     var hasLoanStartDate: Bool
     var loanStartDate: Date
+    var loanInterestAccrual: LoanInterestAccrual
+    var loanBillingDay: Int
+    var hasChosenLoanBillingDay: Bool
     private let initialLoanRateText: String
 
     // Transfer-as-expense
@@ -74,7 +77,7 @@ struct AccountDraft {
         let loan = acct.loanConfig
         loanMethod = loan?.interestMethod ?? .simple
         loanPrincipalText = (loan?.originalPrincipal ?? 0) > 0 ? MoneyInput.edit(loan!.originalPrincipal) : ""
-        loanTenureMonths = loan?.tenureMonths ?? 60
+        loanTenureText = String(loan?.tenureMonths ?? 60)
         let formattedRate = (loan?.currentAnnualRate ?? 0) > 0
             ? loan!.currentAnnualRate.formatted(.number.precision(.fractionLength(2...3)).grouping(.never))
             : ""
@@ -85,6 +88,9 @@ struct AccountDraft {
         paidInstallments = loan?.paidInstallments ?? 0
         hasLoanStartDate = loan?.startDate != nil
         loanStartDate = loan?.startDate ?? .now
+        loanInterestAccrual = loan?.interestMethod == .reducingBalance ? (loan?.interestAccrual ?? .off) : .off
+        loanBillingDay = loan?.interestBillingDay ?? Self.dayBefore(loan?.startDate ?? .now)
+        hasChosenLoanBillingDay = loan?.interestBillingDay != nil
 
         transferExpenseCategory = acct.effectiveTransferExpenseCategory
     }
@@ -115,6 +121,25 @@ struct AccountDraft {
         return (1...Ledger.maxMoneyCents).contains(principal)
     }
 
+    var parsedLoanTenure: Int? {
+        let trimmed = loanTenureText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let months = Int(trimmed), (1...600).contains(months) else { return nil }
+        return months
+    }
+
+    /// Calendar day (1...31) before `date`'s day-of-month; wraps day 1 to 31 (month end).
+    static func dayBefore(_ date: Date, calendar: Calendar = .current) -> Int {
+        let day = calendar.component(.day, from: date)
+        return day > 1 ? day - 1 : 31
+    }
+
+    mutating func applyDefaultAccrualSetup() {
+        if !hasLoanStartDate { hasLoanStartDate = true }
+        if !hasChosenLoanBillingDay {
+            loanBillingDay = Self.dayBefore(loanStartDate)
+        }
+    }
+
     var parsedLoanRate: Double? {
         let trimmed = loanRateText.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: ",", with: ".")
@@ -141,10 +166,10 @@ struct AccountDraft {
               loanMethod != .simple,
               loanPrincipalIsValid,
               let principal = parsedLoanPrincipal,
-              let rate = parsedLoanRate else {
+              let rate = parsedLoanRate,
+              let clampedTenure = parsedLoanTenure else {
             return nil
         }
-        let clampedTenure = max(1, min(600, loanTenureMonths))
         let cfg = LoanConfig(
             interestMethod: loanMethod,
             originalPrincipal: principal,
@@ -205,20 +230,26 @@ struct AccountDraft {
                 guard loanPrincipalIsValid,
                       let principal = parsedLoanPrincipal,
                       let rate = parsedLoanRate,
+                      let clampedTenure = parsedLoanTenure,
                       monthlyOverrideIsValid else { return nil }
                 var rateHistory = edited.loanConfig?.rateHistory ?? []
                 let effectiveAnnualRate: Double
+                let accrualEnabled = loanMethod == .reducingBalance && loanInterestAccrual != .off
                 if loanRateText.trimmingCharacters(in: .whitespacesAndNewlines) == initialLoanRateText,
                    let existing = edited.loanConfig {
                     effectiveAnnualRate = existing.annualInterestRate
                 } else {
                     effectiveAnnualRate = rate
-                    if !rateHistory.isEmpty {
+                    if rateHistory.isEmpty, accrualEnabled, let oldRate = edited.loanConfig?.annualInterestRate, oldRate > 0 {
+                        let baselineDate = min(loanStartDate, .now).addingTimeInterval(-1)
+                        rateHistory.append(LoanRateChange(effectiveDate: baselineDate, annualInterestRate: oldRate, note: "Initial rate"))
+                        rateHistory.append(LoanRateChange(effectiveDate: .now, annualInterestRate: rate))
+                    } else if !rateHistory.isEmpty {
                         rateHistory.append(LoanRateChange(effectiveDate: .now, annualInterestRate: rate))
                     }
                 }
-                let clampedTenure = max(1, min(600, loanTenureMonths))
                 let lastSynced = edited.loanConfig?.lastSyncedAt
+                let effectiveStartDate: Date? = (hasLoanStartDate || accrualEnabled) ? loanStartDate : nil
                 edited.loanConfig = LoanConfig(
                     interestMethod: loanMethod,
                     originalPrincipal: principal,
@@ -226,9 +257,11 @@ struct AccountDraft {
                     annualInterestRate: effectiveAnnualRate,
                     monthlyPaymentOverride: parsedMonthlyOverride,
                     paidInstallments: min(max(0, paidInstallments), clampedTenure),
-                    startDate: hasLoanStartDate ? loanStartDate : nil,
+                    startDate: effectiveStartDate,
                     rateHistory: rateHistory,
-                    lastSyncedAt: lastSynced
+                    lastSyncedAt: lastSynced,
+                    interestAccrual: accrualEnabled ? loanInterestAccrual : .off,
+                    interestBillingDay: accrualEnabled ? loanBillingDay : nil
                 )
             }
         } else {
@@ -614,13 +647,27 @@ struct AccountEditor: View {
                         .accessibilityIdentifier("account.loan.principal")
                 }
 
-                Stepper("Period: \(draft.loanTenureMonths) mo", value: $draft.loanTenureMonths, in: 1...600, step: 1)
-                    .accessibilityIdentifier("account.loan.tenure")
-                    .onChange(of: draft.loanTenureMonths) { _, next in
-                        if draft.paidInstallments > next {
-                            draft.paidInstallments = next
-                        }
+                HStack {
+                    Text("Period")
+                    if let badge = Self.tenureBadge(months: draft.parsedLoanTenure) {
+                        Text(badge)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
+                    Spacer()
+                    TextField("60", text: $draft.loanTenureText)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                        .monospacedDigit()
+                        .frame(maxWidth: 72)
+                        .accessibilityIdentifier("account.loan.tenure")
+                    Text("mo").foregroundStyle(.secondary)
+                }
+                .onChange(of: draft.loanTenureText) { _, _ in
+                    if let months = draft.parsedLoanTenure, draft.paidInstallments > months {
+                        draft.paidInstallments = months
+                    }
+                }
 
                 HStack {
                     Text("Annual interest rate")
@@ -663,12 +710,44 @@ struct AccountEditor: View {
                     }
                 }
 
-                Stepper("Instalments already paid: \(draft.paidInstallments)", value: $draft.paidInstallments, in: 0...max(1, draft.loanTenureMonths))
+                Stepper("Instalments already paid: \(draft.paidInstallments)", value: $draft.paidInstallments, in: 0...max(1, draft.parsedLoanTenure ?? 600))
                     .accessibilityIdentifier("account.loan.paid")
 
-                Toggle("Set start date", isOn: $draft.hasLoanStartDate)
-                if draft.hasLoanStartDate {
+                if draft.loanMethod == .reducingBalance && draft.loanInterestAccrual != .off {
                     DatePicker("Start date", selection: $draft.loanStartDate, displayedComponents: .date)
+                        .onChange(of: draft.loanStartDate) { _, newValue in
+                            if !draft.hasChosenLoanBillingDay {
+                                draft.loanBillingDay = AccountDraft.dayBefore(newValue)
+                            }
+                        }
+                } else {
+                    Toggle("Set start date", isOn: $draft.hasLoanStartDate)
+                    if draft.hasLoanStartDate {
+                        DatePicker("Start date", selection: $draft.loanStartDate, displayedComponents: .date)
+                    }
+                }
+
+                if draft.loanMethod == .reducingBalance {
+                    Picker("Auto-interest", selection: $draft.loanInterestAccrual) {
+                        ForEach(LoanInterestAccrual.allCases) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    .accessibilityIdentifier("account.loan.accrual")
+                    .onChange(of: draft.loanInterestAccrual) { oldValue, newValue in
+                        if oldValue == .off, newValue != .off {
+                            draft.applyDefaultAccrualSetup()
+                        }
+                    }
+
+                    if draft.loanInterestAccrual != .off {
+                        Picker("Billing day", selection: billingDayBinding) {
+                            ForEach(1...31, id: \.self) { day in
+                                Text(day == 31 ? "Day 31 (Month end)" : "Day \(day)").tag(day)
+                            }
+                        }
+                        .accessibilityIdentifier("account.loan.billingDay")
+                    }
                 }
             }
         } header: {
@@ -679,10 +758,30 @@ struct AccountEditor: View {
         .listRowBackground(Color.financeCard)
     }
 
+    private var billingDayBinding: Binding<Int> {
+        Binding(
+            get: { draft.loanBillingDay },
+            set: { day in
+                draft.loanBillingDay = day
+                draft.hasChosenLoanBillingDay = true
+            }
+        )
+    }
+
+    static func tenureBadge(months: Int?) -> String? {
+        guard let months, months >= 12 else { return nil }
+        let years = months / 12
+        let rest = months % 12
+        return rest == 0 ? "(\(years) yr)" : "(\(years) yr \(rest) mo)"
+    }
+
     @ViewBuilder
     private var loanFooter: some View {
         if draft.loanMethod != .simple {
-            if !draft.loanPrincipalIsValid {
+            if draft.parsedLoanTenure == nil {
+                Text("Enter a loan period between 1 and 600 months.")
+                    .foregroundStyle(.red)
+            } else if !draft.loanPrincipalIsValid {
                 Text(draft.loanPrincipalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                      ? "Enter a positive original loan amount to calculate instalments."
                      : "Enter a positive loan amount within the supported range.")
@@ -698,7 +797,14 @@ struct AccountEditor: View {
                 case .simple:
                     EmptyView()
                 case .reducingBalance:
-                    Text("Calculates monthly interest on remaining principal. You can update the rate anytime (e.g. OPR changes) or sync directly to your bank statement balance.")
+                    switch draft.loanInterestAccrual {
+                    case .off:
+                        Text("Calculates monthly interest on remaining principal. You can update the rate anytime (e.g. OPR changes) or sync directly to your bank statement balance.")
+                    case .dailyRest:
+                        Text("Interest accrues every day on the outstanding balance (rate ÷ 365) and is added to the loan on the billing day. Payments reduce the balance the day they are recorded. Accrual runs from the start date or your last Sync Balance.")
+                    case .monthlyRest:
+                        Text("Interest is charged once a month on the outstanding balance (rate ÷ 12) and added to the loan on the billing day. Accrual runs from the start date or your last Sync Balance.")
+                    }
                 case .flatRate:
                     Text("Calculates fixed flat interest and Rule of 78 principal/interest allocation for legacy hire-purchase car loans.")
                 }

@@ -123,6 +123,30 @@ public struct LoanRateChange: Identifiable, Codable, Sendable, Equatable {
     }
 }
 
+public enum LoanInterestAccrual: String, Codable, CaseIterable, Identifiable, Sendable, Equatable {
+    case off
+    case dailyRest
+    case monthlyRest
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .off: "Off (manual sync)"
+        case .dailyRest: "Daily rest (÷ 365)"
+        case .monthlyRest: "Monthly rest (÷ 12)"
+        }
+    }
+
+    public var shortLabel: String? {
+        switch self {
+        case .off: nil
+        case .dailyRest: "Daily rest"
+        case .monthlyRest: "Monthly rest"
+        }
+    }
+}
+
 public struct LoanConfig: Codable, Sendable, Equatable {
     public var interestMethod: LoanInterestMethod
     public var originalPrincipal: Int64
@@ -133,6 +157,14 @@ public struct LoanConfig: Codable, Sendable, Equatable {
     public var startDate: Date?
     public var rateHistory: [LoanRateChange]
     public var lastSyncedAt: Date?
+    public var interestAccrual: LoanInterestAccrual
+    public var interestBillingDay: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case interestMethod, originalPrincipal, tenureMonths, annualInterestRate
+        case monthlyPaymentOverride, paidInstallments, startDate, rateHistory, lastSyncedAt
+        case interestAccrual, interestBillingDay
+    }
 
     public init(
         interestMethod: LoanInterestMethod = .simple,
@@ -143,7 +175,9 @@ public struct LoanConfig: Codable, Sendable, Equatable {
         paidInstallments: Int = 0,
         startDate: Date? = nil,
         rateHistory: [LoanRateChange] = [],
-        lastSyncedAt: Date? = nil
+        lastSyncedAt: Date? = nil,
+        interestAccrual: LoanInterestAccrual = .off,
+        interestBillingDay: Int? = nil
     ) {
         self.interestMethod = interestMethod
         self.originalPrincipal = originalPrincipal
@@ -154,6 +188,23 @@ public struct LoanConfig: Codable, Sendable, Equatable {
         self.startDate = startDate
         self.rateHistory = rateHistory
         self.lastSyncedAt = lastSyncedAt
+        self.interestAccrual = interestAccrual
+        self.interestBillingDay = interestBillingDay
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        interestMethod = try container.decode(LoanInterestMethod.self, forKey: .interestMethod)
+        originalPrincipal = try container.decode(Int64.self, forKey: .originalPrincipal)
+        tenureMonths = try container.decode(Int.self, forKey: .tenureMonths)
+        annualInterestRate = try container.decode(Double.self, forKey: .annualInterestRate)
+        monthlyPaymentOverride = try container.decodeIfPresent(Int64.self, forKey: .monthlyPaymentOverride)
+        paidInstallments = try container.decode(Int.self, forKey: .paidInstallments)
+        startDate = try container.decodeIfPresent(Date.self, forKey: .startDate)
+        rateHistory = try container.decode([LoanRateChange].self, forKey: .rateHistory)
+        lastSyncedAt = try container.decodeIfPresent(Date.self, forKey: .lastSyncedAt)
+        interestAccrual = try container.decodeIfPresent(LoanInterestAccrual.self, forKey: .interestAccrual) ?? .off
+        interestBillingDay = try container.decodeIfPresent(Int.self, forKey: .interestBillingDay)
     }
 
     public var currentAnnualRate: Double {
@@ -195,6 +246,22 @@ public struct LoanConfig: Codable, Sendable, Equatable {
         }
         if interestMethod != .simple, originalPrincipal <= 0 {
             throw LedgerError.invalid("Enter a positive loan amount for an amortizing or flat-rate loan.")
+        }
+        if let day = interestBillingDay {
+            guard (1...31).contains(day) else {
+                throw LedgerError.invalid("Choose a billing day between 1 and 31 for auto-interest.")
+            }
+        }
+        if interestAccrual != .off {
+            guard interestMethod == .reducingBalance else {
+                throw LedgerError.invalid("Auto-interest accrual is only available for reducing balance loans.")
+            }
+            guard interestBillingDay != nil else {
+                throw LedgerError.invalid("Choose a billing day between 1 and 31 for auto-interest.")
+            }
+            guard startDate != nil || lastSyncedAt != nil else {
+                throw LedgerError.invalid("Set a loan start date for auto-interest accrual.")
+            }
         }
         var rateIDs = Set<UUID>()
         for change in rateHistory {

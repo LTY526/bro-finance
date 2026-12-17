@@ -1445,7 +1445,7 @@ extension FinanceUITests {
         let footer = app.staticTexts["settings.versionFooter"]
         reveal(footer, maxSwipes: 5)
         XCTAssertTrue(footer.waitForExistence(timeout: 3))
-        XCTAssertEqual(footer.label, "bro-finance v0.4.0 (build 9)")
+        XCTAssertEqual(footer.label, "bro-finance v0.4.1 (build 10)")
     }
 }
 
@@ -1590,6 +1590,24 @@ extension FinanceUITests {
         let rateField = app.textFields["account.loan.rate"]
         reveal(rateField)
         field("account.loan.rate", "4.20")
+
+        // Typeable loan period (replaces the 1-step stepper) with a live years badge.
+        let tenureField = app.textFields["account.loan.tenure"]
+        reveal(tenureField)
+        XCTAssertTrue(tenureField.waitForExistence(timeout: 3))
+        XCTAssertEqual(tenureField.value as? String, "60")
+        field("account.loan.tenure", "420", replacing: true)
+        if app.buttons["keyboard.hide"].exists {
+            app.buttons["keyboard.hide"].tap()
+        }
+
+        // Daily-rest auto-interest reveals the billing day picker and enables a start date.
+        let accrualPicker = app.buttons["account.loan.accrual"]
+        reveal(accrualPicker)
+        choose("account.loan.accrual", "Daily rest (÷ 365)")
+        let billingDayPicker = app.buttons["account.loan.billingDay"]
+        reveal(billingDayPicker)
+        XCTAssertTrue(billingDayPicker.waitForExistence(timeout: 3))
         app.buttons["account.save"].tap()
 
         let summary = app.descendants(matching: .any)["accounts.summary"].firstMatch

@@ -529,3 +529,324 @@ struct V4AccountLoanCategoryTests {
         #expect(food.enabledSubcategories == ["Lunch", "Dinner"])
     }
 }
+
+private func isoDay(_ date: Date) -> String {
+    let parts = utcCalendar().dateComponents([.year, .month, .day], from: date)
+    return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+}
+
+@Suite("v4.1 Domain — Loan auto-interest accrual (daily rest ÷ 365, monthly rest ÷ 12)")
+struct V4LoanAutoInterestTests {
+    /// Anonymized daily-rest fixture: RM 143,375.00 @ 4.25% p.a., start 2026-05-04, billing day 3.
+    private func dailyRestConfig(lastSyncedAt: Date? = nil) -> LoanConfig {
+        LoanConfig(
+            interestMethod: .reducingBalance,
+            originalPrincipal: 14_337_500,
+            tenureMonths: 420,
+            annualInterestRate: 4.25,
+            startDate: utcDate(2026, 5, 4),
+            lastSyncedAt: lastSyncedAt,
+            interestAccrual: .dailyRest,
+            interestBillingDay: 3
+        )
+    }
+
+    /// Instalment of RM 657.00 on the billing day (same-day payment), an extra RM 657.00 on Oct 2 (double payment
+    /// across Oct 2 & Oct 3), RM 658.00 in August and a RM 1,475.00 part-prepayment on Jul 4.
+    private var dailyRestPayments: [(date: Date, deltaCents: Int64)] {
+        var flows: [(date: Date, deltaCents: Int64)] = []
+        for month in [6, 7, 9, 10, 11, 12] {
+            flows.append((utcDate(2026, month, 3), 65_700))
+        }
+        flows.append((utcDate(2026, 8, 3), 65_800))
+        flows.append((utcDate(2026, 10, 2), 65_700))
+        flows.append((utcDate(2026, 7, 4), 147_500))
+        return flows
+    }
+
+    @Test("Daily rest replays multi-payment cycles exactly (same-day payments, double payment Oct 2 & Oct 3) with 13-day unbilled accrual")
+    func dailyRestMultiPaymentRegression() throws {
+        let calendar = utcCalendar()
+        let state = try #require(LoanCalculator.accrualState(
+            config: dailyRestConfig(),
+            openingBalanceCents: -14_337_500,
+            cashFlows: dailyRestPayments,
+            asOf: utcDate(2026, 12, 17),
+            calendar: calendar
+        ))
+
+        let charges = state.capitalizedEvents.map { (isoDay($0.date), $0.capitalizedInterestCents) }
+        #expect(charges.map(\.0) == ["2026-06-03", "2026-07-03", "2026-08-03", "2026-09-03", "2026-10-03", "2026-11-03", "2026-12-03"])
+        #expect(charges.map(\.1) == [51_745, 50_027, 51_105, 51_052, 49_339, 50_703, 49_015])
+        // RM 511.05, RM 510.52, RM 507.03 and RM 490.15 cycle charges
+        #expect(Set(charges.map(\.1)).isSuperset(of: [51_105, 51_052, 50_703, 49_015]))
+
+        #expect(state.accrual == .dailyRest)
+        #expect(state.billingDay == 3)
+        #expect(state.unbilledDays == 13)
+        #expect(state.unbilledInterestCents == 21_218) // RM 212.18 over Dec 4 … Dec 16
+        #expect(state.totalCapitalizedInterestCents == 352_986)
+        #expect(state.billedPrincipalCents == 14_017_286)
+        #expect(state.totalOutstandingCents == 14_038_504)
+        #expect(isoDay(try #require(state.nextBillingDate)) == "2027-01-03")
+
+        // Summary: remaining principal equals total outstanding; next instalment interest uses the exact 31-day cycle.
+        let summary = LoanCalculator.calculate(
+            config: dailyRestConfig(),
+            currentBalanceCents: -state.totalOutstandingCents,
+            accrualState: state,
+            asOf: utcDate(2026, 12, 17),
+            calendar: calendar
+        )
+        #expect(summary.remainingPrincipal == 14_038_504)
+        #expect(summary.accrualState == state)
+        // 31-day Dec 3 → Jan 3 cycle on RM 140,172.86 billed principal ≈ RM 505.97
+        #expect(summary.nextPaymentInterest == 50_597)
+    }
+
+    @Test("Same-day payment reduces the balance before that day's interest; billing day charge includes the day itself")
+    func sameDayPaymentAppliesBeforeInterest() throws {
+        let calendar = utcCalendar()
+        let config = LoanConfig(
+            interestMethod: .reducingBalance,
+            originalPrincipal: 10_000_000,
+            tenureMonths: 120,
+            annualInterestRate: 3.65,
+            startDate: utcDate(2026, 1, 1),
+            interestAccrual: .dailyRest,
+            interestBillingDay: 10
+        )
+        // 3.65% / 365 = 0.01% per day: RM 100,000 → RM 10.00 a day.
+        let noPayment = try #require(LoanCalculator.accrualState(
+            config: config, openingBalanceCents: -10_000_000, cashFlows: [],
+            asOf: utcDate(2026, 1, 11), calendar: calendar
+        ))
+        // Jan 1 … Jan 10 inclusive = 10 days of RM 10.00
+        #expect(noPayment.capitalizedEvents.map(\.capitalizedInterestCents) == [10_000])
+        #expect(noPayment.billedPrincipalCents == 10_010_000)
+
+        let halfPayment: [(date: Date, deltaCents: Int64)] = [(utcDate(2026, 1, 10), 5_000_000)]
+        let withPayment = try #require(LoanCalculator.accrualState(
+            config: config, openingBalanceCents: -10_000_000,
+            cashFlows: halfPayment,
+            asOf: utcDate(2026, 1, 11), calendar: calendar
+        ))
+        // Jan 1 … Jan 9 at RM 10.00 (9 days) + Jan 10 on the reduced RM 50,000 balance (RM 5.00)
+        #expect(withPayment.capitalizedEvents.map(\.capitalizedInterestCents) == [9_500])
+        #expect(withPayment.billedPrincipalCents == 5_009_500)
+
+        // A fee on the loan (negative delta) increases what is owed.
+        let fee: [(date: Date, deltaCents: Int64)] = [(utcDate(2026, 1, 1), -100_000)]
+        let withFee = try #require(LoanCalculator.accrualState(
+            config: config, openingBalanceCents: -10_000_000,
+            cashFlows: fee,
+            asOf: utcDate(2026, 1, 2), calendar: calendar
+        ))
+        #expect(withFee.billedPrincipalCents == 10_100_000)
+        #expect(withFee.unbilledDays == 1)
+        #expect(withFee.unbilledInterestCents == 1_010)
+    }
+
+    @Test("Monthly rest charges balance × rate ÷ 12 on the billing day and clamps day 31 to month end")
+    func monthlyRestWithMonthEndBillingDay() throws {
+        let calendar = utcCalendar()
+        let config = LoanConfig(
+            interestMethod: .reducingBalance,
+            originalPrincipal: 10_000_000,
+            tenureMonths: 360,
+            annualInterestRate: 6.0,
+            startDate: utcDate(2026, 1, 15),
+            interestAccrual: .monthlyRest,
+            interestBillingDay: 31
+        )
+        let state = try #require(LoanCalculator.accrualState(
+            config: config, openingBalanceCents: -10_000_000, cashFlows: [],
+            asOf: utcDate(2026, 5, 1), calendar: calendar
+        ))
+        #expect(state.capitalizedEvents.map { isoDay($0.date) } == ["2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30"])
+        #expect(state.capitalizedEvents.map(\.capitalizedInterestCents) == [50_000, 50_250, 50_501, 50_754])
+        #expect(state.billedPrincipalCents == 10_201_505)
+        #expect(state.unbilledInterestCents == 0)
+        #expect(state.unbilledDays == 0)
+        #expect(state.totalOutstandingCents == 10_201_505)
+        #expect(isoDay(try #require(state.nextBillingDate)) == "2026-05-31")
+
+        // Leap-year February clamps to the 29th.
+        let leap = try #require(LoanCalculator.accrualState(
+            config: LoanConfig(
+                interestMethod: .reducingBalance, originalPrincipal: 10_000_000, tenureMonths: 360,
+                annualInterestRate: 6.0, startDate: utcDate(2028, 1, 15),
+                interestAccrual: .monthlyRest, interestBillingDay: 30
+            ),
+            openingBalanceCents: -10_000_000, cashFlows: [],
+            asOf: utcDate(2028, 3, 1), calendar: calendar
+        ))
+        #expect(leap.capitalizedEvents.map { isoDay($0.date) } == ["2028-01-30", "2028-02-29"])
+    }
+
+    @Test("Mid-month rate change (rateHistory) applies from its effective day in daily-rest accrual")
+    func rateChangeAffectsDailyRestOnEffectiveDay() throws {
+        let calendar = utcCalendar()
+        let config = LoanConfig(
+            interestMethod: .reducingBalance,
+            originalPrincipal: 10_000_000,
+            tenureMonths: 360,
+            annualInterestRate: 4.0,
+            startDate: utcDate(2026, 3, 1),
+            rateHistory: [LoanRateChange(effectiveDate: utcDate(2026, 3, 16, hour: 9), annualInterestRate: 5.0)],
+            interestAccrual: .dailyRest,
+            interestBillingDay: 31
+        )
+        let billed = try #require(LoanCalculator.accrualState(
+            config: config, openingBalanceCents: -10_000_000, cashFlows: [],
+            asOf: utcDate(2026, 4, 1), calendar: calendar
+        ))
+        // 15 days @ 4% (Mar 1…15) + 16 days @ 5% (Mar 16…31) on RM 100,000.00
+        #expect(billed.capitalizedEvents.map(\.capitalizedInterestCents) == [38_356])
+        #expect(billed.billedPrincipalCents == 10_038_356)
+
+        let midCycle = try #require(LoanCalculator.accrualState(
+            config: config, openingBalanceCents: -10_000_000, cashFlows: [],
+            asOf: utcDate(2026, 3, 20), calendar: calendar
+        ))
+        // Mar 1…19: 15 days @ 4% + 4 days @ 5%
+        #expect(midCycle.unbilledDays == 19)
+        #expect(midCycle.unbilledInterestCents == 21_918)
+    }
+
+    @Test("accrualState is nil unless reducing balance, accrual on, billing day valid and as-of is not before the anchor")
+    func accrualStateGuards() {
+        let calendar = utcCalendar()
+        let asOf = utcDate(2026, 6, 1)
+        func state(_ config: LoanConfig, asOf: Date = asOf) -> LoanAccrualState? {
+            LoanCalculator.accrualState(config: config, openingBalanceCents: -1_000_000, cashFlows: [], asOf: asOf, calendar: calendar)
+        }
+        let base = LoanConfig(
+            interestMethod: .reducingBalance, originalPrincipal: 1_000_000, tenureMonths: 12,
+            annualInterestRate: 4, startDate: utcDate(2026, 5, 1),
+            interestAccrual: .dailyRest, interestBillingDay: 5
+        )
+        #expect(state(base) != nil)
+
+        var off = base
+        off.interestAccrual = .off
+        #expect(state(off) == nil)
+
+        var flat = base
+        flat.interestMethod = .flatRate
+        #expect(state(flat) == nil)
+
+        var noDay = base
+        noDay.interestBillingDay = nil
+        #expect(state(noDay) == nil)
+
+        var badDay = base
+        badDay.interestBillingDay = 32
+        #expect(state(badDay) == nil)
+
+        var noAnchor = base
+        noAnchor.startDate = nil
+        #expect(state(noAnchor) == nil)
+        noAnchor.lastSyncedAt = utcDate(2026, 5, 20)
+        #expect(state(noAnchor) != nil)
+
+        #expect(state(base, asOf: utcDate(2026, 4, 30)) == nil)
+
+        // Accrual state keeps `calculate` consistent without accrual: nil state → monthly-average next interest.
+        let plain = LoanCalculator.calculate(config: off, currentBalanceCents: -1_200_000, asOf: asOf, calendar: calendar)
+        #expect(plain.accrualState == nil)
+        #expect(plain.nextPaymentInterest == 4_000)
+    }
+
+    @Test("Overpaid loans preserve credit, never go negative, and stop accruing interest")
+    func overpaidLoanAccruesNothing() throws {
+        let baseConfig = LoanConfig(
+            interestMethod: .reducingBalance, originalPrincipal: 1_000_000, tenureMonths: 12,
+            annualInterestRate: 5, startDate: utcDate(2026, 1, 1),
+            interestAccrual: .dailyRest, interestBillingDay: 15
+        )
+        // Same-day overpayment: zero owed from day 1, zero capitalized interest
+        let sameDayFlow: [(date: Date, deltaCents: Int64)] = [(utcDate(2026, 1, 1), 1_200_000)]
+        let sameDay = try #require(LoanCalculator.accrualState(
+            config: baseConfig,
+            openingBalanceCents: -1_000_000,
+            cashFlows: sameDayFlow,
+            asOf: utcDate(2026, 3, 1), calendar: utcCalendar()
+        ))
+        #expect(sameDay.billedPrincipalCents == 0)
+        #expect(sameDay.totalOutstandingCents == 0)
+        #expect(sameDay.capitalizedEvents.isEmpty)
+
+        // Next-day overpayment: day 1 accrues 137c (absorbed by +200,000c credit), Feb has 0 interest, owed stays 0
+        let nextDayFlow: [(date: Date, deltaCents: Int64)] = [(utcDate(2026, 1, 2), 1_200_000)]
+        let nextDay = try #require(LoanCalculator.accrualState(
+            config: baseConfig,
+            openingBalanceCents: -1_000_000,
+            cashFlows: nextDayFlow,
+            asOf: utcDate(2026, 3, 1), calendar: utcCalendar()
+        ))
+        #expect(nextDay.billedPrincipalCents == 0)
+        #expect(nextDay.totalOutstandingCents == 0)
+        #expect(nextDay.capitalizedEvents.count == 1)
+        #expect(nextDay.capitalizedEvents.first?.capitalizedInterestCents == 137)
+    }
+
+    @Test("v0.4.0 LoanConfig JSON without interestAccrual / interestBillingDay decodes with accrual off")
+    func backwardCompatibleLoanConfigDecode() throws {
+        let legacyJSON = """
+        {
+          "interestMethod": "reducingBalance",
+          "originalPrincipal": 10000000,
+          "tenureMonths": 360,
+          "annualInterestRate": 4.2,
+          "paidInstallments": 3,
+          "rateHistory": []
+        }
+        """
+        let decoded = try JSONDecoder().decode(LoanConfig.self, from: Data(legacyJSON.utf8))
+        #expect(decoded.interestAccrual == .off)
+        #expect(decoded.interestBillingDay == nil)
+        #expect(decoded.paidInstallments == 3)
+        try decoded.validate()
+
+        var upgraded = decoded
+        upgraded.interestAccrual = .monthlyRest
+        upgraded.interestBillingDay = 31
+        let roundTripped = try JSONDecoder().decode(LoanConfig.self, from: JSONEncoder().encode(upgraded))
+        #expect(roundTripped == upgraded)
+        #expect(roundTripped.interestAccrual == .monthlyRest)
+        #expect(roundTripped.interestBillingDay == 31)
+
+        #expect(LoanInterestAccrual.off.shortLabel == nil)
+        #expect(LoanInterestAccrual.dailyRest.shortLabel == "Daily rest")
+        #expect(LoanInterestAccrual.monthlyRest.shortLabel == "Monthly rest")
+        #expect(LoanInterestAccrual.allCases.map(\.title) == ["Off (manual sync)", "Daily rest (÷ 365)", "Monthly rest (÷ 12)"])
+    }
+
+    @Test("Validation rejects accrual on simple / flat-rate loans, missing anchor dates, and missing or out-of-range billing days")
+    func accrualValidation() throws {
+        func config(
+            _ method: LoanInterestMethod,
+            _ accrual: LoanInterestAccrual,
+            day: Int?,
+            startDate: Date? = utcDate(2026, 1, 1)
+        ) -> LoanConfig {
+            LoanConfig(
+                interestMethod: method, originalPrincipal: 1_000_000, tenureMonths: 12,
+                annualInterestRate: 4, startDate: startDate,
+                interestAccrual: accrual, interestBillingDay: day
+            )
+        }
+        try config(.reducingBalance, .dailyRest, day: 31).validate()
+        try config(.reducingBalance, .monthlyRest, day: 1).validate()
+        try config(.reducingBalance, .off, day: nil, startDate: nil).validate()
+
+        #expect(throws: LedgerError.self) { try config(.simple, .dailyRest, day: 5).validate() }
+        #expect(throws: LedgerError.self) { try config(.flatRate, .monthlyRest, day: 5).validate() }
+        #expect(throws: LedgerError.self) { try config(.reducingBalance, .dailyRest, day: nil).validate() }
+        #expect(throws: LedgerError.self) { try config(.reducingBalance, .dailyRest, day: 0).validate() }
+        #expect(throws: LedgerError.self) { try config(.reducingBalance, .monthlyRest, day: 32).validate() }
+        #expect(throws: LedgerError.self) { try config(.reducingBalance, .off, day: 40).validate() }
+        #expect(throws: LedgerError.self) { try config(.reducingBalance, .dailyRest, day: 3, startDate: nil).validate() }
+    }
+}
