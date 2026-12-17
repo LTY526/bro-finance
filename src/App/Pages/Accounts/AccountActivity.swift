@@ -202,13 +202,22 @@ struct AccountBalance: Identifiable {
     var displayAmount: Int64 { owed > 0 ? owed : balance }
 }
 
+struct AccountGroupSection: Identifiable {
+    let kind: AccountKind
+    let items: [AccountBalance]
+    let subtotalBaseCents: Int64
+    var id: AccountKind { kind }
+}
+
 struct AccountSummary {
     let balances: [AccountBalance]
     let archivedBalances: [AccountBalance]
+    let groupedSections: [AccountGroupSection]
     let net: Int64?
     let available: Int64?
     let reserved: Int64?
     let debt: Int64?
+    let totalHeldInstallments: Int64
 
     var standardBalances: [AccountBalance] {
         balances.filter { $0.account.kind != .investment }
@@ -220,15 +229,26 @@ struct AccountSummary {
 
     init(_ ledger: Ledger) {
         let visible = ledger.visibleAccounts.map { AccountBalance($0, in: ledger) }
-        balances = visible.filter { !$0.account.isArchived }
+        let activeBalances = visible.filter { !$0.account.isArchived }
+        balances = activeBalances
         archivedBalances = visible.filter { $0.account.isArchived }
-        net = Int64(exactly: visible.reduce(Int128(0)) { $0 + Int128($1.baseBalance) })
-        available = Int64(exactly: visible.reduce(Int128(0)) {
+        groupedSections = ledger.accountGroupOrder.compactMap { kind in
+            let items = activeBalances.filter { $0.account.kind == kind }
+            guard !items.isEmpty else { return nil }
+            let subtotal = Int64(clamping: items.reduce(Int128(0)) { partial, item in
+                partial + (item.account.includeInTotals ? Int128(item.baseBalance) : 0)
+            })
+            return AccountGroupSection(kind: kind, items: items, subtotalBaseCents: subtotal)
+        }
+        let included = visible.filter(\.account.includeInTotals)
+        net = Int64(exactly: included.reduce(Int128(0)) { $0 + Int128($1.baseBalance) })
+        available = Int64(exactly: included.reduce(Int128(0)) {
             $0 + ($1.account.kind.isLiquid ? Int128($1.baseAvailable) : 0)
         })
-        reserved = Int64(exactly: visible.reduce(Int128(0)) {
+        reserved = Int64(exactly: included.reduce(Int128(0)) {
             $0 + ($1.account.kind.isLiquid ? Int128($1.baseReserved) : 0)
         })
-        debt = Int64(exactly: visible.reduce(Int128(0)) { $0 + Int128($1.baseOwed) })
+        debt = Int64(exactly: included.reduce(Int128(0)) { $0 + Int128($1.baseOwed) })
+        totalHeldInstallments = ledger.totalHeldInstallmentsInBaseCurrency()
     }
 }
