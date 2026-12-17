@@ -9,6 +9,7 @@ struct AccountsView: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.colorScheme) private var scheme
     @State private var adding = false
+    @State private var showingGroupReorder = false
     @State private var showingNetWorthHistory = false
     @State private var pendingDelete: Account?
     @State private var accountError: String?
@@ -26,11 +27,12 @@ struct AccountsView: View {
         let portfolio = model.investmentsPortfolioSummary(calendar: calendar)
         List {
             heroSection(summary: summary)
-            if !summary.standardBalances.isEmpty {
-                standardAccountsSection(summary: summary)
-            }
-            if !summary.investmentBalances.isEmpty {
-                investmentsSection(summary: summary, portfolio: portfolio)
+            ForEach(summary.groupedSections) { group in
+                if group.kind == .investment {
+                    investmentsSection(group: group, summary: summary, portfolio: portfolio)
+                } else {
+                    accountGroupSection(group: group, summary: summary)
+                }
             }
             if !summary.archivedBalances.isEmpty {
                 archivedSection(summary: summary)
@@ -52,12 +54,25 @@ struct AccountsView: View {
             BalanceHistoryView(accountID: nil)
         }
         .toolbar {
-            if summary.standardBalances.count > 1 || summary.investmentBalances.count > 1 {
-                EditButton()
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if summary.groupedSections.count > 1 {
+                    Button {
+                        showingGroupReorder = true
+                    } label: {
+                        Label("Reorder groups", systemImage: "arrow.up.arrow.down")
+                    }
+                    .accessibilityIdentifier("accounts.reorderGroups")
+                }
+                if summary.groupedSections.contains(where: { $0.items.count > 1 }) {
+                    EditButton()
+                }
             }
         }
         .sheet(isPresented: $adding) {
             AccountEditor(account: nil, defaultCurrency: model.currencyCode)
+        }
+        .sheet(isPresented: $showingGroupReorder) {
+            AccountGroupOrderSheet(currentOrder: model.ledger.accountGroupOrder)
         }
         .alert("Delete account?", isPresented: Binding(
             get: { pendingDelete != nil },
@@ -106,6 +121,20 @@ struct AccountsView: View {
                     }
                     metric("Debt", summary.debt)
                 }
+                if summary.totalHeldInstallments > 0 {
+                    HStack(spacing: 4) {
+                        Image(systemName: "calendar.badge.clock")
+                            .font(.caption2)
+                            .accessibilityHidden(true)
+                        Text("Pending card installments:")
+                            .font(.caption2.weight(.medium))
+                        privacy.amountText(model.money(summary.totalHeldInstallments))
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                    }
+                    .foregroundStyle(.white.opacity(0.78))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                }
             }
         }
         .buttonStyle(.plain)
@@ -115,29 +144,48 @@ struct AccountsView: View {
         .listRowBackground(Color.clear)
     }
 
-    private func standardAccountsSection(summary: AccountSummary) -> some View {
-        Section("Accounts") {
-            ForEach(summary.standardBalances) { item in
-                accountRow(item)
+    private func accountGroupSection(group: AccountGroupSection, summary: AccountSummary) -> some View {
+        Section {
+            ForEach(group.items) { item in
+                compactAccountRow(item)
             }
             .onMove { source, destination in
-                moveStandardAccounts(from: source, to: destination, summary: summary)
+                moveAccounts(in: group.kind, from: source, to: destination, summary: summary)
             }
+        } header: {
+            groupHeader(group: group)
         }
         .listRowBackground(Color.financeCard)
     }
 
-    private func investmentsSection(summary: AccountSummary, portfolio: InvestmentsPortfolioSummary) -> some View {
-        Section("Investments") {
+    private func investmentsSection(group: AccountGroupSection, summary: AccountSummary, portfolio: InvestmentsPortfolioSummary) -> some View {
+        Section {
             portfolioSummaryRow(portfolio)
-            ForEach(summary.investmentBalances) { item in
+            ForEach(group.items) { item in
                 investmentAccountRow(item, investmentSummary: portfolio.accountSummaries[item.id])
             }
             .onMove { source, destination in
-                moveInvestmentAccounts(from: source, to: destination, summary: summary)
+                moveAccounts(in: .investment, from: source, to: destination, summary: summary)
             }
+        } header: {
+            groupHeader(group: group)
         }
         .listRowBackground(Color.financeCard)
+    }
+
+    private func groupHeader(group: AccountGroupSection) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(group.kind.pluralTitle)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .textCase(.uppercase)
+            Spacer()
+            privacy.amountText(model.money(group.subtotalBaseCents))
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .textCase(nil)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func archivedSection(summary: AccountSummary) -> some View {
@@ -225,11 +273,11 @@ struct AccountsView: View {
         let lastUpdated = investmentSummary?.latestValuation?.valuation.date
         let gainColor: Color = totalGain > 0 ? positiveColor : (totalGain < 0 ? negativeColor : .secondary)
 
-        let subtitleParts: [String] = [
-            account.institution,
-            account.last4.map { "···\($0)" },
-            lastUpdated.map { "Updated \(InvestmentFormat.shortDate($0))" } ?? "Not updated yet"
-        ].compactMap { $0 }
+        var subtitleParts: [String] = []
+        if let inst = account.institution { subtitleParts.append(inst) }
+        subtitleParts.append(lastUpdated.map { "Updated \(InvestmentFormat.shortDate($0))" } ?? "Not updated yet")
+        if !account.includeInTotals { subtitleParts.append("Excl.") }
+        if account.countTransfersAsExpense { subtitleParts.append("Expense") }
 
         let gainLabel: String = {
             guard investmentSummary?.latestValuation != nil else { return "No valuations" }
@@ -255,17 +303,26 @@ struct AccountsView: View {
             HStack(spacing: 12) {
                 Image(systemName: account.kind.icon)
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
+                    .foregroundStyle(account.includeInTotals ? Color.financeAccent : .secondary)
                     .frame(width: 40, height: 40)
-                    .background(Color.financeAccent.opacity(0.12), in: Circle())
+                    .background((account.includeInTotals ? Color.financeAccent : Color.secondary).opacity(0.12), in: Circle())
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(account.name)
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Text(account.name)
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        if let last4 = account.last4 {
+                            Text("···\(last4)")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+                    }
                     Text(subtitleParts.joined(separator: " · "))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -313,32 +370,136 @@ struct AccountsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func accountRow(_ item: AccountBalance) -> some View {
+    private func compactAccountRow(_ item: AccountBalance) -> some View {
         let account = item.account
-        let type = account.kind.isLiability ? item.label : account.kind.title
-        let details = [type, account.institution].compactMap { $0 }.joined(separator: " · ")
-        let ending = account.last4.map { " ···\($0)" } ?? ""
-        let reservedSuffix = item.reserved > 0
-            ? " · Reserved \(privacy.mask(MoneyInput.display(item.reserved, currency: item.currencyCode)))"
-            : ""
-        let accessibleReservedSuffix = item.reserved > 0
-            ? " · Reserved \(privacy.accessibilityAmount(MoneyInput.display(item.reserved, currency: item.currencyCode)))"
-            : ""
+        let ccStatus = account.kind == .creditCard ? model.ledger.creditCardStatus(for: account.id, calendar: calendar) : nil
+        let loanSummary = account.kind == .loan ? model.ledger.loanSummary(for: account.id, calendar: calendar) : nil
+
+        var metaParts: [String] = []
+        var metaAccessibilityParts: [String] = []
+        if let inst = account.institution {
+            metaParts.append(inst)
+            metaAccessibilityParts.append(inst)
+        }
+        if item.reserved > 0 {
+            let formatted = MoneyInput.compactDisplay(item.reserved, currency: item.currencyCode)
+            metaParts.append("Reserved \(privacy.mask(formatted))")
+            metaAccessibilityParts.append("Reserved \(privacy.accessibilityAmount(formatted))")
+        }
+        if let ccStatus {
+            if let avail = ccStatus.availableLimitCents {
+                let formatted = MoneyInput.compactDisplay(avail, currency: item.currencyCode)
+                metaParts.append("Avail \(privacy.mask(formatted))")
+                metaAccessibilityParts.append("Available \(privacy.accessibilityAmount(formatted))")
+            } else if ccStatus.heldInstallmentsCents > 0 {
+                let formatted = MoneyInput.compactDisplay(ccStatus.heldInstallmentsCents, currency: item.currencyCode)
+                metaParts.append("Held \(privacy.mask(formatted))")
+                metaAccessibilityParts.append("Held installments \(privacy.accessibilityAmount(formatted))")
+            }
+            if let due = ccStatus.nextDueDate {
+                let dueStr = "Due \(due.formatted(.dateTime.day().month(.abbreviated)))"
+                metaParts.append(dueStr)
+                metaAccessibilityParts.append(dueStr)
+            }
+        }
+        if let loanSummary, loanSummary.method != .simple {
+            let rateStr = String(format: "%.2f%%", loanSummary.currentAnnualRate)
+            metaParts.append(rateStr)
+            metaAccessibilityParts.append(rateStr)
+            if loanSummary.estimatedRemainingMonths > 0 {
+                let rem = loanSummary.estimatedRemainingMonths >= 24
+                    ? "\(loanSummary.estimatedRemainingMonths / 12)y left"
+                    : "\(loanSummary.estimatedRemainingMonths)m left"
+                metaParts.append(rem)
+                metaAccessibilityParts.append(rem)
+            }
+        }
+        if !account.includeInTotals {
+            metaParts.append("Excl.")
+            metaAccessibilityParts.append("Excluded from totals")
+        }
+        if account.countTransfersAsExpense {
+            metaParts.append("Expense")
+            metaAccessibilityParts.append("Transfers count as expense")
+        }
+
+        let amountText = MoneyInput.display(item.displayAmount, currency: item.currencyCode)
+
         return NavigationLink {
             AccountHistoryView(accountID: item.id)
         } label: {
-            TransactionRow(
-                title: Text(account.name),
-                subtitle: Text(details + ending + reservedSuffix)
-                    .accessibilityLabel(Text(details + ending + accessibleReservedSuffix)),
-                amount: privacy.amountText(MoneyInput.display(item.displayAmount, currency: item.currencyCode)),
-                systemImage: account.kind.icon
-            )
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 11) {
+                    Image(systemName: account.kind.icon)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(account.includeInTotals ? Color.financeAccent : .secondary)
+                        .frame(width: 32, height: 32)
+                        .background((account.includeInTotals ? Color.financeAccent : Color.secondary).opacity(0.12), in: Circle())
+                        .accessibilityHidden(true)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Text(account.name)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            if let last4 = account.last4 {
+                                Text("···\(last4)")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .fixedSize()
+                            }
+                        }
+                        if !metaParts.isEmpty {
+                            Text(metaParts.joined(separator: " · "))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                                .truncationMode(.tail)
+                                .accessibilityLabel(metaAccessibilityParts.joined(separator: ", "))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    VStack(alignment: .trailing, spacing: 1) {
+                        privacy.amountText(amountText)
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .foregroundStyle((item.owed > 0 || item.balance < 0) ? negativeColor : .primary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                        if item.isForeign {
+                            privacy.amountText("≈ \(model.money(item.owed > 0 ? item.baseOwed : item.baseBalance))")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+
+                if let ccStatus, ccStatus.creditLimit != nil {
+                    CreditCardLimitBar(
+                        usedFraction: ccStatus.usedFraction,
+                        heldFraction: ccStatus.heldFraction,
+                        height: 5
+                    )
+                    .padding(.leading, 43)
+                }
+            }
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
         }
         .accessibilityIdentifier("accounts.\(account.name)")
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             accountSwipeActions(item)
         }
+    }
+
+    private func accountRow(_ item: AccountBalance) -> some View {
+        compactAccountRow(item)
     }
 
     @ViewBuilder
@@ -366,17 +527,17 @@ struct AccountsView: View {
 
     // MARK: - Reordering
 
-    private func moveStandardAccounts(from source: IndexSet, to destination: Int, summary: AccountSummary) {
-        var standardIDs = summary.standardBalances.map(\.id)
-        standardIDs.move(fromOffsets: source, toOffset: destination)
-        let allIDs = standardIDs + summary.investmentBalances.map(\.id)
-        reorder(ids: allIDs)
-    }
+    private func moveAccounts(in kind: AccountKind, from source: IndexSet, to destination: Int, summary: AccountSummary) {
+        var groupIDs = summary.balances.filter { $0.account.kind == kind }.map(\.id)
+        groupIDs.move(fromOffsets: source, toOffset: destination)
 
-    private func moveInvestmentAccounts(from source: IndexSet, to destination: Int, summary: AccountSummary) {
-        var investmentIDs = summary.investmentBalances.map(\.id)
-        investmentIDs.move(fromOffsets: source, toOffset: destination)
-        let allIDs = summary.standardBalances.map(\.id) + investmentIDs
+        var nextQueue = groupIDs
+        let allIDs: [UUID] = summary.balances.map { item in
+            if item.account.kind == kind {
+                return nextQueue.removeFirst()
+            }
+            return item.id
+        }
         reorder(ids: allIDs)
     }
 
@@ -466,6 +627,8 @@ private struct AccountHistoryView: View {
     @State private var editingValuation: InvestmentValuation?
     @State private var pendingDeleteValuation: InvestmentValuation?
     @State private var valuationError: String?
+    @State private var syncingLoanBalance = false
+    @State private var updatingLoanRate = false
 
     var body: some View {
         if let account = model.ledger.accounts.first(where: { $0.id == accountID && !$0.isDeleted }) {
@@ -475,9 +638,48 @@ private struct AccountHistoryView: View {
             let investmentSummary = account.kind == .investment
                 ? model.investmentSummary(for: accountID, calendar: calendar)
                 : nil
+            let ccStatus = account.kind == .creditCard
+                ? model.ledger.creditCardStatus(for: accountID, calendar: calendar)
+                : nil
+            let loanSummary = account.kind == .loan
+                ? model.ledger.loanSummary(for: accountID, calendar: calendar)
+                : nil
 
             List {
                 heroCard(account: account, summary: summary, baseEquivalent: baseEquivalent, investmentSummary: investmentSummary)
+
+                if let ccStatus {
+                    Section("Credit limit & cycle") {
+                        CreditCardDetailCard(account: account, status: ccStatus) {
+                            editing = true
+                        }
+                    }
+                    .listRowBackground(Color.financeCard)
+                }
+
+                if let loanSummary {
+                    Section("Loan & mortgage") {
+                        LoanDetailCard(
+                            account: account,
+                            summary: loanSummary,
+                            onUpdateRate: { updatingLoanRate = true },
+                            onSyncBalance: { syncingLoanBalance = true },
+                            onConfigure: { editing = true }
+                        )
+                    }
+                    .listRowBackground(Color.financeCard)
+                }
+
+                if account.kind != .loan,
+                   account.kind.supportsTransferAsExpense,
+                   account.countTransfersAsExpense {
+                    Section("Transfer-Expense") {
+                        TransferAsExpenseBadge(category: account.effectiveTransferExpenseCategory) {
+                            editing = true
+                        }
+                    }
+                    .listRowBackground(Color.financeCard)
+                }
 
                 if let investmentSummary {
                     investmentReturnsSection(summary: investmentSummary)
@@ -506,6 +708,12 @@ private struct AccountHistoryView: View {
             }
             .sheet(item: $editingValuation) { valuation in
                 InvestmentValuationView(account: account, existing: valuation)
+            }
+            .sheet(isPresented: $syncingLoanBalance) {
+                LoanBalanceSyncSheet(account: account, currentRemainingCents: summary.owed)
+            }
+            .sheet(isPresented: $updatingLoanRate) {
+                LoanRateUpdateSheet(account: account)
             }
             .alert("Delete valuation?", isPresented: Binding(
                 get: { pendingDeleteValuation != nil },

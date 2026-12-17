@@ -51,4 +51,16 @@ extension AccountKind {
         case .loan: "Loan"
         }
     }
+
+    var pluralTitle: String {
+        switch self {
+        case .bank: "Banks"
+        case .wallet: "Wallets"
+        case .cash: "Cash"
+        case .savings: "Savings"
+        case .investment: "Investments"
+        case .creditCard: "Credit Cards"
+        case .loan: "Loans"
+        }
+    }
 }

@@ -37,6 +37,7 @@
 		3EAF5C538D5C41AC22587CDF /* GoalMovementFeedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D064427457DD474039FBCC2D /* GoalMovementFeedTests.swift */; };
 		41DE1AEB9F02DF0259ED32CF /* OverspendPotReleaseSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4A69DB02AA675D942C67E10 /* OverspendPotReleaseSheet.swift */; };
 		4A2F58620DA4EE19E483EF99 /* BalanceHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F77E605F6C056D56084494F /* BalanceHistoryView.swift */; };
+		4B8B4EFAA110460638DB3859 /* AccountDetailCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9DAF45031242D54744A7717 /* AccountDetailCards.swift */; };
 		4DAD9CC54DC360800DCAAF05 /* SpendingBreakdownCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E028ADD4D2105CA226A4AA6 /* SpendingBreakdownCard.swift */; };
 		536AA1AFB179BB2138EDDA8D /* PurchaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B7900D950107DBECFC3E21F /* PurchaseTests.swift */; };
 		541DE95628CD51DB6B10ADC3 /* CategoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20E6E8C1F8015D32907E6FAF /* CategoryTests.swift */; };
@@ -191,6 +192,7 @@
 		9FE475FEE395931D166C1AB3 /* CalculatorEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalculatorEngineTests.swift; sourceTree = "<group>"; };
 		A3CFF5077C278DC799263BB0 /* FloatingAddButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingAddButton.swift; sourceTree = "<group>"; };
 		A9D34CBE336FF77FC8B11AF6 /* ReceiptsCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiptsCardView.swift; sourceTree = "<group>"; };
+		A9DAF45031242D54744A7717 /* AccountDetailCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountDetailCards.swift; sourceTree = "<group>"; };
 		ADB017CDFC1ABD3DD74C52FA /* AccountEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountEditor.swift; sourceTree = "<group>"; };
 		AF61D83B402DCBFCFE273E3B /* ReceiptsGalleryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiptsGalleryView.swift; sourceTree = "<group>"; };
 		AFE032981652A21ACC0D9301 /* LedgerBackupV2Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerBackupV2Tests.swift; sourceTree = "<group>"; };
@@ -434,6 +436,7 @@
 			isa = PBXGroup;
 			children = (
 				93BB9BD97F694C4C36B66EDF /* AccountActivity.swift */,
+				A9DAF45031242D54744A7717 /* AccountDetailCards.swift */,
 				ADB017CDFC1ABD3DD74C52FA /* AccountEditor.swift */,
 				6F7F09571BB108EF4AE52A4E /* AccountsView.swift */,
 				4F77E605F6C056D56084494F /* BalanceHistoryView.swift */,
@@ -693,6 +696,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				FD3ACEA589D4164D85558CB1 /* AccountActivity.swift in Sources */,
+				4B8B4EFAA110460638DB3859 /* AccountDetailCards.swift in Sources */,
 				B851FEB5B45E5FED4CEF0EEC /* AccountEditor.swift in Sources */,
 				A008CD6425BB11C7C5F53785 /* AccountPicker.swift in Sources */,
 				9F4DCC12B3382EDE0FA9DECF /* AccountsView.swift in Sources */,

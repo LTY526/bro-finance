@@ -2,6 +2,13 @@ import Domain
 import Foundation
 import SwiftUI
 
+enum CreditCardDueMode: String, CaseIterable, Identifiable {
+    case none = "None"
+    case dayOfMonth = "Day of month"
+    case daysAfterStatement = "Days after statement"
+    var id: String { rawValue }
+}
+
 struct AccountDraft {
     var account: Account
     var opening: String
@@ -10,17 +17,144 @@ struct AccountDraft {
     var hasOpenedAt: Bool
     var openedAt: Date
 
+    // Credit card config
+    var creditLimitText: String
+    var hasStatementDay: Bool
+    var statementDay: Int
+    var dueMode: CreditCardDueMode
+    var dueDayOfMonth: Int
+    var daysAfterStatement: Int
+
+    // Loan config
+    var loanMethod: LoanInterestMethod
+    var loanPrincipalText: String
+    var loanTenureMonths: Int
+    var loanRateText: String
+    var overrideMonthlyPayment: Bool
+    var monthlyPaymentText: String
+    var paidInstallments: Int
+    var hasLoanStartDate: Bool
+    var loanStartDate: Date
+    private let initialLoanRateText: String
+
+    // Transfer-as-expense
+    var transferExpenseCategory: String
+
     init(_ existing: Account?, defaultCurrency: String = "USD") {
-        account = existing ?? Account(name: "", kind: .bank, currencyCode: defaultCurrency)
-        institution = account.institution ?? ""
-        last4 = account.last4 ?? ""
-        hasOpenedAt = account.openedAt != nil
-        openedAt = account.openedAt ?? .now
-        let cents = account.openingBalance
-        opening = cents == 0 ? "" : MoneyInput.edit(account.kind.isLiability ? -cents : cents)
+        let acct = existing ?? Account(name: "", kind: .bank, currencyCode: defaultCurrency)
+        account = acct
+        institution = acct.institution ?? ""
+        last4 = acct.last4 ?? ""
+        hasOpenedAt = acct.openedAt != nil
+        openedAt = acct.openedAt ?? .now
+        let cents = acct.openingBalance
+        opening = cents == 0 ? "" : MoneyInput.edit(acct.kind.isLiability ? -cents : cents)
+
+        // Credit card
+        let cc = acct.creditCardConfig
+        creditLimitText = cc?.creditLimit.map { MoneyInput.edit($0) } ?? ""
+        hasStatementDay = cc?.statementDay != nil
+        statementDay = cc?.statementDay ?? 25
+        switch cc?.dueDateRule {
+        case .dayOfMonth(let day):
+            dueMode = .dayOfMonth
+            dueDayOfMonth = day
+            daysAfterStatement = 20
+        case .daysAfterStatement(let days):
+            dueMode = .daysAfterStatement
+            dueDayOfMonth = 1
+            daysAfterStatement = days
+        case nil:
+            dueMode = .none
+            dueDayOfMonth = 1
+            daysAfterStatement = 20
+        }
+
+        // Loan
+        let loan = acct.loanConfig
+        loanMethod = loan?.interestMethod ?? .simple
+        loanPrincipalText = (loan?.originalPrincipal ?? 0) > 0 ? MoneyInput.edit(loan!.originalPrincipal) : ""
+        loanTenureMonths = loan?.tenureMonths ?? 60
+        let formattedRate = (loan?.currentAnnualRate ?? 0) > 0 ? String(format: "%.2f", loan!.currentAnnualRate) : ""
+        loanRateText = formattedRate
+        initialLoanRateText = formattedRate
+        overrideMonthlyPayment = loan?.monthlyPaymentOverride != nil
+        monthlyPaymentText = loan?.monthlyPaymentOverride.map { MoneyInput.edit($0) } ?? ""
+        paidInstallments = loan?.paidInstallments ?? 0
+        hasLoanStartDate = loan?.startDate != nil
+        loanStartDate = loan?.startDate ?? .now
+
+        transferExpenseCategory = acct.effectiveTransferExpenseCategory
     }
 
     var amount: Int64? { MoneyInput.parse(opening.isEmpty ? "0" : opening) }
+
+    var parsedCreditLimit: Int64? {
+        let trimmed = creditLimitText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return MoneyInput.parse(trimmed)
+    }
+
+    var creditLimitIsValid: Bool {
+        let trimmed = creditLimitText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return true }
+        guard let value = MoneyInput.parse(trimmed) else { return false }
+        return (1...Ledger.maxMoneyCents).contains(value)
+    }
+
+    var parsedLoanPrincipal: Int64? {
+        let trimmed = loanPrincipalText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return 0 }
+        return MoneyInput.parse(trimmed)
+    }
+
+    var loanPrincipalIsValid: Bool {
+        guard let principal = parsedLoanPrincipal else { return false }
+        return (1...Ledger.maxMoneyCents).contains(principal)
+    }
+
+    var parsedLoanRate: Double? {
+        let trimmed = loanRateText.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: ".")
+        if trimmed.isEmpty { return 0 }
+        guard let val = Double(trimmed), val.isFinite, (0.0...100.0).contains(val) else { return nil }
+        return val
+    }
+
+    var parsedMonthlyOverride: Int64? {
+        guard overrideMonthlyPayment else { return nil }
+        let trimmed = monthlyPaymentText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return MoneyInput.parse(trimmed)
+    }
+
+    var monthlyOverrideIsValid: Bool {
+        guard overrideMonthlyPayment else { return true }
+        guard let value = parsedMonthlyOverride else { return false }
+        return (1...Ledger.maxMoneyCents).contains(value)
+    }
+
+    var previewLoanSummary: LoanSummary? {
+        guard account.kind == .loan,
+              loanMethod != .simple,
+              loanPrincipalIsValid,
+              let principal = parsedLoanPrincipal,
+              let rate = parsedLoanRate else {
+            return nil
+        }
+        let clampedTenure = max(1, min(600, loanTenureMonths))
+        let cfg = LoanConfig(
+            interestMethod: loanMethod,
+            originalPrincipal: principal,
+            tenureMonths: clampedTenure,
+            annualInterestRate: rate,
+            monthlyPaymentOverride: monthlyOverrideIsValid ? parsedMonthlyOverride : nil,
+            paidInstallments: min(max(0, paidInstallments), clampedTenure),
+            startDate: hasLoanStartDate ? loanStartDate : nil
+        )
+        let balanceCents = -(amount ?? principal)
+        return LoanCalculator.calculate(config: cfg, currentBalanceCents: balanceCents)
+    }
 
     var result: Account? {
         var edited = account
@@ -30,6 +164,74 @@ struct AccountDraft {
         edited.last4 = last4
         edited.openedAt = hasOpenedAt ? openedAt : nil
         edited.openingBalance = edited.kind.isLiability ? -amount : amount
+
+        if edited.kind.supportsTransferAsExpense {
+            edited.transferExpenseCategory = edited.countTransfersAsExpense ? transferExpenseCategory : nil
+        } else {
+            edited.countTransfersAsExpense = false
+            edited.transferExpenseCategory = nil
+        }
+
+        if edited.kind == .creditCard {
+            guard creditLimitIsValid else { return nil }
+            if dueMode == .daysAfterStatement, !hasStatementDay { return nil }
+            let dueRule: CreditCardDueDateRule? = switch dueMode {
+            case .none: nil
+            case .dayOfMonth: .dayOfMonth(dueDayOfMonth)
+            case .daysAfterStatement: .daysAfterStatement(daysAfterStatement)
+            }
+            let cc = CreditCardConfig(
+                creditLimit: parsedCreditLimit,
+                statementDay: hasStatementDay ? statementDay : nil,
+                dueDateRule: dueRule
+            )
+            edited.creditCardConfig = cc.isEmpty ? nil : cc
+        } else {
+            edited.creditCardConfig = nil
+        }
+
+        if edited.kind == .loan {
+            if loanMethod == .simple {
+                if let existing = edited.loanConfig, existing.lastSyncedAt != nil {
+                    var kept = existing
+                    kept.interestMethod = .simple
+                    edited.loanConfig = kept
+                } else {
+                    edited.loanConfig = nil
+                }
+            } else {
+                guard loanPrincipalIsValid,
+                      let principal = parsedLoanPrincipal,
+                      let rate = parsedLoanRate,
+                      monthlyOverrideIsValid else { return nil }
+                var rateHistory = edited.loanConfig?.rateHistory ?? []
+                let effectiveAnnualRate: Double
+                if loanRateText == initialLoanRateText, let existing = edited.loanConfig {
+                    effectiveAnnualRate = existing.annualInterestRate
+                } else {
+                    effectiveAnnualRate = rate
+                    if !rateHistory.isEmpty {
+                        rateHistory.append(LoanRateChange(effectiveDate: .now, annualInterestRate: rate))
+                    }
+                }
+                let clampedTenure = max(1, min(600, loanTenureMonths))
+                let lastSynced = edited.loanConfig?.lastSyncedAt
+                edited.loanConfig = LoanConfig(
+                    interestMethod: loanMethod,
+                    originalPrincipal: principal,
+                    tenureMonths: clampedTenure,
+                    annualInterestRate: effectiveAnnualRate,
+                    monthlyPaymentOverride: parsedMonthlyOverride,
+                    paidInstallments: min(max(0, paidInstallments), clampedTenure),
+                    startDate: hasLoanStartDate ? loanStartDate : nil,
+                    rateHistory: rateHistory,
+                    lastSyncedAt: lastSynced
+                )
+            }
+        } else {
+            edited.loanConfig = nil
+        }
+
         return edited
     }
 }
@@ -78,6 +280,18 @@ struct AccountEditor: View {
         hasReservedSavings ? AccountKind.allCases.filter(\.isLiquid) : AccountKind.allCases
     }
 
+    private var expenseCategoryChoices: [String] {
+        let enabled = CategoryCatalog.groups(for: .expense, in: model.ledger)
+            .filter { !$0.isDisabled }
+            .map(\.name)
+        var result = enabled
+        if !draft.transferExpenseCategory.isEmpty,
+           !result.contains(where: { $0.caseInsensitiveCompare(draft.transferExpenseCategory) == .orderedSame }) {
+            result.insert(draft.transferExpenseCategory, at: 0)
+        }
+        return result
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -97,6 +311,13 @@ struct AccountEditor: View {
                             }
                         }
                         .accessibilityIdentifier("account.type")
+                        .onChange(of: draft.account.kind) { old, next in
+                            if next.supportsTransferAsExpense,
+                               !draft.account.countTransfersAsExpense,
+                               (draft.transferExpenseCategory.isEmpty || draft.transferExpenseCategory == old.defaultTransferExpenseCategory) {
+                                draft.transferExpenseCategory = next.defaultTransferExpenseCategory
+                            }
+                        }
                     }
                     if isCurrencyLocked {
                         LabeledContent("Currency", value: draft.account.currencyCode)
@@ -109,6 +330,8 @@ struct AccountEditor: View {
                         }
                         .accessibilityIdentifier("account.currency")
                     }
+                    Toggle("Include in totals", isOn: $draft.account.includeInTotals)
+                        .accessibilityIdentifier("account.includeInTotals")
                 } footer: {
                     if hasInvestmentValuations && isCurrencyLocked {
                         Text("Type and currency are locked while this account has investment valuations.")
@@ -120,6 +343,8 @@ struct AccountEditor: View {
                         Text("Account type is limited to liquid accounts while funds are reserved in savings goals.")
                     } else if isCurrencyLocked {
                         Text("Currency is locked while this account has transactions, repayments, schedules, savings goals or investment valuations.")
+                    } else if !draft.account.includeInTotals {
+                        Text("Excluded from Net worth, Available, and Debt totals on Accounts.")
                     }
                 }
                 .listRowBackground(Color.financeCard)
@@ -146,6 +371,18 @@ struct AccountEditor: View {
                     }
                 }
                 .listRowBackground(Color.financeCard)
+
+                if draft.account.kind == .creditCard {
+                    creditCardSection
+                }
+
+                if draft.account.kind == .loan {
+                    loanSection
+                }
+
+                if draft.account.kind.supportsTransferAsExpense {
+                    transferExpenseSection
+                }
 
                 Section {
                     TextField("Institution", text: $draft.institution)
@@ -256,7 +493,8 @@ struct AccountEditor: View {
                 Text("This removes \(draft.account.name) from your accounts list. Past transactions using this account will remain in your history.")
             }
             .alert(errorTitle, isPresented: Binding(
-                get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
+                get: { errorMessage != nil },
+                set: { if !$0 { errorMessage = nil } }
             )) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -264,7 +502,215 @@ struct AccountEditor: View {
             }
         }
         .tint(Color.financeAccent)
-        .interactiveDismissDisabled()
+    }
+
+    // MARK: - Credit Card Section
+
+    private var creditCardSection: some View {
+        Section {
+            HStack {
+                Text("Credit limit")
+                Spacer()
+                Text(draft.account.currencyCode)
+                    .foregroundStyle(.secondary)
+                TextField("Optional", text: $draft.creditLimitText)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .monospacedDigit()
+                    .frame(maxWidth: 130)
+                    .accessibilityIdentifier("account.cc.limit")
+            }
+
+            Toggle("Statement day", isOn: $draft.hasStatementDay)
+                .accessibilityIdentifier("account.cc.hasStatementDay")
+                .onChange(of: draft.hasStatementDay) { _, next in
+                    if !next, draft.dueMode == .daysAfterStatement {
+                        draft.dueMode = .none
+                    }
+                }
+            if draft.hasStatementDay {
+                Picker("Statement day of month", selection: $draft.statementDay) {
+                    ForEach(1...31, id: \.self) { day in
+                        Text("Day \(day)").tag(day)
+                    }
+                }
+                .accessibilityIdentifier("account.cc.statementDay")
+            }
+
+            Picker("Due date", selection: $draft.dueMode) {
+                ForEach(CreditCardDueMode.allCases) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
+            .accessibilityIdentifier("account.cc.dueMode")
+            .onChange(of: draft.dueMode) { _, next in
+                if next == .daysAfterStatement {
+                    draft.hasStatementDay = true
+                }
+            }
+
+            if draft.dueMode == .dayOfMonth {
+                Picker("Due day", selection: $draft.dueDayOfMonth) {
+                    ForEach(1...31, id: \.self) { day in
+                        Text("Day \(day)").tag(day)
+                    }
+                }
+                .accessibilityIdentifier("account.cc.dueDay")
+            } else if draft.dueMode == .daysAfterStatement {
+                Stepper("Days after statement: \(draft.daysAfterStatement)", value: $draft.daysAfterStatement, in: 1...60)
+                    .accessibilityIdentifier("account.cc.daysAfterStatement")
+            }
+        } header: {
+            Text("Credit card")
+        } footer: {
+            if !draft.creditLimitIsValid {
+                Text("Enter a positive credit limit.")
+                    .foregroundStyle(.red)
+            } else {
+                Text("Pending installment plans on this card automatically display as held limit against your credit limit.")
+            }
+        }
+        .listRowBackground(Color.financeCard)
+    }
+
+    // MARK: - Loan Section
+
+    private var loanSection: some View {
+        Section {
+            Picker("Interest calculation", selection: $draft.loanMethod) {
+                Text("Simple balance").tag(LoanInterestMethod.simple)
+                Text("Reducing balance (Mortgage / EIR)").tag(LoanInterestMethod.reducingBalance)
+                Text("Flat rate (Rule of 78)").tag(LoanInterestMethod.flatRate)
+            }
+            .accessibilityIdentifier("account.loan.method")
+
+            if draft.loanMethod != .simple {
+                HStack {
+                    Text("Loan amount")
+                    Spacer()
+                    Text(draft.account.currencyCode).foregroundStyle(.secondary)
+                    TextField("0.00", text: $draft.loanPrincipalText)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                        .monospacedDigit()
+                        .frame(maxWidth: 130)
+                        .accessibilityIdentifier("account.loan.principal")
+                }
+
+                Stepper("Period: \(draft.loanTenureMonths) mo", value: $draft.loanTenureMonths, in: 1...600, step: 1)
+                    .accessibilityIdentifier("account.loan.tenure")
+                    .onChange(of: draft.loanTenureMonths) { _, next in
+                        if draft.paidInstallments > next {
+                            draft.paidInstallments = next
+                        }
+                    }
+
+                HStack {
+                    Text("Annual interest rate")
+                    Spacer()
+                    TextField("4.20", text: $draft.loanRateText)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                        .monospacedDigit()
+                        .frame(maxWidth: 80)
+                        .accessibilityIdentifier("account.loan.rate")
+                    Text("%").foregroundStyle(.secondary)
+                }
+
+                if let preview = draft.previewLoanSummary {
+                    LabeledContent("Calculated instalment") {
+                        Text(MoneyInput.display(preview.calculatedMonthlyPayment, currency: draft.account.currencyCode))
+                            .monospacedDigit()
+                            .fontWeight(.semibold)
+                    }
+                    LabeledContent("Total repayable") {
+                        Text(MoneyInput.display(preview.totalRepayable, currency: draft.account.currencyCode))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Toggle("Override bank instalment", isOn: $draft.overrideMonthlyPayment)
+                    .accessibilityIdentifier("account.loan.overridePayment")
+                if draft.overrideMonthlyPayment {
+                    HStack {
+                        Text("Monthly instalment")
+                        Spacer()
+                        Text(draft.account.currencyCode).foregroundStyle(.secondary)
+                        TextField("0.00", text: $draft.monthlyPaymentText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .monospacedDigit()
+                            .frame(maxWidth: 130)
+                            .accessibilityIdentifier("account.loan.monthlyPayment")
+                    }
+                }
+
+                Stepper("Instalments already paid: \(draft.paidInstallments)", value: $draft.paidInstallments, in: 0...max(1, draft.loanTenureMonths))
+                    .accessibilityIdentifier("account.loan.paid")
+
+                Toggle("Set start date", isOn: $draft.hasLoanStartDate)
+                if draft.hasLoanStartDate {
+                    DatePicker("Start date", selection: $draft.loanStartDate, displayedComponents: .date)
+                }
+            }
+        } header: {
+            Text("Loan & mortgage tracking")
+        } footer: {
+            loanFooter
+        }
+        .listRowBackground(Color.financeCard)
+    }
+
+    @ViewBuilder
+    private var loanFooter: some View {
+        if draft.loanMethod != .simple {
+            if !draft.loanPrincipalIsValid {
+                Text(draft.loanPrincipalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                     ? "Enter a positive original loan amount to calculate instalments."
+                     : "Enter a positive loan amount within the supported range.")
+                    .foregroundStyle(draft.loanPrincipalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.secondary : Color.red)
+            } else if draft.parsedLoanRate == nil {
+                Text("Enter an annual interest rate between 0% and 100%.")
+                    .foregroundStyle(.red)
+            } else if !draft.monthlyOverrideIsValid {
+                Text("Enter a positive monthly instalment within the supported range.")
+                    .foregroundStyle(.red)
+            } else {
+                switch draft.loanMethod {
+                case .simple:
+                    EmptyView()
+                case .reducingBalance:
+                    Text("Calculates monthly interest on remaining principal. You can update the rate anytime (e.g. OPR changes) or sync directly to your bank statement balance.")
+                case .flatRate:
+                    Text("Calculates fixed flat interest and Rule of 78 principal/interest allocation for legacy hire-purchase car loans.")
+                }
+            }
+        } else {
+            Text("Tracks remaining balance only. Switch to Reducing balance (mortgages & 2026+ MY car loans) or Flat rate (legacy Rule of 78 car loans) for interest breakdown.")
+        }
+    }
+
+    // MARK: - Transfer-as-Expense Section
+
+    private var transferExpenseSection: some View {
+        Section {
+            Toggle("Count transfers in as expense", isOn: $draft.account.countTransfersAsExpense)
+                .accessibilityIdentifier("account.transferAsExpense")
+            if draft.account.countTransfersAsExpense {
+                Picker("Expense category", selection: $draft.transferExpenseCategory) {
+                    ForEach(expenseCategoryChoices, id: \.self) { name in
+                        Text(name).tag(name)
+                    }
+                }
+                .accessibilityIdentifier("account.transferExpenseCategory")
+            }
+        } header: {
+            Text("Transfer-Expense")
+        } footer: {
+            Text("When enabled, transfers from everyday accounts into \(draft.account.name.isEmpty ? "this account" : draft.account.name) count toward Home spending, Insights, and matching budgets.")
+        }
+        .listRowBackground(Color.financeCard)
     }
 
     private var openingLabel: String {
