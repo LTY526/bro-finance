@@ -45,6 +45,8 @@ struct PurchaseDetailView: View {
                         }
                     }
 
+                    metadataCard(purchase: purchase)
+
                     deleteTransactionCard(purchase: purchase)
                 }
                 .padding(.horizontal, EditorialLayoutMetrics.screenHorizontalPadding)
@@ -160,7 +162,13 @@ struct PurchaseDetailView: View {
 
             heroAmountView(purchase: purchase, currency: currency)
 
-            metadataLine(purchase: purchase)
+            if !purchase.tags.isEmpty {
+                Text(purchase.tags.map { "#\($0)" }.joined(separator: "  "))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.financeAccent)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("detail.tags")
+            }
 
             if purchase.kind == .expense && !purchase.shares.isEmpty {
                 HStack(spacing: 10) {
@@ -207,40 +215,118 @@ struct PurchaseDetailView: View {
         }
     }
 
-    private func metadataLine(purchase: Purchase) -> some View {
+    private func metadataCard(purchase: Purchase) -> some View {
         let categoryDisplay = purchase.category.replacingOccurrences(of: "/", with: " · ")
-        let accountPhrase: String = switch purchase.kind {
-        case .expense:
-            "Paid with \(model.accountName(purchase.accountID))"
-        case .income:
-            "Received in \(model.accountName(purchase.accountID))"
-        case .transfer:
-            "\(model.accountName(purchase.accountID)) → \(purchase.destinationAccountID.map(model.accountName) ?? "Unknown")"
-        }
+        let transferEffect = model.ledger.transferAccountingEffect(for: purchase)
         let dateText = formattedDate(purchase.date)
-        let baseMeta = purchase.kind == .transfer
-            ? "\(accountPhrase) · \(dateText)"
-            : "\(categoryDisplay) · \(accountPhrase) · \(dateText)"
-        let accessibleMeta = purchase.kind == .transfer
-            ? "\(accountPhrase) · \(dateText)"
-            : "\(purchase.category) · \(accountPhrase) · \(dateText)"
+        let timeText = purchase.date.formatted(
+            Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: timeZone)
+        )
 
-        return VStack(spacing: 4) {
-            Text(baseMeta)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .accessibilityLabel(accessibleMeta)
+        return VStack(spacing: 0) {
+            if purchase.kind == .transfer {
+                metadataRow(
+                    label: "From",
+                    value: model.accountName(purchase.accountID),
+                    icon: "arrow.up.right.circle"
+                )
+                Divider().padding(.leading, 44)
+                metadataRow(
+                    label: "To",
+                    value: purchase.destinationAccountID.map(model.accountName) ?? "Unknown",
+                    icon: "arrow.down.left.circle"
+                )
+                if case .expense(let expCategory, _) = transferEffect {
+                    Divider().padding(.leading, 44)
+                    metadataRow(
+                        label: "Counted as",
+                        value: "Expense · \(expCategory.replacingOccurrences(of: "/", with: " · "))",
+                        icon: CategoryCatalog.icon(for: expCategory, in: model.ledger, kind: .expense),
+                        accessibilityValue: "Expense · \(expCategory)"
+                    )
+                } else if case .income = transferEffect {
+                    Divider().padding(.leading, 44)
+                    metadataRow(
+                        label: "Counted as",
+                        value: "Income",
+                        icon: "arrow.down.left"
+                    )
+                }
+            } else {
+                metadataRow(
+                    label: "Category",
+                    value: categoryDisplay,
+                    icon: CategoryCatalog.icon(for: purchase.category, in: model.ledger, kind: purchase.kind),
+                    accessibilityValue: purchase.category
+                )
+                Divider().padding(.leading, 44)
+                metadataRow(
+                    label: purchase.kind == .income ? "Received in" : "Account",
+                    value: model.accountName(purchase.accountID),
+                    icon: "creditcard"
+                )
+            }
 
-            if !purchase.tags.isEmpty {
-                Text(purchase.tags.map { "#\($0)" }.joined(separator: "  "))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
-                    .multilineTextAlignment(.center)
-                    .accessibilityIdentifier("detail.tags")
+            Divider().padding(.leading, 44)
+            metadataRow(
+                label: "Date",
+                value: "\(dateText) · \(timeText)",
+                icon: "calendar"
+            )
+        }
+        .registrySurface()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("detail.metadataCard")
+    }
+
+    private func metadataRow(
+        label: String,
+        value: String,
+        icon: String,
+        accessibilityValue: String? = nil
+    ) -> some View {
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 10) {
+                        Image(systemName: icon)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20, alignment: .center)
+                            .accessibilityHidden(true)
+                        Text(label)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(value)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .padding(.leading, 30)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(spacing: 12) {
+                    Image(systemName: icon)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20, alignment: .center)
+                        .accessibilityHidden(true)
+                    Text(label)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 12)
+                    Text(value)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .multilineTextAlignment(.trailing)
+                        .lineLimit(2)
+                }
             }
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 11)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(label), \(accessibilityValue ?? value)")
     }
 
     private var uncategorizedCallout: some View {

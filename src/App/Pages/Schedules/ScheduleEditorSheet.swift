@@ -143,7 +143,7 @@ struct ScheduleEditorSheet: View {
                 }
             }
             .onAppear {
-                if draft.kind != .transfer {
+                if draft.kind != .transfer, (!editing || Purchase.isUncategorizedCategory(draft.category)) {
                     let sanitized = Self.sanitizedCategory(draft.category, kind: draft.kind, in: model.ledger)
                     if sanitized != draft.category {
                         if Purchase.isUncategorizedCategory(draft.title) {

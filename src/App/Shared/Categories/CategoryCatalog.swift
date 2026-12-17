@@ -60,8 +60,26 @@ enum CategoryCatalog {
         "ai": "sparkles"
     ]
 
-    static func groups(for kind: Purchase.Kind, in ledger: Ledger = Ledger()) -> [CategoryGroupDefinition] {
-        kind == .transfer ? [transfer] : ledger.categories.filter { $0.kind == kind }
+    static func groups(
+        for kind: Purchase.Kind,
+        in ledger: Ledger = Ledger(),
+        includeDisabled: Bool = false
+    ) -> [CategoryGroupDefinition] {
+        if kind == .transfer { return [transfer] }
+        let matching = ledger.categories.filter { $0.kind == kind }
+        if includeDisabled { return matching }
+        return matching.compactMap { group in
+            guard !group.isDisabled else { return nil }
+            return CategoryGroupDefinition(
+                id: group.id,
+                kind: group.kind,
+                name: group.name,
+                icon: group.icon,
+                subcategories: group.enabledSubcategories,
+                isDisabled: false,
+                disabledSubcategories: []
+            )
+        }
     }
 
     static func format(parent: String, sub: String?) -> String {
