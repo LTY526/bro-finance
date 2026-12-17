@@ -501,28 +501,43 @@ struct V4LoanAutoInterestSessionTests {
 
         let series = ledger.balanceHistory(accountID: loan.id, granularity: .month, asOf: asOf, calendar: calendar)
         let current = try #require(series.points[safe: series.currentPeriodIndex])
-        #expect(current.primaryValue == ledger.balance(for: loan.id, asOf: asOf))
+        #expect(current.primaryValue == ledger.balance(for: loan.id, asOf: asOf, calendar: calendar))
         #expect(current.primaryValue == -14_038_504) // includes RM 212.18 unbilled accrual
 
-        // Month-end owed (principal + capitalized interest) for Jun … Nov
-        let expectedOwedByMonthsBack: [Int: Int64] = [
-            1: 14_033_971, // Nov
-            2: 14_048_968, // Oct
-            3: 14_131_029, // Sep
-            4: 14_145_677, // Aug
-            5: 14_160_372, // Jul
-            6: 14_323_545  // Jun
-        ]
-        for (back, owed) in expectedOwedByMonthsBack {
+        // Every prior month-end point matches balance(for:asOf:calendar:) to the exact cent (capitalized + unbilled).
+        for back in 1...6 {
             let point = try #require(series.points[safe: series.currentPeriodIndex - back])
-            #expect(point.primaryValue == -owed)
+            let pointEnd = point.interval.end.addingTimeInterval(-1)
+            #expect(point.primaryValue == ledger.balance(for: loan.id, asOf: pointEnd, calendar: calendar))
         }
 
         // Combined Net Worth / Debt use the same live total outstanding.
         let aggregate = ledger.balanceHistory(accountID: nil, granularity: .month, asOf: asOf, calendar: calendar)
         let aggregateCurrent = try #require(aggregate.points[safe: aggregate.currentPeriodIndex])
         #expect(aggregateCurrent.value(for: .debt) == 14_038_504)
-        #expect(aggregateCurrent.primaryValue == ledger.balance(for: bank.id, asOf: asOf) + ledger.balance(for: loan.id, asOf: asOf))
+        #expect(aggregateCurrent.primaryValue == ledger.balance(for: bank.id, asOf: asOf, calendar: calendar) + ledger.balance(for: loan.id, asOf: asOf, calendar: calendar))
+    }
+
+    @Test("updateLoanRate seeds baseline rate so prior daily-rest cycles are never repriced retroactively")
+    func updateLoanRateDoesNotRepricePastCycles() throws {
+        let calendar = utcCalendar()
+        let bank = Account(name: "Bank", kind: .bank, openingBalance: 5_000_000, currencyCode: "MYR")
+        let loan = accrualLoan(openingCents: -10_000_000, rate: 4.0, start: utcDate(2026, 5, 4), billingDay: 3)
+        let session = try LedgerSession(store: V4MemoryStore(Ledger(accounts: [bank, loan], currencyCode: "MYR")))
+
+        let beforeUpdate = try #require(session.ledger.loanAccrualState(for: loan.id, asOf: utcDate(2026, 8, 3), calendar: calendar))
+        let junChargeBefore = try #require(beforeUpdate.capitalizedEvents.first?.capitalizedInterestCents)
+        let julChargeBefore = try #require(beforeUpdate.capitalizedEvents.dropFirst().first?.capitalizedInterestCents)
+
+        // Apply an OPR rate hike effective 2026-07-15 via session.updateLoanRate
+        try session.updateLoanRate(accountID: loan.id, newRate: 5.0, effectiveDate: utcDate(2026, 7, 15), note: "OPR +100bps")
+
+        let afterUpdate = try #require(session.ledger.loanAccrualState(for: loan.id, asOf: utcDate(2026, 8, 3), calendar: calendar))
+        // Jun & Jul cycles (before Jul 15) MUST remain identical!
+        #expect(afterUpdate.capitalizedEvents[0].capitalizedInterestCents == junChargeBefore)
+        #expect(afterUpdate.capitalizedEvents[1].capitalizedInterestCents == julChargeBefore)
+        // Aug 3 cycle (Jul 4..14 @ 4.0%, Jul 15..Aug 3 @ 5.0%) MUST be strictly higher than before!
+        #expect(afterUpdate.capitalizedEvents[2].capitalizedInterestCents > beforeUpdate.capitalizedEvents[2].capitalizedInterestCents)
     }
 
     @Test("Live balance(for:) matches loanSummary and the Balance History current point for a now-relative loan")

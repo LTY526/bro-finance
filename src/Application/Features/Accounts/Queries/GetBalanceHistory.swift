@@ -383,20 +383,25 @@ public extension Ledger {
             }
         }
         for account in scopedAccounts where account.kind == .loan {
-            guard let accrual = loanAccrualState(for: account.id, asOf: now, calendar: calendar) else { continue }
-            for event in accrual.capitalizedEvents where event.capitalizedInterestCents > 0 {
-                balanceDeltas.append(BalanceDelta(
-                    date: event.date,
-                    accountID: account.id,
-                    delta: -Int128(event.capitalizedInterestCents)
-                ))
-            }
-            if accrual.unbilledInterestCents > 0 {
-                balanceDeltas.append(BalanceDelta(
-                    date: now,
-                    accountID: account.id,
-                    delta: -Int128(accrual.unbilledInterestCents)
-                ))
+            guard let config = account.loanConfig, config.interestAccrual != .off else { continue }
+            var previousTotalInterest: Int128 = 0
+            for interval in intervals {
+                let pointDate = min(interval.end.addingTimeInterval(-1), now)
+                let totalInterest: Int128
+                if let accrual = loanAccrualState(for: account.id, asOf: pointDate, calendar: calendar) {
+                    totalInterest = Int128(accrual.totalCapitalizedInterestCents) + Int128(accrual.unbilledInterestCents)
+                } else {
+                    totalInterest = 0
+                }
+                let delta = totalInterest - previousTotalInterest
+                if delta != 0 {
+                    balanceDeltas.append(BalanceDelta(
+                        date: pointDate,
+                        accountID: account.id,
+                        delta: -delta
+                    ))
+                    previousTotalInterest = totalInterest
+                }
             }
         }
         balanceDeltas.sort { $0.date < $1.date }

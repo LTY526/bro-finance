@@ -648,6 +648,14 @@ public struct Ledger: Codable, Sendable, Equatable {
                 config.originalPrincipal = inferredPrincipal
             }
         }
+        if config.rateHistory.isEmpty, config.annualInterestRate > 0 {
+            let baselineDate = min(config.startDate ?? effectiveDate, effectiveDate).addingTimeInterval(-1)
+            config.rateHistory.append(LoanRateChange(
+                effectiveDate: baselineDate,
+                annualInterestRate: config.annualInterestRate,
+                note: "Initial rate"
+            ))
+        }
         config.rateHistory.append(change)
         config.annualInterestRate = config.currentAnnualRate
         accounts[index].loanConfig = config
@@ -1791,7 +1799,7 @@ public extension Ledger {
         let effectiveBalance: Int64
         if let accrual {
             let interest = Int128(accrual.totalCapitalizedInterestCents) + Int128(accrual.unbilledInterestCents)
-            effectiveBalance = Int64(clamping: Int128(cashFlowBalance(for: accountID, through: now)) - interest)
+            effectiveBalance = Int64(clamping: Int128(cashFlowBalance(for: accountID)) - interest)
         } else {
             effectiveBalance = cashFlowBalance(for: accountID)
         }

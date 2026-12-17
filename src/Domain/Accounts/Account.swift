@@ -259,6 +259,9 @@ public struct LoanConfig: Codable, Sendable, Equatable {
             guard interestBillingDay != nil else {
                 throw LedgerError.invalid("Choose a billing day between 1 and 31 for auto-interest.")
             }
+            guard startDate != nil || lastSyncedAt != nil else {
+                throw LedgerError.invalid("Set a loan start date for auto-interest accrual.")
+            }
         }
         var rateIDs = Set<UUID>()
         for change in rateHistory {

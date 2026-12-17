@@ -256,8 +256,6 @@ public enum LoanCalculator {
                 deltaByDay[day, default: 0] += Int128(flow.deltaCents)
             }
         }
-        var owed: Int64 = balance < 0 ? Int64(clamping: -balance) : 0
-
         let isDaily = config.interestAccrual == .dailyRest
         let hasRateHistory = !config.rateHistory.isEmpty
         var cycleAccrued: Double = 0
@@ -271,9 +269,9 @@ public enum LoanCalculator {
         var cachedMonthLength = 30
         while d <= asOfDay, dayCount <= maxAccrualDays {
             if let dayDelta = deltaByDay[d] {
-                let nextBalance = -Int128(owed) + dayDelta
-                owed = nextBalance < 0 ? Int64(clamping: -nextBalance) : 0
+                balance += dayDelta
             }
+            let owed: Int64 = balance < 0 ? Int64(clamping: -balance) : 0
 
             let parts = calendar.dateComponents([.year, .month, .day], from: d)
             let monthKey = (parts.year ?? 0) * 12 + (parts.month ?? 0)
@@ -288,14 +286,14 @@ public enum LoanCalculator {
                 : config.annualInterestRate
 
             if d < asOfDay {
-                if isDaily {
+                if isDaily, owed > 0 {
                     cycleAccrued += Double(owed) * (dayRate / 100.0) / 365.0
                 }
                 if isBilling {
                     let rawCharge = isDaily ? cycleAccrued : Double(owed) * (dayRate / 100.0) / 12.0
                     let charge = safeInt64(rawCharge)
                     if charge > 0 {
-                        owed = Int64(clamping: Int128(owed) + Int128(charge))
+                        balance -= Int128(charge)
                         totalCapitalized += Int128(charge)
                         events.append(LoanAccrualEvent(date: d, capitalizedInterestCents: charge))
                     }
@@ -305,13 +303,13 @@ public enum LoanCalculator {
                     unbilledDays += 1
                 }
             } else if isBilling {
-                if isDaily {
+                if isDaily, owed > 0 {
                     cycleAccrued += Double(owed) * (dayRate / 100.0) / 365.0
                 }
                 let rawCharge = isDaily ? cycleAccrued : Double(owed) * (dayRate / 100.0) / 12.0
                 let charge = safeInt64(rawCharge)
                 if charge > 0 {
-                    owed = Int64(clamping: Int128(owed) + Int128(charge))
+                    balance -= Int128(charge)
                     totalCapitalized += Int128(charge)
                     events.append(LoanAccrualEvent(date: d, capitalizedInterestCents: charge))
                 }
@@ -324,13 +322,15 @@ public enum LoanCalculator {
             dayCount += 1
         }
 
+        let billedPrincipal: Int64 = balance < 0 ? Int64(clamping: -balance) : 0
         let unbilledCents: Int64 = isDaily ? safeInt64(cycleAccrued) : 0
-        let totalOutstanding = Int64(clamping: Int128(owed) + Int128(unbilledCents))
+        let netBalance = balance - Int128(unbilledCents)
+        let totalOutstanding: Int64 = netBalance < 0 ? Int64(clamping: -netBalance) : 0
         return LoanAccrualState(
             accrual: config.interestAccrual,
             billingDay: billingDay,
             anchorDate: anchorDate,
-            billedPrincipalCents: owed,
+            billedPrincipalCents: billedPrincipal,
             unbilledInterestCents: unbilledCents,
             unbilledDays: unbilledDays,
             totalOutstandingCents: totalOutstanding,

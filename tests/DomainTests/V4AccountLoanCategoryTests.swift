@@ -758,22 +758,35 @@ struct V4LoanAutoInterestTests {
         #expect(plain.nextPaymentInterest == 4_000)
     }
 
-    @Test("Overpaid loans never go negative and capitalize no interest")
+    @Test("Overpaid loans preserve credit, never go negative, and stop accruing interest")
     func overpaidLoanAccruesNothing() throws {
-        let overpayment: [(date: Date, deltaCents: Int64)] = [(utcDate(2026, 1, 2), 1_200_000)]
-        let state = try #require(LoanCalculator.accrualState(
-            config: LoanConfig(
-                interestMethod: .reducingBalance, originalPrincipal: 1_000_000, tenureMonths: 12,
-                annualInterestRate: 5, startDate: utcDate(2026, 1, 1),
-                interestAccrual: .dailyRest, interestBillingDay: 15
-            ),
+        let baseConfig = LoanConfig(
+            interestMethod: .reducingBalance, originalPrincipal: 1_000_000, tenureMonths: 12,
+            annualInterestRate: 5, startDate: utcDate(2026, 1, 1),
+            interestAccrual: .dailyRest, interestBillingDay: 15
+        )
+        // Same-day overpayment: zero owed from day 1, zero capitalized interest
+        let sameDay = try #require(LoanCalculator.accrualState(
+            config: baseConfig,
             openingBalanceCents: -1_000_000,
-            cashFlows: overpayment,
+            cashFlows: [(utcDate(2026, 1, 1), 1_200_000)],
             asOf: utcDate(2026, 3, 1), calendar: utcCalendar()
         ))
-        #expect(state.billedPrincipalCents == 0)
-        #expect(state.totalOutstandingCents == 0)
-        #expect(state.capitalizedEvents.isEmpty)
+        #expect(sameDay.billedPrincipalCents == 0)
+        #expect(sameDay.totalOutstandingCents == 0)
+        #expect(sameDay.capitalizedEvents.isEmpty)
+
+        // Next-day overpayment: day 1 accrues 137c (absorbed by +200,000c credit), Feb has 0 interest, owed stays 0
+        let nextDay = try #require(LoanCalculator.accrualState(
+            config: baseConfig,
+            openingBalanceCents: -1_000_000,
+            cashFlows: [(utcDate(2026, 1, 2), 1_200_000)],
+            asOf: utcDate(2026, 3, 1), calendar: utcCalendar()
+        ))
+        #expect(nextDay.billedPrincipalCents == 0)
+        #expect(nextDay.totalOutstandingCents == 0)
+        #expect(nextDay.capitalizedEvents.count == 1)
+        #expect(nextDay.capitalizedEvents.first?.capitalizedInterestCents == 137)
     }
 
     @Test("v0.4.0 LoanConfig JSON without interestAccrual / interestBillingDay decodes with accrual off")
@@ -808,21 +821,23 @@ struct V4LoanAutoInterestTests {
         #expect(LoanInterestAccrual.allCases.map(\.title) == ["Off (manual sync)", "Daily rest (÷ 365)", "Monthly rest (÷ 12)"])
     }
 
-    @Test("Validation rejects accrual on simple / flat-rate loans and missing or out-of-range billing days")
+    @Test("Validation rejects accrual on simple / flat-rate loans, missing anchor dates, and missing or out-of-range billing days")
     func accrualValidation() throws {
         func config(
             _ method: LoanInterestMethod,
             _ accrual: LoanInterestAccrual,
-            day: Int?
+            day: Int?,
+            startDate: Date? = utcDate(2026, 1, 1)
         ) -> LoanConfig {
             LoanConfig(
                 interestMethod: method, originalPrincipal: 1_000_000, tenureMonths: 12,
-                annualInterestRate: 4, interestAccrual: accrual, interestBillingDay: day
+                annualInterestRate: 4, startDate: startDate,
+                interestAccrual: accrual, interestBillingDay: day
             )
         }
         try config(.reducingBalance, .dailyRest, day: 31).validate()
         try config(.reducingBalance, .monthlyRest, day: 1).validate()
-        try config(.reducingBalance, .off, day: nil).validate()
+        try config(.reducingBalance, .off, day: nil, startDate: nil).validate()
 
         #expect(throws: LedgerError.self) { try config(.simple, .dailyRest, day: 5).validate() }
         #expect(throws: LedgerError.self) { try config(.flatRate, .monthlyRest, day: 5).validate() }
@@ -830,5 +845,6 @@ struct V4LoanAutoInterestTests {
         #expect(throws: LedgerError.self) { try config(.reducingBalance, .dailyRest, day: 0).validate() }
         #expect(throws: LedgerError.self) { try config(.reducingBalance, .monthlyRest, day: 32).validate() }
         #expect(throws: LedgerError.self) { try config(.reducingBalance, .off, day: 40).validate() }
+        #expect(throws: LedgerError.self) { try config(.reducingBalance, .dailyRest, day: 3, startDate: nil).validate() }
     }
 }

@@ -234,16 +234,22 @@ struct AccountDraft {
                       monthlyOverrideIsValid else { return nil }
                 var rateHistory = edited.loanConfig?.rateHistory ?? []
                 let effectiveAnnualRate: Double
+                let accrualEnabled = loanMethod == .reducingBalance && loanInterestAccrual != .off
                 if loanRateText.trimmingCharacters(in: .whitespacesAndNewlines) == initialLoanRateText,
                    let existing = edited.loanConfig {
                     effectiveAnnualRate = existing.annualInterestRate
                 } else {
                     effectiveAnnualRate = rate
-                    if !rateHistory.isEmpty {
+                    if rateHistory.isEmpty, accrualEnabled, let oldRate = edited.loanConfig?.annualInterestRate, oldRate > 0 {
+                        let baselineDate = min(loanStartDate, .now).addingTimeInterval(-1)
+                        rateHistory.append(LoanRateChange(effectiveDate: baselineDate, annualInterestRate: oldRate, note: "Initial rate"))
+                        rateHistory.append(LoanRateChange(effectiveDate: .now, annualInterestRate: rate))
+                    } else if !rateHistory.isEmpty {
                         rateHistory.append(LoanRateChange(effectiveDate: .now, annualInterestRate: rate))
                     }
                 }
                 let lastSynced = edited.loanConfig?.lastSyncedAt
+                let effectiveStartDate: Date? = (hasLoanStartDate || accrualEnabled) ? loanStartDate : nil
                 edited.loanConfig = LoanConfig(
                     interestMethod: loanMethod,
                     originalPrincipal: principal,
@@ -251,11 +257,11 @@ struct AccountDraft {
                     annualInterestRate: effectiveAnnualRate,
                     monthlyPaymentOverride: parsedMonthlyOverride,
                     paidInstallments: min(max(0, paidInstallments), clampedTenure),
-                    startDate: hasLoanStartDate ? loanStartDate : nil,
+                    startDate: effectiveStartDate,
                     rateHistory: rateHistory,
                     lastSyncedAt: lastSynced,
-                    interestAccrual: loanMethod == .reducingBalance ? loanInterestAccrual : .off,
-                    interestBillingDay: loanMethod == .reducingBalance && loanInterestAccrual != .off ? loanBillingDay : nil
+                    interestAccrual: accrualEnabled ? loanInterestAccrual : .off,
+                    interestBillingDay: accrualEnabled ? loanBillingDay : nil
                 )
             }
         } else {
@@ -707,14 +713,18 @@ struct AccountEditor: View {
                 Stepper("Instalments already paid: \(draft.paidInstallments)", value: $draft.paidInstallments, in: 0...max(1, draft.parsedLoanTenure ?? 600))
                     .accessibilityIdentifier("account.loan.paid")
 
-                Toggle("Set start date", isOn: $draft.hasLoanStartDate)
-                if draft.hasLoanStartDate {
+                if draft.loanMethod == .reducingBalance && draft.loanInterestAccrual != .off {
                     DatePicker("Start date", selection: $draft.loanStartDate, displayedComponents: .date)
                         .onChange(of: draft.loanStartDate) { _, newValue in
-                            if draft.loanInterestAccrual != .off, !draft.hasChosenLoanBillingDay {
+                            if !draft.hasChosenLoanBillingDay {
                                 draft.loanBillingDay = AccountDraft.dayBefore(newValue)
                             }
                         }
+                } else {
+                    Toggle("Set start date", isOn: $draft.hasLoanStartDate)
+                    if draft.hasLoanStartDate {
+                        DatePicker("Start date", selection: $draft.loanStartDate, displayedComponents: .date)
+                    }
                 }
 
                 if draft.loanMethod == .reducingBalance {
