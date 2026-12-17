@@ -466,8 +466,8 @@ struct V4AccountLoanCategoryTests {
         let fromInvestment = Purchase(kind: .transfer, title: "Withdraw", category: "Transfer", accountID: investment.id, destinationAccountID: bank.id, total: 5_000, date: .now)
         let betweenTwo = Purchase(kind: .transfer, title: "Rebalance", category: "Transfer", accountID: savings.id, destinationAccountID: investment.id, total: 3_000, date: .now)
 
-        #expect(ledger.transferAccountingEffect(for: toSavings) == .expense(category: "Savings"))
-        #expect(ledger.transferAccountingEffect(for: fromInvestment) == .income)
+        #expect(ledger.transferAccountingEffect(for: toSavings) == .expense(category: "Savings", baseAmount: 10_000))
+        #expect(ledger.transferAccountingEffect(for: fromInvestment) == .income(baseAmount: 5_000))
         #expect(ledger.transferAccountingEffect(for: betweenTwo) == .neutral)
     }
 

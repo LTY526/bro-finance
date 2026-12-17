@@ -187,7 +187,7 @@ struct V4AccountLoanCategorySessionTests {
         #expect(billsCategory.subcategories.first?.name == "Insurance")
         #expect(insights.budgets.first?.spent == 70_000)
 
-        let trend = session.ledger.cashFlowTrend(months: 3, endingIn: now, asOf: now, calendar: calendar)
+        let trend = session.ledger.cashFlowTrend(endingIn: now, months: 3, calendar: calendar)
         let currentMonth = try #require(trend.last)
         #expect(currentMonth.spent == 115_000)
         #expect(currentMonth.income == 5_000)
@@ -268,8 +268,8 @@ struct V4AccountLoanCategorySessionTests {
         let currentAggregate = try #require(aggregate.points[safe: aggregate.currentPeriodIndex])
         // Net Worth = 100,000 (bank) - 20,000 (billed card) = 80,000 (excludes Company Float & held installments)
         #expect(currentAggregate.primaryValue == 80_000)
-        #expect(currentAggregate.assets == 100_000)
-        #expect(currentAggregate.debt == 20_000)
+        #expect(currentAggregate.value(for: .available) == 100_000)
+        #expect(currentAggregate.value(for: .debt) == 20_000)
 
         let singleExcluded = ledger.balanceHistory(accountID: excludedSavings.id, granularity: .month, asOf: asOf, calendar: calendar)
         let currentExcluded = try #require(singleExcluded.points[safe: singleExcluded.currentPeriodIndex])
