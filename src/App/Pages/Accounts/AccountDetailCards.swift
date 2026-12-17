@@ -240,6 +240,7 @@ struct CreditCardDetailCard: View {
             }
         }
         .padding(.vertical, 4)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("account.cc.card")
     }
 
@@ -455,6 +456,7 @@ struct LoanDetailCard: View {
             }
         }
         .padding(.vertical, 4)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("account.loan.card")
     }
 
