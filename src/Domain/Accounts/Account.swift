@@ -266,7 +266,7 @@ public struct Account: Identifiable, Codable, Sendable, Equatable {
         self.displayAtShortcut = displayAtShortcut
         self.includeInTotals = includeInTotals
         self.countTransfersAsExpense = kind.supportsTransferAsExpense ? countTransfersAsExpense : false
-        self.transferExpenseCategory = Self.normalized(transferExpenseCategory)
+        self.transferExpenseCategory = kind.supportsTransferAsExpense ? Self.normalized(transferExpenseCategory) : nil
         self.creditCardConfig = kind == .creditCard ? creditCardConfig : nil
         self.loanConfig = kind == .loan ? loanConfig : nil
         self.institution = Self.normalized(institution)
@@ -287,7 +287,9 @@ public struct Account: Identifiable, Codable, Sendable, Equatable {
         includeInTotals = try container.decodeIfPresent(Bool.self, forKey: .includeInTotals) ?? true
         let decodedTransferExpense = try container.decodeIfPresent(Bool.self, forKey: .countTransfersAsExpense) ?? false
         countTransfersAsExpense = kind.supportsTransferAsExpense ? decodedTransferExpense : false
-        transferExpenseCategory = Self.normalized(try container.decodeIfPresent(String.self, forKey: .transferExpenseCategory))
+        transferExpenseCategory = kind.supportsTransferAsExpense
+            ? Self.normalized(try container.decodeIfPresent(String.self, forKey: .transferExpenseCategory))
+            : nil
         creditCardConfig = kind == .creditCard
             ? try container.decodeIfPresent(CreditCardConfig.self, forKey: .creditCardConfig)
             : nil

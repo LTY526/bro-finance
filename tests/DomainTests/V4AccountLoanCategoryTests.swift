@@ -1,14 +1,6 @@
-import Application
 import Domain
 import Foundation
 import Testing
-
-private final class V4MemoryStore: PurchaseStore {
-    var ledger: Ledger
-    init(_ ledger: Ledger = Ledger()) { self.ledger = ledger }
-    func load() throws -> Ledger { ledger }
-    func save(_ ledger: Ledger) throws { self.ledger = ledger }
-}
 
 private func utcCalendar() -> Calendar {
     var calendar = Calendar(identifier: .gregorian)
@@ -21,54 +13,93 @@ private func utcDate(_ year: Int, _ month: Int, _ day: Int, hour: Int = 12) -> D
     return calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour))!
 }
 
-@Suite("v4 Accounts, Loans, Credit Cards, Transfer-as-Expense & Categories")
+@Suite("v4 Domain — Accounts, Loans, Credit Cards, Transfer-as-Expense & Categories")
 struct V4AccountLoanCategoryTests {
-    @Test("Reducing balance loan calculates PMT, next interest/principal split, rate updates with same-day tie-break and balance sync")
-    func reducingBalanceLoanLifecycle() throws {
-        let calendar = utcCalendar()
-        let day1 = utcDate(2026, 3, 1, hour: 9)
-        let loan = Account(
-            name: "Home Mortgage",
-            kind: .loan,
-            openingBalance: -10_000_000, // RM 100,000.00
-            currencyCode: "MYR",
-            loanConfig: LoanConfig(
-                interestMethod: .reducingBalance,
-                originalPrincipal: 10_000_000,
-                tenureMonths: 360,
-                annualInterestRate: 4.20,
-                paidInstallments: 0
-            )
-        )
-        let bank = Account(name: "Bank", kind: .bank, openingBalance: 500_000, currencyCode: "MYR")
-        let session = try LedgerSession(store: V4MemoryStore(Ledger(accounts: [bank, loan], currencyCode: "MYR")))
-
-        let summary = try #require(session.ledger.loanSummary(for: loan.id, asOf: day1, calendar: calendar))
-        // RM 100k @ 4.20% over 360 months -> ~RM 489.02/mo (48902 cents)
-        #expect((48_800...49_000).contains(summary.calculatedMonthlyPayment))
-        // Month 1 interest = 100,000 * 0.042 / 12 = RM 350.00 (35000 cents)
-        #expect(summary.nextPaymentInterest == 35_000)
-        #expect(summary.nextPaymentPrincipal == summary.scheduledMonthlyPayment - 35_000)
-        #expect(summary.estimatedRemainingMonths == 360)
-        #expect(summary.estimatedPayoffDate != nil)
-
-        // Two rate updates on the exact same effectiveDate: later entry wins via >= tie-break
-        try session.updateLoanRate(accountID: loan.id, newRate: 4.45, effectiveDate: day1, note: "OPR +25bps")
-        try session.updateLoanRate(accountID: loan.id, newRate: 4.70, effectiveDate: day1, note: "Corrected same-day rate")
-        let afterRate = try #require(session.ledger.loanSummary(for: loan.id, asOf: day1, calendar: calendar))
-        #expect(afterRate.currentAnnualRate == 4.70)
-        #expect(session.ledger.accounts.first(where: { $0.id == loan.id })?.loanConfig?.annualInterestRate == 4.70)
-
-        // Sync balance to bank statement (RM 95,000.00 remaining)
-        try session.syncLoanBalance(accountID: loan.id, targetRemainingPrincipal: 9_500_000, asOf: day1)
-        #expect(session.ledger.cashFlowBalance(for: loan.id) == -9_500_000)
-        #expect(session.ledger.accounts.first(where: { $0.id == loan.id })?.loanConfig?.lastSyncedAt == day1)
-    }
-
-    @Test("Reducing balance negative amortization returns nil payoff date and guards overflow / zero rate")
-    func reducingBalanceNegativeAmortizationAndEdgeCases() throws {
+    @Test("Simple loan mode and paid-off / degenerate loan edge cases")
+    func simpleLoanAndDegenerateInputs() throws {
         let calendar = utcCalendar()
         let asOf = utcDate(2026, 6, 1)
+
+        let simpleConfig = LoanConfig(
+            interestMethod: .simple,
+            originalPrincipal: 500_000,
+            tenureMonths: 24,
+            annualInterestRate: 0,
+            monthlyPaymentOverride: 25_000,
+            paidInstallments: 4
+        )
+        let summary = LoanCalculator.calculate(
+            config: simpleConfig,
+            currentBalanceCents: -300_000,
+            asOf: asOf,
+            calendar: calendar
+        )
+        #expect(summary.method == .simple)
+        #expect(summary.remainingPrincipal == 300_000)
+        #expect(summary.scheduledMonthlyPayment == 25_000)
+        #expect(summary.calculatedMonthlyPayment == 0)
+        #expect(summary.totalInterest == 0)
+        #expect(summary.estimatedPayoffDate == nil)
+        #expect(abs(summary.progressFraction - 0.4) < 0.0001)
+
+        // Paid-off loan (balance >= 0)
+        let paidOff = LoanCalculator.calculate(
+            config: simpleConfig,
+            currentBalanceCents: 0,
+            asOf: asOf,
+            calendar: calendar
+        )
+        #expect(paidOff.remainingPrincipal == 0)
+        #expect(paidOff.progressFraction == 1.0)
+
+        let overpaid = LoanCalculator.calculate(
+            config: LoanConfig(interestMethod: .reducingBalance, originalPrincipal: 500_000, tenureMonths: 60, annualInterestRate: 4.0),
+            currentBalanceCents: 1_000,
+            asOf: asOf,
+            calendar: calendar
+        )
+        #expect(overpaid.remainingPrincipal == 0)
+        #expect(overpaid.nextPaymentInterest == 0)
+        #expect(overpaid.nextPaymentPrincipal == 0)
+        #expect(overpaid.estimatedRemainingMonths == 0)
+        #expect(overpaid.estimatedPayoffDate == nil)
+        #expect(overpaid.progressFraction == 1.0)
+
+        // Zero/negative principal & tenureMonths do not crash or overflow
+        #expect(LoanCalculator.reducingBalanceMonthlyPayment(principal: 0, annualRatePercent: 4.0, tenureMonths: 60) == 0)
+        #expect(LoanCalculator.reducingBalanceMonthlyPayment(principal: -100, annualRatePercent: 4.0, tenureMonths: 60) == 0)
+        #expect(LoanCalculator.reducingBalanceMonthlyPayment(principal: 100_000, annualRatePercent: 4.0, tenureMonths: 0) == 0)
+        let degenerate = LoanCalculator.calculate(
+            config: LoanConfig(interestMethod: .flatRate, originalPrincipal: 0, tenureMonths: 0, annualInterestRate: 3.0, paidInstallments: -5),
+            currentBalanceCents: 0,
+            asOf: asOf,
+            calendar: calendar
+        )
+        #expect(degenerate.paidInstallments == 0)
+        #expect(degenerate.progressFraction == 1.0)
+    }
+
+    @Test("Reducing balance 600-month loan converges with payoff date; negative amortization returns nil")
+    func reducingBalance600MonthsAndNegativeAmortization() throws {
+        let calendar = utcCalendar()
+        let asOf = utcDate(2026, 6, 1)
+
+        // Valid 600-month loan where PMT rounds down slightly (leaving 39 cents after month 600) must still yield payoff date
+        let loan600 = LoanConfig(
+            interestMethod: .reducingBalance,
+            originalPrincipal: 10_000_000,
+            tenureMonths: 600,
+            annualInterestRate: 3.5
+        )
+        try loan600.validate()
+        let summary600 = LoanCalculator.calculate(
+            config: loan600,
+            currentBalanceCents: -10_000_000,
+            asOf: asOf,
+            calendar: calendar
+        )
+        #expect((600...601).contains(summary600.estimatedRemainingMonths))
+        #expect(summary600.estimatedPayoffDate != nil)
 
         // Payment RM 200 < monthly interest RM 500 (RM 100k @ 6%) -> negative amortization
         let negAmConfig = LoanConfig(
@@ -104,45 +135,23 @@ struct V4AccountLoanCategoryTests {
             tenureMonths: 10_000
         )
         #expect(extremePMT > 0)
-
-        // Duplicate rate change ID is rejected by LoanConfig.validate()
-        let duplicateID = UUID()
-        let badLoan = LoanConfig(
-            interestMethod: .reducingBalance,
-            originalPrincipal: 100_000,
-            tenureMonths: 12,
-            annualInterestRate: 5.0,
-            rateHistory: [
-                LoanRateChange(id: duplicateID, effectiveDate: asOf, annualInterestRate: 5.0),
-                LoanRateChange(id: duplicateID, effectiveDate: asOf, annualInterestRate: 5.5)
-            ]
-        )
-        #expect(throws: LedgerError.self) {
-            try badLoan.validate()
-        }
     }
 
-    @Test("Flat rate Rule of 78 car loan calculates total repayable, front-loaded interest, manual override and past-tenure 0 interest")
+    @Test("Flat rate Rule of 78 car loan: total repayable, monotonic progress, 600-month payoff date & past-tenure 0 interest")
     func flatRateRuleOf78Loan() throws {
         let calendar = utcCalendar()
         let asOf = utcDate(2026, 3, 1)
 
-        let car = Account(
-            name: "Saga",
-            kind: .loan,
-            openingBalance: -3_465_000,
-            currencyCode: "MYR",
-            loanConfig: LoanConfig(
-                interestMethod: .flatRate,
-                originalPrincipal: 3_000_000, // RM 30,000
-                tenureMonths: 60, // 5 years
-                annualInterestRate: 3.10, // 3.10% flat -> RM 4,650 total interest
-                paidInstallments: 0
-            )
+        let config = LoanConfig(
+            interestMethod: .flatRate,
+            originalPrincipal: 3_000_000, // RM 30,000
+            tenureMonths: 60, // 5 years
+            annualInterestRate: 3.10, // 3.10% flat -> RM 4,650 total interest
+            paidInstallments: 0
         )
         let summary = LoanCalculator.calculate(
-            config: try #require(car.loanConfig),
-            currentBalanceCents: car.openingBalance,
+            config: config,
+            currentBalanceCents: -3_465_000,
             asOf: asOf,
             calendar: calendar
         )
@@ -153,6 +162,28 @@ struct V4AccountLoanCategoryTests {
         #expect(summary.nextPaymentInterest == 15_246)
         #expect(summary.estimatedRemainingMonths == 60)
         #expect(summary.estimatedPayoffDate != nil)
+        #expect(summary.progressFraction == 0)
+
+        // Monotonic progress across originalPrincipal boundary (no backward jump!)
+        let abovePrincipal = LoanCalculator.calculate(config: config, currentBalanceCents: -3_003_000, asOf: asOf, calendar: calendar)
+        let belowPrincipal = LoanCalculator.calculate(config: config, currentBalanceCents: -2_945_250, asOf: asOf, calendar: calendar)
+        #expect(belowPrincipal.progressFraction > abovePrincipal.progressFraction)
+
+        // Exact 600-month flat-rate loan still receives estimatedPayoffDate
+        let flat600 = LoanConfig(
+            interestMethod: .flatRate,
+            originalPrincipal: 6_000_000,
+            tenureMonths: 600,
+            annualInterestRate: 0
+        )
+        let flat600Summary = LoanCalculator.calculate(
+            config: flat600,
+            currentBalanceCents: -6_000_000,
+            asOf: asOf,
+            calendar: calendar
+        )
+        #expect(flat600Summary.estimatedRemainingMonths == 600)
+        #expect(flat600Summary.estimatedPayoffDate != nil)
 
         // Past tenure (paidInstallments >= tenureMonths) allocates 0 interest
         let pastTenureConfig = LoanConfig(
@@ -175,7 +206,7 @@ struct V4AccountLoanCategoryTests {
         #expect(pastSummary.estimatedRemainingMonths == 2)
     }
 
-    @Test("Credit card tracks held installment amount, available limit, dayOfMonth and daysAfterStatement(45) lookback")
+    @Test("Credit card held installments, over-limit/overpaid guards, paused/completed exclusion and due date lookbacks")
     func creditCardHeldInstallmentsAndDueDates() throws {
         let calendar = utcCalendar()
         let asOf = utcDate(2026, 3, 5) // 2026 is non-leap: Jan 25 + 45 days = Mar 11 (>= Mar 5)
@@ -198,7 +229,7 @@ struct V4AccountLoanCategoryTests {
             currencyCode: "MYR",
             includeInTotals: false
         )
-        let schedule = RecurringSchedule(
+        let activeSchedule = RecurringSchedule(
             scheduleType: .installment,
             kind: .expense,
             title: "iPhone",
@@ -210,6 +241,34 @@ struct V4AccountLoanCategoryTests {
             nextDueDate: asOf,
             totalInstallments: 36,
             completedInstallments: 29,
+            isActive: true
+        )
+        let pausedSchedule = RecurringSchedule(
+            scheduleType: .installment,
+            kind: .expense,
+            title: "Paused Plan",
+            category: "Other",
+            accountID: card.id,
+            amount: 20_000,
+            cadence: .monthly,
+            anchorDay: 3,
+            nextDueDate: asOf,
+            totalInstallments: 12,
+            completedInstallments: 2,
+            isActive: false
+        )
+        let completedSchedule = RecurringSchedule(
+            scheduleType: .installment,
+            kind: .expense,
+            title: "Finished Plan",
+            category: "Other",
+            accountID: card.id,
+            amount: 30_000,
+            cadence: .monthly,
+            anchorDay: 3,
+            nextDueDate: asOf,
+            totalInstallments: 12,
+            completedInstallments: 12,
             isActive: true
         )
         let excludedSchedule = RecurringSchedule(
@@ -226,10 +285,14 @@ struct V4AccountLoanCategoryTests {
             completedInstallments: 2,
             isActive: true
         )
-        let ledger = Ledger(accounts: [card, excludedCard], schedules: [schedule, excludedSchedule], currencyCode: "MYR")
+        let ledger = Ledger(
+            accounts: [card, excludedCard],
+            schedules: [activeSchedule, pausedSchedule, completedSchedule, excludedSchedule],
+            currencyCode: "MYR"
+        )
         try ledger.validate()
 
-        // 7 remaining * 14997 = 104,979 cents; excluded card does not count in totalHeldInstallmentsInBaseCurrency
+        // Only active, incomplete schedule counts: 7 * 14997 = 104,979 cents
         #expect(ledger.heldInstallmentAmount(for: card.id) == 104_979)
         #expect(ledger.totalHeldInstallmentsInBaseCurrency() == 104_979)
 
@@ -237,12 +300,32 @@ struct V4AccountLoanCategoryTests {
         #expect(status.usedCents == 50_000)
         #expect(status.heldInstallmentsCents == 104_979)
         #expect(status.availableLimitCents == Int64(345_021))
-        // Statement day 25 on Mar 5 -> next statement is Mar 25
         #expect(status.nextStatementDate == utcDate(2026, 3, 25, hour: 0))
-        // Jan 25 + 45 days = Mar 11 (requires -2 month offset lookback!)
         #expect(status.nextDueDate == utcDate(2026, 3, 11, hour: 0))
 
-        // dayOfMonth clamps 31 to Feb 28
+        // Over-limit card: negative availableLimitCents, fractions clamped so usedFraction + heldFraction <= 1
+        let overLimit = CreditCardCalculator.status(
+            account: card,
+            balanceCents: -450_000,
+            heldInstallmentsCents: 200_000,
+            asOf: asOf,
+            calendar: calendar
+        )
+        #expect(overLimit.availableLimitCents == Int64(-150_000))
+        #expect(overLimit.usedFraction + overLimit.heldFraction <= 1.000001)
+
+        // Overpaid card (positive balance): usedCents == 0
+        let overpaid = CreditCardCalculator.status(
+            account: card,
+            balanceCents: 25_000,
+            heldInstallmentsCents: 0,
+            asOf: asOf,
+            calendar: calendar
+        )
+        #expect(overpaid.usedCents == 0)
+        #expect(overpaid.availableLimitCents == Int64(500_000))
+
+        // dayOfMonth(31) clamps to Feb 28 in non-leap year
         let fixedDueCard = Account(
             name: "Fixed Card",
             kind: .creditCard,
@@ -258,191 +341,134 @@ struct V4AccountLoanCategoryTests {
         )
         #expect(fixedStatus.nextDueDate == utcDate(2026, 2, 28, hour: 0))
 
-        // daysAfterStatement without statementDay fails validation
-        let invalidCC = CreditCardConfig(creditLimit: 100_000, statementDay: nil, dueDateRule: .daysAfterStatement(20))
-        #expect(throws: LedgerError.self) {
-            try invalidCC.validate()
-        }
+        // daysAfterStatement(60) with statementDay == 31 on 2026-03-01 (non-leap year): Dec 31 + 60 = Mar 1 (due today!)
+        let sixtyDayCard = Account(
+            name: "60-Day Card",
+            kind: .creditCard,
+            currencyCode: "MYR",
+            creditCardConfig: CreditCardConfig(statementDay: 31, dueDateRule: .daysAfterStatement(60))
+        )
+        let mar1Status = CreditCardCalculator.status(
+            account: sixtyDayCard,
+            balanceCents: 0,
+            heldInstallmentsCents: 0,
+            asOf: utcDate(2026, 3, 1),
+            calendar: calendar
+        )
+        #expect(mar1Status.nextDueDate == utcDate(2026, 3, 1, hour: 0))
     }
 
-    @Test("Transfer-as-Expense integrates with Home, Insights subcategories, Budgets and cascades category renames")
-    func transferAsExpenseAccountingAndCategoryCascade() throws {
-        let calendar = utcCalendar()
-        let now = utcDate(2026, 4, 15)
-        let bank = Account(name: "CIMB", kind: .bank, openingBalance: 500_000, currencyCode: "MYR")
-        let loan = Account(
-            name: "Saga",
-            kind: .loan,
-            openingBalance: -300_000,
+    @Test("Validation bounds for CreditCardConfig, LoanConfig, Account transferExpenseCategory and CategoryGroupDefinition")
+    func validationBoundsAndSanitization() throws {
+        let bank = Account(
+            name: "Bank",
+            kind: .bank,
             currencyCode: "MYR",
             countTransfersAsExpense: true,
-            transferExpenseCategory: "Bills/Insurance"
+            transferExpenseCategory: "Bills"
         )
-        let payment = Purchase(
-            kind: .transfer,
-            title: "Car Payment",
-            category: "Transfer",
-            accountID: bank.id,
-            destinationAccountID: loan.id,
-            total: 70_000,
-            date: now
-        )
-        let refund = Purchase(
-            kind: .transfer,
-            title: "Loan Rebate",
-            category: "Transfer",
-            accountID: loan.id,
-            destinationAccountID: bank.id,
-            total: 5_000,
-            date: now
-        )
-        let budget = Budget(category: "Bills", limit: 100_000)
-        let initial = Ledger(accounts: [bank, loan], purchases: [payment, refund], currencyCode: "MYR", budgets: [budget])
-        let session = try LedgerSession(store: V4MemoryStore(initial))
+        // Account.init strips transferExpenseCategory & countTransfersAsExpense on unsupported kinds
+        #expect(bank.countTransfersAsExpense == false)
+        #expect(bank.transferExpenseCategory == nil)
 
-        // Account balances reflect transfers (bank: 500k - 70k + 5k = 435k; loan: -300k + 70k - 5k = -235k)
-        #expect(session.ledger.cashFlowBalance(for: bank.id) == 435_000)
-        #expect(session.ledger.cashFlowBalance(for: loan.id) == -235_000)
+        // JSON decode also strips stray transferExpenseCategory on unsupported kinds
+        let bankWithStrayJSON = """
+        {
+          "id": "\(UUID().uuidString)",
+          "name": "Stray Bank",
+          "kind": "bank",
+          "openingBalance": 0,
+          "currencyCode": "MYR",
+          "countTransfersAsExpense": true,
+          "transferExpenseCategory": "Bills/Car"
+        }
+        """
+        let decodedBank = try JSONDecoder().decode(Account.self, from: Data(bankWithStrayJSON.utf8))
+        #expect(decodedBank.countTransfersAsExpense == false)
+        #expect(decodedBank.transferExpenseCategory == nil)
 
-        // Home summary, Insights breakdown (including subcategory fullCategory!) & Bills budget all reflect Transfer-as-Expense
-        let insights = session.ledger.monthlyInsights(in: now, asOf: now, calendar: calendar)
-        #expect(insights.summary.paid == 70_000)
-        #expect(insights.summary.spent == 70_000)
-        #expect(insights.summary.income == 5_000)
-        let billsCategory = try #require(insights.categories.first)
-        #expect(billsCategory.parent == "Bills")
-        #expect(billsCategory.spent == 70_000)
-        #expect(billsCategory.subcategories.first?.fullCategory == "Bills/Insurance")
-        #expect(billsCategory.subcategories.first?.name == "Insurance")
-        #expect(insights.budgets.first?.spent == 70_000)
+        // CreditCardConfig bounds
+        #expect(throws: LedgerError.self) { try CreditCardConfig(creditLimit: 0).validate() }
+        #expect(throws: LedgerError.self) { try CreditCardConfig(creditLimit: -100).validate() }
+        #expect(throws: LedgerError.self) { try CreditCardConfig(statementDay: 0).validate() }
+        #expect(throws: LedgerError.self) { try CreditCardConfig(statementDay: 32).validate() }
+        #expect(throws: LedgerError.self) { try CreditCardConfig(statementDay: 15, dueDateRule: .daysAfterStatement(0)).validate() }
+        #expect(throws: LedgerError.self) { try CreditCardConfig(statementDay: 15, dueDateRule: .daysAfterStatement(61)).validate() }
+        #expect(throws: LedgerError.self) { try CreditCardConfig(statementDay: nil, dueDateRule: .daysAfterStatement(20)).validate() }
 
-        // Renaming the expense category group and subcategory cascades onto account.transferExpenseCategory
-        let billsGroup = try #require(session.ledger.categories.first(where: { $0.kind == .expense && $0.name == "Bills" }))
-        try session.renameSubcategory(from: "Insurance", to: "Car Loan", inGroupID: billsGroup.id)
-        #expect(session.ledger.accounts.first(where: { $0.id == loan.id })?.transferExpenseCategory == "Bills/Car Loan")
-
-        try session.updateCategoryGroup(id: billsGroup.id, name: "Commitments", icon: billsGroup.icon)
-        #expect(session.ledger.accounts.first(where: { $0.id == loan.id })?.transferExpenseCategory == "Commitments/Car Loan")
-
-        let afterRename = session.ledger.monthlyInsights(in: now, asOf: now, calendar: calendar)
-        #expect(afterRename.categories.first?.parent == "Commitments")
-        #expect(afterRename.categories.first?.subcategories.first?.fullCategory == "Commitments/Car Loan")
-        #expect(afterRename.budgets.first?.budget.category == "Commitments")
-        #expect(afterRename.budgets.first?.spent == 70_000)
-    }
-
-    @Test("includeInTotals false is excluded from aggregate Balance History but preserved in single-account history")
-    func includeInTotalsBalanceHistoryFiltering() throws {
-        let calendar = utcCalendar()
-        let asOf = utcDate(2026, 5, 10)
-        let mainBank = Account(
-            name: "Main Bank",
-            kind: .bank,
-            openingBalance: 100_000,
-            currencyCode: "MYR",
-            includeInTotals: true,
-            openedAt: utcDate(2026, 1, 1)
-        )
-        let excludedSavings = Account(
-            name: "Company Float",
-            kind: .savings,
-            openingBalance: 250_000,
-            currencyCode: "MYR",
-            includeInTotals: false,
-            openedAt: utcDate(2026, 1, 1)
-        )
-        let ledger = Ledger(accounts: [mainBank, excludedSavings], currencyCode: "MYR")
-        try ledger.validate()
-
-        let aggregate = ledger.balanceHistory(accountID: nil, granularity: .month, asOf: asOf, calendar: calendar)
-        let currentAggregate = try #require(aggregate.points[safe: aggregate.currentPeriodIndex])
-        #expect(currentAggregate.primaryValue == 100_000)
-
-        let singleExcluded = ledger.balanceHistory(accountID: excludedSavings.id, granularity: .month, asOf: asOf, calendar: calendar)
-        let currentExcluded = try #require(singleExcluded.points[safe: singleExcluded.currentPeriodIndex])
-        #expect(currentExcluded.primaryValue == 250_000)
-    }
-
-    @Test("Disableable categories, disabledSubcategories validation and keepHistory non-destructive deletion")
-    func disableAndNonDestructiveDeleteCategories() throws {
-        let bank = Account(name: "Bank", kind: .bank, currencyCode: "MYR")
-        let japan = CategoryGroupDefinition(kind: .expense, name: "Japan", icon: "airplane", subcategories: ["Ramen", "Rail"])
-        let food = CategoryGroupDefinition(kind: .expense, name: "Food", icon: "fork.knife", subcategories: ["Lunch", "Dinner"])
-        let salary = CategoryGroupDefinition(kind: .income, name: "Salary", icon: "banknote.fill")
-        let txnGroup = Purchase(kind: .expense, title: "Tokyo", category: "Japan", accountID: bank.id, total: 3_500, date: .now)
-        let txnSub = Purchase(kind: .expense, title: "Ichiran", category: "Japan/Ramen", accountID: bank.id, total: 2_000, date: .now)
-        let initial = Ledger(accounts: [bank], purchases: [txnGroup, txnSub], currencyCode: "MYR", categories: [food, japan, salary])
-        let session = try LedgerSession(store: V4MemoryStore(initial))
-
-        // Disable subcategory & group
-        try session.setSubcategoryDisabled(true, name: "Lunch", inGroupID: food.id)
-        #expect(session.ledger.categories.first(where: { $0.id == food.id })?.isSubcategoryDisabled("Lunch") == true)
-        #expect(session.ledger.categories.first(where: { $0.id == food.id })?.enabledSubcategories == ["Dinner"])
-
-        try session.setCategoryGroupDisabled(true, id: japan.id)
-        #expect(session.ledger.categories.first(where: { $0.id == japan.id })?.isDisabled == true)
-
-        // Cannot disable the last enabled expense or income category
+        // LoanConfig bounds
+        let now = utcDate(2026, 3, 1)
         #expect(throws: LedgerError.self) {
-            try session.setCategoryGroupDisabled(true, id: food.id)
+            try LoanConfig(interestMethod: .reducingBalance, originalPrincipal: 100_000, tenureMonths: 12, annualInterestRate: .nan).validate()
         }
         #expect(throws: LedgerError.self) {
-            try session.setCategoryGroupDisabled(true, id: salary.id)
+            try LoanConfig(interestMethod: .reducingBalance, originalPrincipal: 100_000, tenureMonths: 12, annualInterestRate: -1.0).validate()
+        }
+        #expect(throws: LedgerError.self) {
+            try LoanConfig(interestMethod: .reducingBalance, originalPrincipal: 100_000, tenureMonths: 12, annualInterestRate: 101.0).validate()
+        }
+        #expect(throws: LedgerError.self) {
+            try LoanConfig(interestMethod: .reducingBalance, originalPrincipal: 100_000, tenureMonths: 12, annualInterestRate: 4.0, paidInstallments: 13).validate()
+        }
+        let dupID = UUID()
+        #expect(throws: LedgerError.self) {
+            try LoanConfig(
+                interestMethod: .reducingBalance,
+                originalPrincipal: 100_000,
+                tenureMonths: 12,
+                annualInterestRate: 5.0,
+                rateHistory: [
+                    LoanRateChange(id: dupID, effectiveDate: now, annualInterestRate: 5.0),
+                    LoanRateChange(id: dupID, effectiveDate: now, annualInterestRate: 5.5)
+                ]
+            ).validate()
         }
 
-        // Cannot delete with replacement pointing to a disabled subcategory
-        #expect(throws: LedgerError.self) {
-            try session.deleteSubcategory("Ramen", inGroupID: japan.id, replacement: "Food/Lunch", keepHistory: false)
+        // Malformed transferExpenseCategory paths rejected by Ledger.validate()
+        for badPath in ["Food / Lunch", "Food/Lunch/Extra", "Uncategorized/Sub", "Food/Uncategorized"] {
+            let badLoan = Account(
+                name: "Loan",
+                kind: .loan,
+                currencyCode: "MYR",
+                countTransfersAsExpense: true,
+                transferExpenseCategory: badPath
+            )
+            #expect(throws: LedgerError.self) {
+                try Ledger(accounts: [bank, badLoan], currencyCode: "MYR").validate()
+            }
         }
 
         // Invalid disabledSubcategories (unknown or duplicate case-insensitively) fail Ledger.validate()
+        let food = CategoryGroupDefinition(kind: .expense, name: "Food", icon: "fork.knife", subcategories: ["Lunch"])
+        let salary = CategoryGroupDefinition(kind: .income, name: "Salary", icon: "banknote.fill")
         let invalidUnknownSub = CategoryGroupDefinition(
-            kind: .expense,
-            name: "Bad1",
-            icon: "tag",
-            subcategories: ["A"],
-            disabledSubcategories: ["Missing"]
+            kind: .expense, name: "Bad1", icon: "tag", subcategories: ["A"], disabledSubcategories: ["Missing"]
         )
         #expect(throws: LedgerError.self) {
             try Ledger(accounts: [bank], currencyCode: "MYR", categories: [food, invalidUnknownSub, salary]).validate()
         }
         let invalidDupSub = CategoryGroupDefinition(
-            kind: .expense,
-            name: "Bad2",
-            icon: "tag",
-            subcategories: ["Coffee"],
-            disabledSubcategories: ["Coffee", "coffee"]
+            kind: .expense, name: "Bad2", icon: "tag", subcategories: ["Coffee"], disabledSubcategories: ["Coffee", "coffee"]
         )
         #expect(throws: LedgerError.self) {
             try Ledger(accounts: [bank], currencyCode: "MYR", categories: [food, invalidDupSub, salary]).validate()
         }
-
-        // Non-destructive delete of subcategory & group preserves historical labels untouched
-        try session.deleteSubcategory("Ramen", inGroupID: japan.id, keepHistory: true)
-        #expect(session.ledger.purchases.first(where: { $0.id == txnSub.id })?.category == "Japan/Ramen")
-
-        try session.deleteCategoryGroup(id: japan.id, keepHistory: true)
-        #expect(session.ledger.categories.contains(where: { $0.id == japan.id }) == false)
-        #expect(session.ledger.purchases.first(where: { $0.id == txnGroup.id })?.category == "Japan")
-        #expect(session.ledger.purchases.first(where: { $0.id == txnSub.id })?.category == "Japan/Ramen")
-        try session.ledger.validate()
     }
 
-    @Test("Account group reordering persists and validates completeness")
-    func reorderAccountGroups() throws {
-        let session = try LedgerSession(store: V4MemoryStore(
-            Ledger(accounts: [Account(name: "Cash", kind: .cash, currencyCode: "MYR")], currencyCode: "MYR")
-        ))
-        let customOrder: [AccountKind] = [.creditCard, .bank, .cash, .wallet, .savings, .investment, .loan]
-        try session.reorderAccountGroups(customOrder)
-        #expect(session.ledger.accountGroupOrder == customOrder)
+    @Test("TransferAccountingEffect returns neutral between two transfer-as-expense accounts and supports savings/investment")
+    func transferAccountingEffectMatrix() throws {
+        let bank = Account(name: "Bank", kind: .bank, currencyCode: "MYR")
+        let savings = Account(name: "EPF", kind: .savings, currencyCode: "MYR", countTransfersAsExpense: true, transferExpenseCategory: "Savings")
+        let investment = Account(name: "Moomoo", kind: .investment, currencyCode: "MYR", countTransfersAsExpense: true, transferExpenseCategory: "Investments")
+        let ledger = Ledger(accounts: [bank, savings, investment], currencyCode: "MYR")
 
-        #expect(throws: LedgerError.self) {
-            try session.reorderAccountGroups([.cash, .bank])
-        }
-        #expect(throws: LedgerError.self) {
-            try session.reorderAccountGroups([.cash, .cash, .wallet, .savings, .investment, .creditCard, .loan])
-        }
+        let toSavings = Purchase(kind: .transfer, title: "Save", category: "Transfer", accountID: bank.id, destinationAccountID: savings.id, total: 10_000, date: .now)
+        let fromInvestment = Purchase(kind: .transfer, title: "Withdraw", category: "Transfer", accountID: investment.id, destinationAccountID: bank.id, total: 5_000, date: .now)
+        let betweenTwo = Purchase(kind: .transfer, title: "Rebalance", category: "Transfer", accountID: savings.id, destinationAccountID: investment.id, total: 3_000, date: .now)
+
+        #expect(ledger.transferAccountingEffect(for: toSavings) == .expense(category: "Savings"))
+        #expect(ledger.transferAccountingEffect(for: fromInvestment) == .income)
+        #expect(ledger.transferAccountingEffect(for: betweenTwo) == .neutral)
     }
 
     @Test("Backward-compatible JSON decode of v2 ledger without v4 keys")
@@ -501,11 +527,5 @@ struct V4AccountLoanCategoryTests {
         #expect(food.isDisabled == false)
         #expect(food.disabledSubcategories.isEmpty)
         #expect(food.enabledSubcategories == ["Lunch", "Dinner"])
-    }
-}
-
-private extension Array {
-    subscript(safe index: Int) -> Element? {
-        indices.contains(index) ? self[index] : nil
     }
 }

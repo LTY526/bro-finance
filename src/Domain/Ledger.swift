@@ -366,10 +366,10 @@ public struct Ledger: Codable, Sendable, Equatable {
                 throw LedgerError.invalid("Transfer-as-expense is only available for savings, investment, and loan accounts.")
             }
             if let expCat = account.transferExpenseCategory {
-                let parts = expCat.split(separator: "/", omittingEmptySubsequences: false)
-                guard !expCat.isEmpty, expCat == expCat.trimmed,
-                      parts.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
-                      !Purchase.isUncategorizedCategory(expCat) else {
+                let parts = expCat.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+                guard !expCat.isEmpty,
+                      (1...2).contains(parts.count),
+                      parts.allSatisfy({ !$0.isEmpty && $0 == $0.trimmed && !Purchase.isUncategorizedCategory($0) }) else {
                     throw LedgerError.invalid("Choose a valid expense category for transfer-as-expense.")
                 }
             }
@@ -596,7 +596,7 @@ public struct Ledger: Codable, Sendable, Equatable {
         var config = accounts[index].loanConfig ?? LoanConfig(
             interestMethod: .reducingBalance,
             originalPrincipal: inferredPrincipal,
-            annualInterestRate: newRate
+            annualInterestRate: 0
         )
         if config.interestMethod == .simple {
             config.interestMethod = .reducingBalance
@@ -926,7 +926,7 @@ extension Ledger {
             return .none(kind: group.kind, path: fullPath)
         }
         return try removePath(fullPath, kind: group.kind, remaining: groups,
-                              replacement: replacement ?? group.name)
+                              replacement: replacement ?? (group.isDisabled ? nil : group.name))
     }
 
     package mutating func deleteCategoryGroup(id: UUID, replacement: String? = nil, keepHistory: Bool = false) throws -> CategoryChange {

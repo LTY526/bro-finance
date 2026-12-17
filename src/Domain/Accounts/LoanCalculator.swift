@@ -30,12 +30,13 @@ public enum LoanCalculator {
             : 0
         let rate = config.annualRate(asOf: asOf)
         let months = max(1, config.tenureMonths)
+        let paid = max(0, config.paidInstallments)
 
         switch config.interestMethod {
         case .simple:
             let progress: Double = config.originalPrincipal > 0
-                ? min(1, max(0, Double(config.originalPrincipal - remainingPrincipal) / Double(config.originalPrincipal)))
-                : 0
+                ? min(1, max(0, (Double(config.originalPrincipal) - Double(remainingPrincipal)) / Double(config.originalPrincipal)))
+                : (remainingPrincipal == 0 ? 1 : 0)
             return LoanSummary(
                 method: .simple,
                 currentAnnualRate: rate,
@@ -47,7 +48,7 @@ public enum LoanCalculator {
                 totalInterest: 0,
                 nextPaymentPrincipal: 0,
                 nextPaymentInterest: 0,
-                paidInstallments: config.paidInstallments,
+                paidInstallments: paid,
                 tenureMonths: months,
                 estimatedRemainingMonths: 0,
                 estimatedPayoffDate: nil,
@@ -73,7 +74,7 @@ public enum LoanCalculator {
                 remainingPrincipal: remainingPrincipal,
                 monthlyPayment: payment,
                 monthlyRate: monthlyRate,
-                maxMonths: 600
+                maxMonths: 1200
             )
             let estMonths = simMonths ?? 0
             let nominalTotalRepayable = Int64(clamping: Int128(calcPayment) * Int128(months))
@@ -82,7 +83,7 @@ public enum LoanCalculator {
                 m > 0 ? calendar.date(byAdding: .month, value: m, to: asOf) : nil
             }
             let progress: Double = config.originalPrincipal > 0
-                ? min(1, max(0, Double(config.originalPrincipal - remainingPrincipal) / Double(config.originalPrincipal)))
+                ? min(1, max(0, (Double(config.originalPrincipal) - Double(remainingPrincipal)) / Double(config.originalPrincipal)))
                 : (remainingPrincipal == 0 ? 1 : 0)
 
             return LoanSummary(
@@ -96,7 +97,7 @@ public enum LoanCalculator {
                 totalInterest: totalInterest,
                 nextPaymentPrincipal: nextPrincipal,
                 nextPaymentInterest: nextInterest,
-                paidInstallments: config.paidInstallments,
+                paidInstallments: paid,
                 tenureMonths: months,
                 estimatedRemainingMonths: estMonths,
                 estimatedPayoffDate: payoffDate,
@@ -110,35 +111,37 @@ public enum LoanCalculator {
             let calcPayment = safeInt64(Double(totalRepayable) / Double(months))
             let payment = config.monthlyPaymentOverride ?? calcPayment
 
-            // Rule of 78 interest allocation for next installment k = paidInstallments + 1 (0 if tenure elapsed)
+            // Rule of 78 interest allocation for next installment k = paid + 1 (0 if tenure elapsed)
             let nextInterest: Int64 = {
-                guard remainingPrincipal > 0, config.paidInstallments < months else { return 0 }
-                let nextK = config.paidInstallments + 1
-                let sumOfDigits = Double(months * (months + 1)) / 2.0
+                guard remainingPrincipal > 0, paid < months else { return 0 }
+                let nextK = paid + 1
+                let sumOfDigits = Double(months) * Double(months + 1) / 2.0
                 guard sumOfDigits > 0 else { return 0 }
                 return safeInt64(Double(totalInterest) * Double(months - nextK + 1) / sumOfDigits)
             }()
             let nextPrincipal = remainingPrincipal > 0
                 ? min(remainingPrincipal, max(0, payment - nextInterest))
                 : 0
-            let estMonths: Int = {
-                guard remainingPrincipal > 0 else { return 0 }
+            let (estMonths, withinCap): (Int, Bool) = {
+                guard remainingPrincipal > 0 else { return (0, false) }
                 if payment > 0 {
                     let rem128 = Int128(remainingPrincipal)
                     let pay128 = Int128(payment)
                     let ceilMonths = (rem128 + pay128 - 1) / pay128
-                    return ceilMonths > Int128(600) ? 600 : max(1, Int(ceilMonths))
+                    if ceilMonths <= Int128(600) {
+                        return (max(1, Int(ceilMonths)), true)
+                    }
+                    return (600, false)
                 }
-                return max(0, months - config.paidInstallments)
+                let rem = max(0, months - paid)
+                return (min(600, rem), rem > 0 && rem <= 600)
             }()
-            let payoffDate: Date? = estMonths > 0 && estMonths < 600
+            let payoffDate: Date? = withinCap && estMonths > 0
                 ? calendar.date(byAdding: .month, value: estMonths, to: asOf)
                 : nil
-            // Compare against totalRepayable if remaining exceeds originalPrincipal (total-repayable tracking),
-            // or against originalPrincipal if tracking principal directly.
-            let basis = remainingPrincipal > config.originalPrincipal ? totalRepayable : max(1, config.originalPrincipal)
-            let progress: Double = basis > 0
-                ? min(1, max(0, Double(basis - remainingPrincipal) / Double(basis)))
+            // Use totalRepayable monotonically so progress never jumps backwards as remainingPrincipal crosses originalPrincipal.
+            let progress: Double = totalRepayable > 0
+                ? min(1, max(0, (Double(totalRepayable) - Double(remainingPrincipal)) / Double(totalRepayable)))
                 : (remainingPrincipal == 0 ? 1 : 0)
 
             return LoanSummary(
@@ -152,7 +155,7 @@ public enum LoanCalculator {
                 totalInterest: totalInterest,
                 nextPaymentPrincipal: nextPrincipal,
                 nextPaymentInterest: nextInterest,
-                paidInstallments: config.paidInstallments,
+                paidInstallments: paid,
                 tenureMonths: months,
                 estimatedRemainingMonths: estMonths,
                 estimatedPayoffDate: payoffDate,
@@ -259,9 +262,9 @@ public enum CreditCardCalculator {
             case .daysAfterStatement(let days):
                 guard let stmtDay = config?.statementDay else { return nil }
                 let today = calendar.startOfDay(for: asOf)
-                // Check month offsets -2...+1 so due dates up to 60 days after statement are never missed.
+                // Check month offsets -3...+1 so due dates up to 60 days after statement (including Dec 31 + 60 = Mar 1 in non-leap years) are never missed.
                 var bestDue: Date?
-                for offset in -2...1 {
+                for offset in -3...1 {
                     guard let shifted = calendar.date(byAdding: .month, value: offset, to: today),
                           let stmt = clampedDate(
                             year: calendar.component(.year, from: shifted),
