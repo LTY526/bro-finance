@@ -13,7 +13,7 @@ public enum LedgerBackupError: LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
         switch self {
         case .unsupportedVersion(let version): "Backup version \(version) is not supported."
-        case .unreadable: "Choose a readable bro-finance ZIP or JSON backup."
+        case .unreadable: "Choose a readable bro-finance ZIP, JSON, or Money Manager (.mmbak) backup."
         case .invalidLedger(let reason): "Invalid backup: \(reason)"
         case .invalidArchive(let reason): "Invalid backup archive: \(reason)"
         case .archiveSecurityViolation(let reason): "Backup archive rejected: \(reason)"
@@ -25,6 +25,7 @@ public enum LedgerBackupError: LocalizedError, Equatable, Sendable {
 public enum LedgerBackupFormat: String, Sendable, Equatable {
     case zip
     case json
+    case mmbak
 }
 
 public struct PreparedLedgerRestore: Sendable, Equatable {
@@ -70,6 +71,8 @@ public struct PreparedLedgerRestore: Sendable, Equatable {
             return "The ZIP backup contains \(counts). It will replace all current ledger data and receipt files."
         case .json:
             return "The JSON backup contains \(counts). It will replace all current ledger data without changing existing receipt files."
+        case .mmbak:
+            return "The Money Manager backup contains \(counts). It will replace all current ledger data without changing existing receipt files."
         }
     }
 
@@ -237,7 +240,7 @@ public struct LedgerBackup: Codable, Sendable {
         }
     }
 
-    // MARK: - Staged Restore (Auto-Detect ZIP or JSON)
+    // MARK: - Staged Restore (Auto-Detect ZIP, SQLite .mmbak, or JSON)
 
     public static func prepareRestore(
         from fileURL: URL,
@@ -245,8 +248,10 @@ public struct LedgerBackup: Codable, Sendable {
         limits: ZipLimits = .default
     ) throws -> PreparedLedgerRestore {
         let isZIP: Bool
+        let isSQLite: Bool
         do {
             isZIP = try ZipArchive.hasZIPMagicBytes(at: fileURL)
+            isSQLite = isZIP ? false : try MoneyManagerImporter.hasSQLiteMagicBytes(at: fileURL)
         } catch {
             throw LedgerBackupError.unreadable
         }
@@ -256,6 +261,14 @@ public struct LedgerBackup: Codable, Sendable {
                 from: fileURL,
                 stagingParentDirectory: stagingParentDirectory,
                 limits: limits
+            )
+        } else if isSQLite {
+            let ledger = try MoneyManagerImporter.importBackup(from: fileURL)
+            return PreparedLedgerRestore(
+                format: .mmbak,
+                ledger: ledger,
+                stagingDirectory: nil,
+                bundledReceiptCount: 0
             )
         } else {
             return try prepareJSONRestore(from: fileURL)
@@ -383,7 +396,7 @@ public struct LedgerBackup: Codable, Sendable {
         try validate(prepared.ledger)
 
         switch prepared.format {
-        case .json:
+        case .json, .mmbak:
             try session.replaceLedger(prepared.ledger)
             prepared.cleanup()
         case .zip:
@@ -464,7 +477,7 @@ public struct LedgerBackup: Codable, Sendable {
         try session.replaceLedger(parseJSON(data))
     }
 
-    /// Auto-detects ZIP or JSON at `fileURL`, validates, and atomically restores into `session` and `receiptsRootDirectory`.
+    /// Auto-detects ZIP, Money Manager (.mmbak), or JSON at `fileURL`, validates, and atomically restores into `session` and `receiptsRootDirectory`.
     @discardableResult
     public static func restore(
         from fileURL: URL,
