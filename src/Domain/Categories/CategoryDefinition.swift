@@ -6,13 +6,48 @@ public struct CategoryGroupDefinition: Identifiable, Codable, Sendable, Equatabl
     public internal(set) var name: String
     public internal(set) var icon: String
     public internal(set) var subcategories: [String]
+    public internal(set) var isDisabled: Bool
+    public internal(set) var disabledSubcategories: [String]
 
-    public init(id: UUID = UUID(), kind: Purchase.Kind, name: String, icon: String, subcategories: [String] = []) {
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, name, icon, subcategories, isDisabled, disabledSubcategories
+    }
+
+    public init(
+        id: UUID = UUID(),
+        kind: Purchase.Kind,
+        name: String,
+        icon: String,
+        subcategories: [String] = [],
+        isDisabled: Bool = false,
+        disabledSubcategories: [String] = []
+    ) {
         self.id = id
         self.kind = kind
         self.name = name.trimmed
         self.icon = icon.trimmed
         self.subcategories = subcategories.map(\.trimmed)
+        self.isDisabled = isDisabled
+        self.disabledSubcategories = disabledSubcategories.map(\.trimmed)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        kind = try container.decode(Purchase.Kind.self, forKey: .kind)
+        name = try container.decode(String.self, forKey: .name)
+        icon = try container.decode(String.self, forKey: .icon)
+        subcategories = try container.decode([String].self, forKey: .subcategories)
+        isDisabled = try container.decodeIfPresent(Bool.self, forKey: .isDisabled) ?? false
+        disabledSubcategories = (try container.decodeIfPresent([String].self, forKey: .disabledSubcategories) ?? []).map(\.trimmed)
+    }
+
+    public func isSubcategoryDisabled(_ sub: String) -> Bool {
+        disabledSubcategories.contains { $0.caseInsensitiveCompare(sub) == .orderedSame }
+    }
+
+    public var enabledSubcategories: [String] {
+        subcategories.filter { !isSubcategoryDisabled($0) }
     }
 
     public var paths: [String] {
@@ -55,9 +90,9 @@ public struct CategoryGroupDefinition: Identifiable, Codable, Sendable, Equatabl
     ]
 
     static func validate(_ groups: [Self]) throws {
-        guard groups.contains(where: { $0.kind == .expense }),
-              groups.contains(where: { $0.kind == .income }) else {
-            throw LedgerError.invalid("Keep at least one expense and one income category.")
+        guard groups.contains(where: { $0.kind == .expense && !$0.isDisabled }),
+              groups.contains(where: { $0.kind == .income && !$0.isDisabled }) else {
+            throw LedgerError.invalid("Keep at least one enabled expense and one enabled income category.")
         }
         var ids = Set<UUID>()
         var names = Set<String>()
@@ -80,6 +115,14 @@ public struct CategoryGroupDefinition: Identifiable, Codable, Sendable, Equatabl
             for child in group.subcategories where !children.insert(child.lowercased()).inserted {
                 throw LedgerError.invalid("A subcategory with that name already exists.")
             }
+            var seenDisabled = Set<String>()
+            for disabled in group.disabledSubcategories {
+                guard !disabled.isEmpty, disabled == disabled.trimmed,
+                      children.contains(disabled.lowercased()),
+                      seenDisabled.insert(disabled.lowercased()).inserted else {
+                    throw LedgerError.invalid("Disabled subcategories must match distinct existing subcategories.")
+                }
+            }
         }
     }
 }
@@ -92,7 +135,12 @@ public struct CategoryChange: Sendable {
     var preserveChildren = false
     var revisions: [UUID: (old: UUID?, new: UUID)] = [:]
 
+    public static func none(kind: Purchase.Kind, path: String) -> Self {
+        Self(kind: kind, source: path, destination: path)
+    }
+
     func replacement(for path: String) -> String? {
+        guard source != destination else { return nil }
         guard path == source || (!source.contains("/") && path.hasPrefix(source + "/")) else { return nil }
         return preserveChildren ? destination + path.dropFirst(source.count) : destination
     }

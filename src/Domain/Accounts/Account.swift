@@ -3,12 +3,205 @@ import Foundation
 public enum AccountKind: String, CaseIterable, Codable, Sendable, Equatable {
     case bank, wallet, cash, savings, investment, creditCard, loan
 
+    public static let defaultGroupOrder: [AccountKind] = [
+        .cash, .bank, .wallet, .savings, .investment, .creditCard, .loan
+    ]
+
     public var isLiability: Bool { self == .creditCard || self == .loan }
 
     public var isLiquid: Bool {
         switch self {
         case .bank, .wallet, .cash, .savings: true
         case .investment, .creditCard, .loan: false
+        }
+    }
+
+    public var supportsTransferAsExpense: Bool {
+        switch self {
+        case .loan, .savings, .investment: true
+        case .bank, .wallet, .cash, .creditCard: false
+        }
+    }
+
+    public var defaultTransferExpenseCategory: String {
+        switch self {
+        case .loan: "Bills"
+        case .savings, .investment: "Other"
+        default: "Other"
+        }
+    }
+}
+
+public enum CreditCardDueDateRule: Codable, Sendable, Equatable {
+    case dayOfMonth(Int)
+    case daysAfterStatement(Int)
+
+    public func validate() throws {
+        switch self {
+        case .dayOfMonth(let day):
+            guard (1...31).contains(day) else {
+                throw LedgerError.invalid("Choose a credit card due day between 1 and 31.")
+            }
+        case .daysAfterStatement(let days):
+            guard (1...60).contains(days) else {
+                throw LedgerError.invalid("Choose between 1 and 60 days after statement.")
+            }
+        }
+    }
+}
+
+public struct CreditCardConfig: Codable, Sendable, Equatable {
+    public var creditLimit: Int64?
+    public var statementDay: Int?
+    public var dueDateRule: CreditCardDueDateRule?
+
+    public init(
+        creditLimit: Int64? = nil,
+        statementDay: Int? = nil,
+        dueDateRule: CreditCardDueDateRule? = nil
+    ) {
+        self.creditLimit = creditLimit
+        self.statementDay = statementDay
+        self.dueDateRule = dueDateRule
+    }
+
+    public var isEmpty: Bool {
+        creditLimit == nil && statementDay == nil && dueDateRule == nil
+    }
+
+    public func validate() throws {
+        if let creditLimit {
+            guard (1...moneyLimit).contains(creditLimit) else {
+                throw LedgerError.invalid("Enter a positive credit limit within the supported range.")
+            }
+        }
+        if let statementDay {
+            guard (1...31).contains(statementDay) else {
+                throw LedgerError.invalid("Choose a statement day between 1 and 31.")
+            }
+        }
+        if let dueDateRule {
+            try dueDateRule.validate()
+            if case .daysAfterStatement = dueDateRule, statementDay == nil {
+                throw LedgerError.invalid("Set a statement day when using days after statement for due date.")
+            }
+        }
+    }
+}
+
+public enum LoanInterestMethod: String, CaseIterable, Codable, Sendable, Equatable {
+    case simple
+    case reducingBalance
+    case flatRate
+}
+
+public struct LoanRateChange: Identifiable, Codable, Sendable, Equatable {
+    public let id: UUID
+    public var effectiveDate: Date
+    public var annualInterestRate: Double
+    public var note: String?
+
+    public init(
+        id: UUID = UUID(),
+        effectiveDate: Date = .now,
+        annualInterestRate: Double,
+        note: String? = nil
+    ) {
+        self.id = id
+        self.effectiveDate = effectiveDate
+        self.annualInterestRate = annualInterestRate
+        self.note = note?.trimmed.isEmpty == true ? nil : note?.trimmed
+    }
+
+    public func validate() throws {
+        guard effectiveDate.timeIntervalSinceReferenceDate.isFinite else {
+            throw LedgerError.invalid("Enter a valid rate change date.")
+        }
+        guard annualInterestRate.isFinite, (0.0...100.0).contains(annualInterestRate) else {
+            throw LedgerError.invalid("Enter an annual interest rate between 0% and 100%.")
+        }
+    }
+}
+
+public struct LoanConfig: Codable, Sendable, Equatable {
+    public var interestMethod: LoanInterestMethod
+    public var originalPrincipal: Int64
+    public var tenureMonths: Int
+    public var annualInterestRate: Double
+    public var monthlyPaymentOverride: Int64?
+    public var paidInstallments: Int
+    public var startDate: Date?
+    public var rateHistory: [LoanRateChange]
+    public var lastSyncedAt: Date?
+
+    public init(
+        interestMethod: LoanInterestMethod = .simple,
+        originalPrincipal: Int64 = 0,
+        tenureMonths: Int = 60,
+        annualInterestRate: Double = 0,
+        monthlyPaymentOverride: Int64? = nil,
+        paidInstallments: Int = 0,
+        startDate: Date? = nil,
+        rateHistory: [LoanRateChange] = [],
+        lastSyncedAt: Date? = nil
+    ) {
+        self.interestMethod = interestMethod
+        self.originalPrincipal = originalPrincipal
+        self.tenureMonths = tenureMonths
+        self.annualInterestRate = annualInterestRate
+        self.monthlyPaymentOverride = monthlyPaymentOverride
+        self.paidInstallments = paidInstallments
+        self.startDate = startDate
+        self.rateHistory = rateHistory
+        self.lastSyncedAt = lastSyncedAt
+    }
+
+    public var currentAnnualRate: Double {
+        annualRate(asOf: .now)
+    }
+
+    public func annualRate(asOf date: Date) -> Double {
+        let eligible = rateHistory.filter { $0.effectiveDate <= date }
+        guard var best = eligible.first else { return annualInterestRate }
+        for item in eligible.dropFirst() where item.effectiveDate >= best.effectiveDate {
+            best = item
+        }
+        return best.annualInterestRate
+    }
+
+    public func validate() throws {
+        guard (0...moneyLimit).contains(originalPrincipal) else {
+            throw LedgerError.invalid("Enter a valid loan amount within the supported range.")
+        }
+        guard (1...600).contains(tenureMonths) else {
+            throw LedgerError.invalid("Enter a loan period between 1 and 600 months.")
+        }
+        guard annualInterestRate.isFinite, (0.0...100.0).contains(annualInterestRate) else {
+            throw LedgerError.invalid("Enter an annual interest rate between 0% and 100%.")
+        }
+        if let monthlyPaymentOverride {
+            guard (1...moneyLimit).contains(monthlyPaymentOverride) else {
+                throw LedgerError.invalid("Enter a positive monthly instalment within the supported range.")
+            }
+        }
+        guard (0...tenureMonths).contains(paidInstallments) else {
+            throw LedgerError.invalid("Paid instalments must be between 0 and the loan period.")
+        }
+        if let startDate, !startDate.timeIntervalSinceReferenceDate.isFinite {
+            throw LedgerError.invalid("Enter a valid loan start date.")
+        }
+        if let lastSyncedAt, !lastSyncedAt.timeIntervalSinceReferenceDate.isFinite {
+            throw LedgerError.invalid("Enter a valid sync date.")
+        }
+        if interestMethod != .simple, originalPrincipal <= 0 {
+            throw LedgerError.invalid("Enter a positive loan amount for an amortizing or flat-rate loan.")
+        }
+        var rateIDs = Set<UUID>()
+        for change in rateHistory {
+            guard rateIDs.insert(change.id).inserted else {
+                throw LedgerError.invalid("Duplicate rate change entry.")
+            }
+            try change.validate()
         }
     }
 }
@@ -22,6 +215,13 @@ public struct Account: Identifiable, Codable, Sendable, Equatable {
     public var isDeleted: Bool
     public var isArchived: Bool
     public var displayAtShortcut: Bool
+    public var includeInTotals: Bool
+    public var countTransfersAsExpense: Bool
+    public var transferExpenseCategory: String? {
+        didSet { transferExpenseCategory = Self.normalized(transferExpenseCategory) }
+    }
+    public var creditCardConfig: CreditCardConfig?
+    public var loanConfig: LoanConfig?
     public var institution: String? {
         didSet { institution = Self.normalized(institution) }
     }
@@ -33,6 +233,8 @@ public struct Account: Identifiable, Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, kind, openingBalance, currencyCode, isDeleted, isArchived, displayAtShortcut
+        case includeInTotals, countTransfersAsExpense, transferExpenseCategory
+        case creditCardConfig, loanConfig
         case institution, last4, openedAt, revision
     }
 
@@ -45,6 +247,11 @@ public struct Account: Identifiable, Codable, Sendable, Equatable {
         isDeleted: Bool = false,
         isArchived: Bool = false,
         displayAtShortcut: Bool = true,
+        includeInTotals: Bool = true,
+        countTransfersAsExpense: Bool = false,
+        transferExpenseCategory: String? = nil,
+        creditCardConfig: CreditCardConfig? = nil,
+        loanConfig: LoanConfig? = nil,
         institution: String? = nil,
         last4: String? = nil,
         openedAt: Date? = nil
@@ -57,6 +264,11 @@ public struct Account: Identifiable, Codable, Sendable, Equatable {
         self.isDeleted = isDeleted
         self.isArchived = isArchived
         self.displayAtShortcut = displayAtShortcut
+        self.includeInTotals = includeInTotals
+        self.countTransfersAsExpense = kind.supportsTransferAsExpense ? countTransfersAsExpense : false
+        self.transferExpenseCategory = Self.normalized(transferExpenseCategory)
+        self.creditCardConfig = kind == .creditCard ? creditCardConfig : nil
+        self.loanConfig = kind == .loan ? loanConfig : nil
         self.institution = Self.normalized(institution)
         self.last4 = Self.normalized(last4)
         self.openedAt = openedAt
@@ -72,10 +284,24 @@ public struct Account: Identifiable, Codable, Sendable, Equatable {
         isDeleted = try container.decodeIfPresent(Bool.self, forKey: .isDeleted) ?? false
         isArchived = try container.decodeIfPresent(Bool.self, forKey: .isArchived) ?? false
         displayAtShortcut = try container.decodeIfPresent(Bool.self, forKey: .displayAtShortcut) ?? true
+        includeInTotals = try container.decodeIfPresent(Bool.self, forKey: .includeInTotals) ?? true
+        let decodedTransferExpense = try container.decodeIfPresent(Bool.self, forKey: .countTransfersAsExpense) ?? false
+        countTransfersAsExpense = kind.supportsTransferAsExpense ? decodedTransferExpense : false
+        transferExpenseCategory = Self.normalized(try container.decodeIfPresent(String.self, forKey: .transferExpenseCategory))
+        creditCardConfig = kind == .creditCard
+            ? try container.decodeIfPresent(CreditCardConfig.self, forKey: .creditCardConfig)
+            : nil
+        loanConfig = kind == .loan
+            ? try container.decodeIfPresent(LoanConfig.self, forKey: .loanConfig)
+            : nil
         institution = Self.normalized(try container.decodeIfPresent(String.self, forKey: .institution))
         last4 = Self.normalized(try container.decodeIfPresent(String.self, forKey: .last4))
         openedAt = try container.decodeIfPresent(Date.self, forKey: .openedAt)
         revision = try container.decodeIfPresent(UUID.self, forKey: .revision)
+    }
+
+    public var effectiveTransferExpenseCategory: String {
+        transferExpenseCategory ?? kind.defaultTransferExpenseCategory
     }
 
     private static func normalized(_ value: String?) -> String? {

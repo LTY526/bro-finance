@@ -21,13 +21,21 @@ public extension LedgerSession {
     }
 
     @discardableResult
-    func deleteSubcategory(_ name: String, inGroupID id: UUID, replacement: String? = nil) throws -> CategoryChange {
-        try commit { try $0.deleteSubcategory(name, inGroupID: id, replacement: replacement) }
+    func deleteSubcategory(_ name: String, inGroupID id: UUID, replacement: String? = nil, keepHistory: Bool = false) throws -> CategoryChange {
+        try commit { try $0.deleteSubcategory(name, inGroupID: id, replacement: replacement, keepHistory: keepHistory) }
     }
 
     @discardableResult
-    func deleteCategoryGroup(id: UUID, replacement: String? = nil) throws -> CategoryChange {
-        try commit { try $0.deleteCategoryGroup(id: id, replacement: replacement) }
+    func deleteCategoryGroup(id: UUID, replacement: String? = nil, keepHistory: Bool = false) throws -> CategoryChange {
+        try commit { try $0.deleteCategoryGroup(id: id, replacement: replacement, keepHistory: keepHistory) }
+    }
+
+    func setCategoryGroupDisabled(_ disabled: Bool, id: UUID) throws {
+        try commit { try $0.setCategoryGroupDisabled(disabled, id: id) }
+    }
+
+    func setSubcategoryDisabled(_ disabled: Bool, name: String, inGroupID id: UUID) throws {
+        try commit { try $0.setSubcategoryDisabled(disabled, name: name, inGroupID: id) }
     }
 
     func reorderCategoryGroups(kind: Purchase.Kind, ids: [UUID]) throws {

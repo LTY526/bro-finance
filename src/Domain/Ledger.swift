@@ -41,10 +41,23 @@ public struct Ledger: Codable, Sendable, Equatable {
     public private(set) var savingsGoals: [SavingsGoal]
     public private(set) var investmentValuations: [InvestmentValuation]
     public private(set) var defaultShortcutAccountID: UUID?
+    public private(set) var accountGroupOrder: [AccountKind]
     private var retiredIDs: Set<UUID> = []
 
     private enum CodingKeys: String, CodingKey {
-        case currencyCode, accounts, purchases, schedules, exchangeRates, categories, monthStartDay, budgets, savingsGoals, investmentValuations, defaultShortcutAccountID, retiredIDs
+        case currencyCode, accounts, purchases, schedules, exchangeRates, categories, monthStartDay, budgets, savingsGoals, investmentValuations, defaultShortcutAccountID, accountGroupOrder, retiredIDs
+    }
+
+    public static func normalizedGroupOrder(_ order: [AccountKind]) -> [AccountKind] {
+        var seen = Set<AccountKind>()
+        var result: [AccountKind] = []
+        for kind in order where seen.insert(kind).inserted {
+            result.append(kind)
+        }
+        for kind in AccountKind.defaultGroupOrder where seen.insert(kind).inserted {
+            result.append(kind)
+        }
+        return result
     }
 
     public init(
@@ -58,7 +71,8 @@ public struct Ledger: Codable, Sendable, Equatable {
         budgets: [Budget] = [],
         savingsGoals: [SavingsGoal] = [],
         investmentValuations: [InvestmentValuation] = [],
-        defaultShortcutAccountID: UUID? = nil
+        defaultShortcutAccountID: UUID? = nil,
+        accountGroupOrder: [AccountKind] = AccountKind.defaultGroupOrder
     ) {
         self.currencyCode = currencyCode
         self.accounts = accounts
@@ -71,6 +85,7 @@ public struct Ledger: Codable, Sendable, Equatable {
         self.savingsGoals = savingsGoals
         self.investmentValuations = investmentValuations
         self.defaultShortcutAccountID = defaultShortcutAccountID
+        self.accountGroupOrder = Self.normalizedGroupOrder(accountGroupOrder)
     }
 
     public init(from decoder: Decoder) throws {
@@ -86,6 +101,8 @@ public struct Ledger: Codable, Sendable, Equatable {
         savingsGoals = try container.decodeIfPresent([SavingsGoal].self, forKey: .savingsGoals) ?? []
         investmentValuations = try container.decodeIfPresent([InvestmentValuation].self, forKey: .investmentValuations) ?? []
         defaultShortcutAccountID = try container.decodeIfPresent(UUID.self, forKey: .defaultShortcutAccountID)
+        let rawOrder = try container.decodeIfPresent([AccountKind].self, forKey: .accountGroupOrder) ?? AccountKind.defaultGroupOrder
+        accountGroupOrder = Self.normalizedGroupOrder(rawOrder)
         retiredIDs = try container.decodeIfPresent(Set<UUID>.self, forKey: .retiredIDs) ?? []
     }
 
@@ -345,6 +362,29 @@ public struct Ledger: Codable, Sendable, Equatable {
             if let openedAt = account.openedAt, !openedAt.timeIntervalSinceReferenceDate.isFinite {
                 throw LedgerError.invalid("Enter a valid opening date for this account.")
             }
+            if account.countTransfersAsExpense && !account.kind.supportsTransferAsExpense {
+                throw LedgerError.invalid("Transfer-as-expense is only available for savings, investment, and loan accounts.")
+            }
+            if let expCat = account.transferExpenseCategory {
+                let parts = expCat.split(separator: "/", omittingEmptySubsequences: false)
+                guard !expCat.isEmpty, expCat == expCat.trimmed,
+                      parts.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
+                      !Purchase.isUncategorizedCategory(expCat) else {
+                    throw LedgerError.invalid("Choose a valid expense category for transfer-as-expense.")
+                }
+            }
+            if let ccConfig = account.creditCardConfig {
+                guard account.kind == .creditCard else {
+                    throw LedgerError.invalid("Credit card settings only apply to credit card accounts.")
+                }
+                try ccConfig.validate()
+            }
+            if let loanConfig = account.loanConfig {
+                guard account.kind == .loan else {
+                    throw LedgerError.invalid("Loan settings only apply to loan accounts.")
+                }
+                try loanConfig.validate()
+            }
         }
         let accountIDs = Set(accounts.map(\.id))
         let accountKinds = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.kind) })
@@ -452,31 +492,122 @@ public struct Ledger: Codable, Sendable, Equatable {
     }
 
     package mutating func save(_ account: Account) throws {
-        guard let index = accounts.firstIndex(where: { $0.id == account.id }) else {
-            accounts.append(account)
+        var sanitized = account
+        if !sanitized.kind.supportsTransferAsExpense {
+            sanitized.countTransfersAsExpense = false
+            sanitized.transferExpenseCategory = nil
+        } else if let rawCat = sanitized.transferExpenseCategory {
+            sanitized.transferExpenseCategory = canonicalCategory(for: rawCat, kind: .expense)
+        }
+        if sanitized.kind != .creditCard {
+            sanitized.creditCardConfig = nil
+        } else if sanitized.creditCardConfig?.isEmpty == true {
+            sanitized.creditCardConfig = nil
+        }
+        if sanitized.kind != .loan {
+            sanitized.loanConfig = nil
+        }
+        guard let index = accounts.firstIndex(where: { $0.id == sanitized.id }) else {
+            accounts.append(sanitized)
             return
         }
         guard !accounts[index].isDeleted else { throw LedgerError.unknownAccount }
-        guard accounts[index] != account else { return }
-        guard accounts[index].revision == account.revision else { throw LedgerError.staleEdit }
-        if accounts[index].currencyCode != account.currencyCode, hasActivity(for: account.id) {
+        guard accounts[index] != sanitized else { return }
+        guard accounts[index].revision == sanitized.revision else { throw LedgerError.staleEdit }
+        if accounts[index].currencyCode != sanitized.currencyCode, hasActivity(for: sanitized.id) {
             throw LedgerError.invalid("This account’s currency is in use by transactions, repayments, schedules, savings goals or investment valuations.")
         }
-        if accounts[index].kind == .investment, account.kind != .investment, hasInvestmentValuations(for: account.id) {
+        if accounts[index].kind == .investment, sanitized.kind != .investment, hasInvestmentValuations(for: sanitized.id) {
             throw LedgerError.invalid("Remove investment valuations before changing this account’s type.")
         }
-        if accounts[index].kind != account.kind, !account.kind.isLiquid, reservedAmount(for: account.id) > 0 {
+        if accounts[index].kind != sanitized.kind, !sanitized.kind.isLiquid, reservedAmount(for: sanitized.id) > 0 {
             throw LedgerError.invalid("Release or withdraw savings goals reserved in this account before changing its type.")
         }
         var next = self
-        next.accounts[index] = account
+        next.accounts[index] = sanitized
         next.accounts[index].revision = UUID()
-        if (!account.displayAtShortcut || account.isArchived || account.isDeleted),
-           next.defaultShortcutAccountID == account.id {
+        if (!sanitized.displayAtShortcut || sanitized.isArchived || sanitized.isDeleted),
+           next.defaultShortcutAccountID == sanitized.id {
             next.defaultShortcutAccountID = nil
         }
-        try next.ensureReservesBacked(for: [account.id])
+        try next.ensureReservesBacked(for: [sanitized.id])
         self = next
+    }
+
+    package mutating func reorderAccountGroups(_ order: [AccountKind]) throws {
+        guard order.count == AccountKind.allCases.count, Set(order) == Set(AccountKind.allCases) else {
+            throw LedgerError.invalid("Include each account type exactly once.")
+        }
+        accountGroupOrder = order
+    }
+
+    package mutating func setAccountTransferAsExpense(_ enabled: Bool, category: String? = nil, id: UUID) throws {
+        guard let index = accounts.firstIndex(where: { $0.id == id && !$0.isDeleted }) else {
+            throw LedgerError.unknownAccount
+        }
+        guard accounts[index].kind.supportsTransferAsExpense else {
+            throw LedgerError.invalid("Transfer-as-expense is only available for savings, investment, and loan accounts.")
+        }
+        accounts[index].countTransfersAsExpense = enabled
+        if let category {
+            accounts[index].transferExpenseCategory = canonicalCategory(for: category, kind: .expense)
+        }
+        accounts[index].revision = UUID()
+    }
+
+    package mutating func syncLoanBalance(accountID: UUID, targetRemainingPrincipal: Int64, asOf date: Date = .now) throws {
+        guard let index = accounts.firstIndex(where: { $0.id == accountID && !$0.isDeleted }) else {
+            throw LedgerError.unknownAccount
+        }
+        guard accounts[index].kind == .loan else {
+            throw LedgerError.invalid("Balance sync is only available for loan accounts.")
+        }
+        guard (0...moneyLimit).contains(targetRemainingPrincipal), date.timeIntervalSinceReferenceDate.isFinite else {
+            throw LedgerError.invalid("Enter a valid remaining loan balance.")
+        }
+        let targetBalance: Int64 = -targetRemainingPrincipal
+        let currentBalance = cashFlowBalance(for: accountID)
+        let delta = Int128(targetBalance) - Int128(currentBalance)
+        let nextOpening = Int128(accounts[index].openingBalance) + delta
+        guard nextOpening >= Int128(-moneyLimit), nextOpening <= Int128(moneyLimit) else {
+            throw LedgerError.invalid("Synced balance falls outside the supported amount range.")
+        }
+        accounts[index].openingBalance = Int64(nextOpening)
+        if var config = accounts[index].loanConfig {
+            config.lastSyncedAt = date
+            accounts[index].loanConfig = config
+        } else {
+            accounts[index].loanConfig = LoanConfig(interestMethod: .simple, lastSyncedAt: date)
+        }
+        accounts[index].revision = UUID()
+    }
+
+    package mutating func updateLoanRate(accountID: UUID, newRate: Double, effectiveDate: Date = .now, note: String? = nil) throws {
+        guard let index = accounts.firstIndex(where: { $0.id == accountID && !$0.isDeleted }) else {
+            throw LedgerError.unknownAccount
+        }
+        guard accounts[index].kind == .loan else {
+            throw LedgerError.invalid("Interest rates only apply to loan accounts.")
+        }
+        let change = LoanRateChange(effectiveDate: effectiveDate, annualInterestRate: newRate, note: note)
+        try change.validate()
+        let currentBal = cashFlowBalance(for: accountID)
+        let inferredPrincipal: Int64 = currentBal < 0 ? min(moneyLimit, Int64(clamping: currentBal.magnitude)) : 1
+        var config = accounts[index].loanConfig ?? LoanConfig(
+            interestMethod: .reducingBalance,
+            originalPrincipal: inferredPrincipal,
+            annualInterestRate: newRate
+        )
+        if config.interestMethod == .simple {
+            config.interestMethod = .reducingBalance
+            if config.originalPrincipal <= 0 {
+                config.originalPrincipal = inferredPrincipal
+            }
+        }
+        config.rateHistory.append(change)
+        config.annualInterestRate = config.currentAnnualRate
+        accounts[index].loanConfig = config
+        accounts[index].revision = UUID()
     }
 
     package mutating func setDefaultShortcutAccount(_ id: UUID?) throws {
@@ -729,6 +860,17 @@ extension Ledger {
             if schedules[index].title == old { schedules[index].title = updated }
             schedules[index].revision = UUID()
         }
+        if change.kind == .expense {
+            for index in accounts.indices {
+                let candidate: String? = accounts[index].countTransfersAsExpense
+                    ? accounts[index].effectiveTransferExpenseCategory
+                    : accounts[index].transferExpenseCategory
+                if let candidate, let updated = change.replacement(for: candidate) {
+                    accounts[index].transferExpenseCategory = updated
+                    accounts[index].revision = UUID()
+                }
+            }
+        }
         return change
     }
 
@@ -763,25 +905,40 @@ extension Ledger {
         guard let child = group.subcategories.firstIndex(of: old) else { throw LedgerError.staleEdit }
         var groups = categories
         groups[index].subcategories[child] = name.trimmed
+        for disIdx in groups[index].disabledSubcategories.indices where groups[index].disabledSubcategories[disIdx].caseInsensitiveCompare(old) == .orderedSame {
+            groups[index].disabledSubcategories[disIdx] = name.trimmed
+        }
         try setGroups(groups)
         return cascade(CategoryChange(kind: group.kind, source: group.name + "/" + old,
                                       destination: group.name + "/" + name.trimmed))
     }
 
-    package mutating func deleteSubcategory(_ name: String, inGroupID id: UUID, replacement: String? = nil) throws -> CategoryChange {
+    package mutating func deleteSubcategory(_ name: String, inGroupID id: UUID, replacement: String? = nil, keepHistory: Bool = false) throws -> CategoryChange {
         let index = try groupIndex(id)
         let group = categories[index]
         guard let child = group.subcategories.firstIndex(of: name) else { throw LedgerError.staleEdit }
         var groups = categories
         groups[index].subcategories.remove(at: child)
-        return try removePath(group.name + "/" + name, kind: group.kind, remaining: groups,
+        groups[index].disabledSubcategories.removeAll { $0.caseInsensitiveCompare(name) == .orderedSame }
+        let fullPath = group.name + "/" + name
+        if keepHistory {
+            try setGroups(groups)
+            return .none(kind: group.kind, path: fullPath)
+        }
+        return try removePath(fullPath, kind: group.kind, remaining: groups,
                               replacement: replacement ?? group.name)
     }
 
-    package mutating func deleteCategoryGroup(id: UUID, replacement: String? = nil) throws -> CategoryChange {
+    package mutating func deleteCategoryGroup(id: UUID, replacement: String? = nil, keepHistory: Bool = false) throws -> CategoryChange {
         var groups = categories
         let group = groups.remove(at: try groupIndex(id))
-        let change = try removePath(group.name, kind: group.kind, remaining: groups, replacement: replacement)
+        let change: CategoryChange
+        if keepHistory {
+            try setGroups(groups)
+            change = .none(kind: group.kind, path: group.name)
+        } else {
+            change = try removePath(group.name, kind: group.kind, remaining: groups, replacement: replacement)
+        }
         if group.kind == .expense,
            let budget = budgets.first(where: { $0.category?.lowercased() == group.name.lowercased() }) {
             try deleteBudget(id: budget.id)
@@ -789,9 +946,34 @@ extension Ledger {
         return change
     }
 
+    package mutating func setCategoryGroupDisabled(_ disabled: Bool, id: UUID) throws {
+        let index = try groupIndex(id)
+        var groups = categories
+        groups[index].isDisabled = disabled
+        try setGroups(groups)
+    }
+
+    package mutating func setSubcategoryDisabled(_ disabled: Bool, name: String, inGroupID id: UUID) throws {
+        let index = try groupIndex(id)
+        guard let canonical = categories[index].subcategories.first(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) else {
+            throw LedgerError.staleEdit
+        }
+        var groups = categories
+        if disabled {
+            if !groups[index].isSubcategoryDisabled(canonical) {
+                groups[index].disabledSubcategories.append(canonical)
+            }
+        } else {
+            groups[index].disabledSubcategories.removeAll { $0.caseInsensitiveCompare(canonical) == .orderedSame }
+        }
+        try setGroups(groups)
+    }
+
     private mutating func removePath(_ path: String, kind: Purchase.Kind, remaining: [CategoryGroupDefinition],
                                      replacement: String?) throws -> CategoryChange {
-        let choices = remaining.filter { $0.kind == kind }.flatMap(\.paths)
+        let choices = remaining
+            .filter { $0.kind == kind && !$0.isDisabled }
+            .flatMap { group in [group.name] + group.enabledSubcategories.map { group.name + "/" + $0 } }
         guard let first = choices.first else { throw LedgerError.invalid("Keep at least one category of this kind.") }
         let destination = replacement?.trimmed ?? first
         guard choices.contains(destination),
@@ -1481,5 +1663,91 @@ extension Ledger {
         )
         self = next
         return purchase
+    }
+}
+
+public enum TransferAccountingEffect: Sendable, Equatable {
+    case neutral
+    case expense(category: String, baseAmount: Int64)
+    case income(baseAmount: Int64)
+}
+
+public extension Ledger {
+    func transferAccountingEffect(for purchase: Purchase) -> TransferAccountingEffect {
+        guard purchase.kind == .transfer,
+              let destID = purchase.destinationAccountID,
+              let source = accounts.first(where: { $0.id == purchase.accountID }),
+              let destination = accounts.first(where: { $0.id == destID }) else {
+            return .neutral
+        }
+        let sourceFlag = source.kind.supportsTransferAsExpense && source.countTransfersAsExpense
+        let destFlag = destination.kind.supportsTransferAsExpense && destination.countTransfersAsExpense
+        if !sourceFlag && destFlag {
+            let baseAmount = convert(purchase.total, from: source.currencyCode, to: currencyCode)
+            return .expense(category: destination.effectiveTransferExpenseCategory, baseAmount: baseAmount)
+        }
+        if sourceFlag && !destFlag {
+            let credited = purchase.destinationTotal ?? purchase.total
+            let baseAmount = convert(credited, from: destination.currencyCode, to: currencyCode)
+            return .income(baseAmount: baseAmount)
+        }
+        return .neutral
+    }
+
+    func heldInstallmentAmount(for accountID: UUID) -> Int64 {
+        var total: Int128 = 0
+        for schedule in schedules where schedule.isActive && schedule.scheduleType == .installment && schedule.kind == .expense && schedule.accountID == accountID {
+            if let remaining = schedule.remainingInstallments, remaining > 0 {
+                total += Int128(remaining) * Int128(schedule.amount)
+            }
+        }
+        return Int64(clamping: total)
+    }
+
+    func totalHeldInstallmentsInBaseCurrency() -> Int64 {
+        var total: Int128 = 0
+        for account in visibleAccounts where !account.isArchived && account.kind == .creditCard && account.includeInTotals {
+            let held = heldInstallmentAmount(for: account.id)
+            if held > 0 {
+                total += Int128(convert(held, from: account.currencyCode, to: currencyCode))
+            }
+        }
+        return Int64(clamping: total)
+    }
+
+    func creditCardStatus(
+        for accountID: UUID,
+        asOf now: Date = .now,
+        calendar: Calendar = .current
+    ) -> CreditCardStatus? {
+        guard let account = accounts.first(where: { $0.id == accountID }),
+              account.kind == .creditCard else {
+            return nil
+        }
+        return CreditCardCalculator.status(
+            account: account,
+            balanceCents: cashFlowBalance(for: accountID),
+            heldInstallmentsCents: heldInstallmentAmount(for: accountID),
+            asOf: now,
+            calendar: calendar
+        )
+    }
+
+    func loanSummary(
+        for accountID: UUID,
+        asOf now: Date = .now,
+        calendar: Calendar = .current
+    ) -> LoanSummary? {
+        guard let account = accounts.first(where: { $0.id == accountID }),
+              account.kind == .loan else {
+            return nil
+        }
+        let config = account.loanConfig ?? LoanConfig(interestMethod: .simple)
+        return LoanCalculator.calculate(
+            config: config,
+            currentBalanceCents: cashFlowBalance(for: accountID),
+            asOf: now,
+            calendar: calendar
+        )
     }
 }

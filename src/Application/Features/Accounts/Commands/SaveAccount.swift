@@ -14,6 +14,22 @@ public extension LedgerSession {
         try commit { try $0.reorderAccounts(ids: ids) }
     }
 
+    func reorderAccountGroups(_ order: [AccountKind]) throws {
+        try commit { try $0.reorderAccountGroups(order) }
+    }
+
+    func setAccountTransferAsExpense(_ enabled: Bool, category: String? = nil, id: UUID) throws {
+        try commit { try $0.setAccountTransferAsExpense(enabled, category: category, id: id) }
+    }
+
+    func syncLoanBalance(accountID: UUID, targetRemainingPrincipal: Int64, asOf date: Date = .now) throws {
+        try commit { try $0.syncLoanBalance(accountID: accountID, targetRemainingPrincipal: targetRemainingPrincipal, asOf: date) }
+    }
+
+    func updateLoanRate(accountID: UUID, newRate: Double, effectiveDate: Date = .now, note: String? = nil) throws {
+        try commit { try $0.updateLoanRate(accountID: accountID, newRate: newRate, effectiveDate: effectiveDate, note: note) }
+    }
+
     func deleteAccount(id: UUID) throws {
         try commit { try $0.deleteAccount(id: id) }
     }
