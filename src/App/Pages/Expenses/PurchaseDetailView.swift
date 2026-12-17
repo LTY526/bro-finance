@@ -240,8 +240,9 @@ struct PurchaseDetailView: View {
                     Divider().padding(.leading, 44)
                     metadataRow(
                         label: "Counted as",
-                        value: "Expense · \(expCategory)",
-                        icon: CategoryCatalog.icon(for: expCategory, in: model.ledger, kind: .expense)
+                        value: "Expense · \(expCategory.replacingOccurrences(of: "/", with: " · "))",
+                        icon: CategoryCatalog.icon(for: expCategory, in: model.ledger, kind: .expense),
+                        accessibilityValue: "Expense · \(expCategory)"
                     )
                 } else if case .income = transferEffect {
                     Divider().padding(.leading, 44)
@@ -274,6 +275,7 @@ struct PurchaseDetailView: View {
             )
         }
         .registrySurface()
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("detail.metadataCard")
     }
 

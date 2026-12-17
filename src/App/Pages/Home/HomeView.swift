@@ -451,10 +451,10 @@ struct PurchaseRow: View {
                     title: Text(item.title),
                     subtitle: Text("\(date) · \(detail)")
                         .accessibilityLabel(Text(privacy.hideBalances && !item.shares.isEmpty ? "\(date) · Hidden amount split" : "\(date) · \(detail)")),
-                    amount: privacy.amountText("-\(formatted)"),
+                    amount: privacy.amountText(amount > 0 ? "-\(formatted)" : formatted),
                     systemImage: CategoryCatalog.icon(for: item.category, in: model.ledger, kind: item.kind)
                 )
-                .registryTone(.negative)
+                .registryTone(amount > 0 ? .negative : .neutral)
                 if item.isUncategorized {
                     uncategorizedBadge
                 }
@@ -485,10 +485,13 @@ struct PurchaseRow: View {
                 )
                 .registryTone(.negative)
             case .income:
+                let destCurrency = item.destinationAccountID.map(model.accountCurrency) ?? currency
+                let credited = item.destinationTotal ?? item.total
+                let incomeFormatted = model.money(credited, currency: destCurrency)
                 TransactionRow(
                     title: Text(item.title),
                     subtitle: Text("\(date) · \(model.accountName(item.accountID)) → \(destination)"),
-                    amount: privacy.amountText("+\(formatted)"),
+                    amount: privacy.amountText("+\(incomeFormatted)"),
                     systemImage: "arrow.left.arrow.right"
                 )
                 .registryTone(.positive)
