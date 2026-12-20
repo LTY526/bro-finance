@@ -259,9 +259,12 @@ private struct CategoryNameEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Name", text: $name)
-                    .autocorrectionDisabled()
-                    .accessibilityIdentifier("categories.name")
+                Section {
+                    TextField("Name", text: $name)
+                        .autocorrectionDisabled()
+                        .accessibilityIdentifier("categories.name")
+                }
+                .listRowBackground(Color.financeCard)
                 if showsIcons {
                     Section("Icon") {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 44))]) {
@@ -277,8 +280,11 @@ private struct CategoryNameEditor: View {
                             }
                         }
                     }
+                    .listRowBackground(Color.financeCard)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.financePaper)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -348,10 +354,12 @@ private struct CategoryDeletion: View {
                     } footer: {
                         Text(summaryText)
                     }
+                    .listRowBackground(Color.financeCard)
                 } else {
                     Section {
                         Text("No transactions use \(path).")
                     }
+                    .listRowBackground(Color.financeCard)
                 }
 
                 Section {
@@ -364,7 +372,10 @@ private struct CategoryDeletion: View {
                     .disabled(!keepHistory && (count > 0 || scheduleCount > 0) && replacement.isEmpty)
                     .accessibilityIdentifier("categories.confirmDelete")
                 }
+                .listRowBackground(Color.financeCard)
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.financePaper)
             .navigationTitle("Delete category")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

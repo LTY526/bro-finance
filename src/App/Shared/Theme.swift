@@ -13,8 +13,14 @@ extension Color {
     static var financeHeroHighlight: Color {
         AppearanceStore.shared.heroHighlightColor
     }
-    static let financePaper = Color("Paper")
-    static let financeCard = Color("Card")
+    @MainActor
+    static var financePaper: Color {
+        AppearanceStore.shared.paperColor
+    }
+    @MainActor
+    static var financeCard: Color {
+        AppearanceStore.shared.cardColor
+    }
 }
 
 extension RegistryTheme {
@@ -29,7 +35,7 @@ extension RegistryTheme {
         return RegistryTheme(
             accent: accent,
             onAccent: appearance.resolvedOnAccent(styleDebug: styleDebug),
-            surface: .financeCard,
+            surface: appearance.cardColor,
             border: .primary.opacity(0.06),
             positive: accent,
             metrics: RegistryMetrics(

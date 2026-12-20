@@ -531,9 +531,10 @@ struct LoanBalanceSyncSheet: View {
     @Environment(\.dismiss) private var dismiss
     let account: Account
     let currentRemainingCents: Int64
-    @State private var calculator = CalculatorEngine()
+    @State private var calculator = CalculatorEngine(allowsZero: true)
     @State private var revealing = true
     @State private var didPrefill = false
+    @State private var didEdit = false
     @State private var errorMessage: String?
 
     init(account: Account, currentRemainingCents: Int64) {
@@ -542,8 +543,9 @@ struct LoanBalanceSyncSheet: View {
     }
 
     private var parsedBalance: Int64? {
+        if !revealing && !didEdit { return nil }
         if calculator.isEmpty { return 0 }
-        guard let parsed = calculator.evaluatedCents,
+        guard let parsed = calculator.evaluatedCentsAllowingZero,
               (0...Ledger.maxMoneyCents).contains(parsed) else {
             return nil
         }
@@ -552,7 +554,7 @@ struct LoanBalanceSyncSheet: View {
 
     var body: some View {
         let formattedTracked = MoneyInput.display(currentRemainingCents, currency: account.currencyCode)
-        let isInvalid = !calculator.isEmpty && parsedBalance == nil
+        let isInvalid = !calculator.isEmpty && calculator.evaluatedCentsAllowingZero == nil
         NavigationStack {
             VStack(spacing: 0) {
                 ScrollView {
@@ -579,6 +581,9 @@ struct LoanBalanceSyncSheet: View {
                                     systemImage: revealing ? "eye.slash" : "eye"
                                 ) {
                                     revealing.toggle()
+                                    if revealing && !didEdit && calculator.isEmpty {
+                                        calculator = CalculatorEngine(initialCents: currentRemainingCents, allowsZero: true)
+                                    }
                                 }
                                 .labelStyle(.iconOnly)
                                 .frame(width: 38, height: 38)
@@ -603,6 +608,12 @@ struct LoanBalanceSyncSheet: View {
                 }
                 .frame(height: styleDebug.trayHeight)
                 .background(Color.financeCard)
+                .onChange(of: calculator.displayText) { _, _ in
+                    if didPrefill {
+                        didEdit = true
+                        if !revealing { revealing = true }
+                    }
+                }
             }
             .background(Color.financePaper)
             .navigationTitle("Sync Loan Balance")
@@ -628,11 +639,11 @@ struct LoanBalanceSyncSheet: View {
             }
             .onAppear {
                 guard !didPrefill else { return }
-                didPrefill = true
                 revealing = !privacy.hideBalances
                 if !privacy.hideBalances {
-                    calculator = CalculatorEngine(initialCents: currentRemainingCents)
+                    calculator = CalculatorEngine(initialCents: currentRemainingCents, allowsZero: true)
                 }
+                didPrefill = true
             }
         }
         .tint(Color.financeAccent)

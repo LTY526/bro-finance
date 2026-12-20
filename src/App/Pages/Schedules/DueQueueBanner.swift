@@ -271,22 +271,34 @@ struct UpcomingSchedulesBanner: View {
     let manage: () -> Void
     @State private var expanded = false
 
+    private func transferEffect(for schedule: RecurringSchedule) -> TransferAccountingEffect {
+        let synthetic = Purchase(
+            kind: .transfer,
+            title: schedule.title,
+            category: schedule.category,
+            accountID: schedule.accountID,
+            destinationAccountID: schedule.destinationAccountID,
+            total: schedule.amount,
+            date: schedule.nextDueDate,
+            destinationTotal: schedule.destinationAmount
+        )
+        return model.ledger.transferAccountingEffect(for: synthetic)
+    }
+
     private var totalUpcomingExpenseBase: Int64 {
         items.reduce(Int64(0)) { partial, item in
             let schedule = item.schedule
-            let base = model.ledger.convert(
-                schedule.amount,
-                from: model.accountCurrency(schedule.accountID),
-                to: model.currencyCode
-            )
             switch schedule.kind {
             case .expense:
+                let base = model.ledger.convert(
+                    schedule.amount,
+                    from: model.accountCurrency(schedule.accountID),
+                    to: model.currencyCode
+                )
                 return Int64(clamping: Int128(partial) + Int128(base))
             case .transfer:
-                if let destID = schedule.destinationAccountID,
-                   let dest = model.ledger.accounts.first(where: { $0.id == destID }),
-                   dest.countTransfersAsExpense {
-                    return Int64(clamping: Int128(partial) + Int128(base))
+                if case .expense(_, let baseAmount) = transferEffect(for: schedule) {
+                    return Int64(clamping: Int128(partial) + Int128(baseAmount))
                 }
                 return partial
             case .income:
@@ -366,30 +378,141 @@ struct UpcomingSchedulesBanner: View {
         let auto = schedule.autoPost ? " · Auto" : ""
         let subtitleText = "\(dateText) · \(cadence)\(auto)"
 
-        let tone: TransactionRow.Tone = switch schedule.kind {
-        case .income: .positive
-        case .expense: .negative
-        case .transfer: .neutral
-        }
-        let amountDisplay: String = switch schedule.kind {
-        case .income: "+\(formatted)"
-        case .expense: "-\(formatted)"
-        case .transfer: formatted
+        let tone: TransactionRow.Tone
+        let amountDisplay: String
+        let icon: String
+        switch schedule.kind {
+        case .income:
+            tone = .positive
+            amountDisplay = "+\(formatted)"
+            icon = CategoryCatalog.icon(for: schedule.category, in: model.ledger, kind: .income)
+        case .expense:
+            tone = .negative
+            amountDisplay = "-\(formatted)"
+            icon = CategoryCatalog.icon(for: schedule.category, in: model.ledger, kind: .expense)
+        case .transfer:
+            switch transferEffect(for: schedule) {
+            case .expense(let category, _):
+                tone = .negative
+                amountDisplay = "-\(formatted)"
+                icon = CategoryCatalog.icon(for: category, in: model.ledger, kind: .expense)
+            case .income:
+                let destCurrency = schedule.destinationAccountID.map(model.accountCurrency) ?? currency
+                let credited = schedule.destinationAmount ?? schedule.amount
+                tone = .positive
+                amountDisplay = "+\(model.money(credited, currency: destCurrency))"
+                icon = "arrow.left.arrow.right"
+            case .neutral:
+                tone = .neutral
+                amountDisplay = formatted
+                icon = "arrow.left.arrow.right"
+            }
         }
 
-        return HStack(spacing: 10) {
-            TransactionRow(
-                title: Text(schedule.title),
-                subtitle: Text(subtitleText),
-                amount: privacy.amountText(amountDisplay),
-                systemImage: CategoryCatalog.icon(for: schedule.category, in: model.ledger, kind: schedule.kind)
-            )
-            .registryTone(tone)
+        return UpcomingScheduleRowContent(
+            title: schedule.title,
+            subtitle: subtitleText,
+            amountDisplay: amountDisplay,
+            systemImage: icon,
+            tone: tone,
+            progressLabel: item.progressLabel
+        )
+    }
+}
 
-            if let progress = item.progressLabel {
-                InstallmentCapsule(label: progress)
+private struct UpcomingScheduleRowContent: View {
+    @Environment(PrivacyLock.self) private var privacy
+    @Environment(\.registryTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var iconDiameter: CGFloat = 40
+
+    let title: String
+    let subtitle: String
+    let amountDisplay: String
+    let systemImage: String
+    let tone: TransactionRow.Tone
+    let progressLabel: String?
+
+    private var toneColor: Color {
+        switch tone {
+        case .neutral: .secondary
+        case .positive: theme.positive
+        case .negative: theme.negative
+        }
+    }
+
+    private var toneDescription: Text? {
+        switch tone {
+        case .neutral: nil
+        case .positive: Text("Positive amount")
+        case .negative: Text("Negative amount")
+        }
+    }
+
+    var body: some View {
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: theme.metrics.standardSpacing) {
+                    HStack(spacing: theme.metrics.standardSpacing) {
+                        iconView
+                        labelView
+                    }
+                    if let progressLabel {
+                        InstallmentCapsule(label: progressLabel)
+                    }
+                    amountView
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            } else {
+                HStack(spacing: theme.metrics.standardSpacing) {
+                    iconView
+                    labelView
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .layoutPriority(0)
+                    HStack(spacing: theme.metrics.compactSpacing) {
+                        if let progressLabel {
+                            InstallmentCapsule(label: progressLabel)
+                                .layoutPriority(1)
+                        }
+                        amountView
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .layoutPriority(2)
+                    }
+                }
             }
         }
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(toneDescription ?? Text(verbatim: ""))
+    }
+
+    private var iconView: some View {
+        Image(systemName: systemImage)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(toneColor)
+            .frame(width: iconDiameter, height: iconDiameter)
+            .background(toneColor.opacity(0.12), in: Circle())
+            .accessibilityHidden(true)
+    }
+
+    private var labelView: some View {
+        VStack(alignment: .leading, spacing: theme.metrics.compactSpacing / 2) {
+            Text(title)
+                .font(.body.weight(.medium))
+            Text(subtitle)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var amountView: some View {
+        privacy.amountText(amountDisplay)
+            .font(.body.weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(toneColor)
     }
 }

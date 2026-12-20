@@ -87,6 +87,7 @@ struct MoneyManagerCalendarView: View {
                 calendarGrid
             }
             .padding(.bottom, showsHeader ? 8 : max(0, styleDebug.trayBottomPadding - 12))
+            .accessibilityHidden(showingMonthPicker)
 
             if showingMonthPicker {
                 monthYearOverlay
@@ -94,7 +95,15 @@ struct MoneyManagerCalendarView: View {
             }
         }
         .background(Color.financeCard)
+        .onAppear {
+            let comps = calendar.dateComponents([.year, .month], from: selection)
+            if let monthStart = calendar.date(from: comps) {
+                displayedMonth = monthStart
+                pickerYear = comps.year ?? pickerYear
+            }
+        }
         .onChange(of: selection) { _, newDate in
+            showingMonthPicker = false
             let comps = calendar.dateComponents([.year, .month], from: newDate)
             if let monthStart = calendar.date(from: comps),
                !calendar.isDate(monthStart, equalTo: displayedMonth, toGranularity: .month) {
@@ -149,6 +158,16 @@ struct MoneyManagerCalendarView: View {
 
     // MARK: - Month Navigation Bar
 
+    private var canGoPreviousMonth: Bool {
+        guard let prev = calendar.date(byAdding: .month, value: -1, to: displayedMonth) else { return false }
+        return isMonthAllowed(prev)
+    }
+
+    private var canGoNextMonth: Bool {
+        guard let next = calendar.date(byAdding: .month, value: 1, to: displayedMonth) else { return false }
+        return isMonthAllowed(next)
+    }
+
     private var monthNavigationBar: some View {
         HStack(spacing: 0) {
             Button {
@@ -157,11 +176,12 @@ struct MoneyManagerCalendarView: View {
             } label: {
                 Image(systemName: "chevron.left")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(canGoPreviousMonth ? Color.primary : Color.secondary.opacity(0.3))
                     .frame(width: 44, height: 36)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .disabled(!canGoPreviousMonth)
             .accessibilityLabel("Previous month")
             .accessibilityIdentifier("calendarPicker.prevMonth")
 
@@ -198,11 +218,12 @@ struct MoneyManagerCalendarView: View {
             } label: {
                 Image(systemName: "chevron.right")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(canGoNextMonth ? Color.primary : Color.secondary.opacity(0.3))
                     .frame(width: 44, height: 36)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .disabled(!canGoNextMonth)
             .accessibilityLabel("Next month")
             .accessibilityIdentifier("calendarPicker.nextMonth")
         }
@@ -240,8 +261,12 @@ struct MoneyManagerCalendarView: View {
             ForEach(0..<6, id: \.self) { row in
                 HStack(spacing: 0) {
                     ForEach(0..<7, id: \.self) { col in
-                        let cell = days[row * 7 + col]
-                        dayCell(cell, column: col)
+                        let index = row * 7 + col
+                        if index < days.count {
+                            dayCell(days[index], column: col)
+                        } else {
+                            Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
                         if col < 6 {
                             Rectangle()
                                 .fill(gridLineColor)
@@ -335,6 +360,10 @@ struct MoneyManagerCalendarView: View {
     private var monthYearOverlay: some View {
         let displayedComps = calendar.dateComponents([.year, .month], from: displayedMonth)
         let currentComps = calendar.dateComponents([.year, .month], from: .now)
+        let currentMonthDate = calendar.date(from: currentComps)
+        let canJumpThisMonth = currentMonthDate.map(isMonthAllowed) ?? false
+        let minYear = max(1900, minDate.map { calendar.component(.year, from: $0) } ?? 1900)
+        let maxYear = min(2100, maxDate.map { calendar.component(.year, from: $0) } ?? 2100)
         return ZStack {
             Color.black.opacity(scheme == .dark ? 0.55 : 0.32)
                 .contentShape(Rectangle())
@@ -352,7 +381,7 @@ struct MoneyManagerCalendarView: View {
                     Spacer()
                     Button {
                         TrayHaptics.shared.selection()
-                        if let thisMonth = calendar.date(from: currentComps) {
+                        if let thisMonth = currentMonthDate, isMonthAllowed(thisMonth) {
                             displayedMonth = thisMonth
                             pickerYear = currentComps.year ?? pickerYear
                         }
@@ -362,12 +391,13 @@ struct MoneyManagerCalendarView: View {
                     } label: {
                         Text("This month")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(theme.onAccent)
+                            .foregroundStyle(canJumpThisMonth ? theme.onAccent : theme.onAccent.opacity(0.4))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 6)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(!canJumpThisMonth)
                     .accessibilityIdentifier("calendarPicker.thisMonth")
 
                     Button {
@@ -392,15 +422,16 @@ struct MoneyManagerCalendarView: View {
                 HStack {
                     Button {
                         TrayHaptics.shared.selection()
-                        pickerYear -= 1
+                        pickerYear = max(minYear, pickerYear - 1)
                     } label: {
                         Image(systemName: "chevron.left")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(pickerYear > minYear ? Color.primary : Color.secondary.opacity(0.3))
                             .frame(width: 40, height: 34)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(pickerYear <= minYear)
                     .accessibilityLabel("Previous year")
                     .accessibilityIdentifier("calendarPicker.prevYear")
 
@@ -414,15 +445,16 @@ struct MoneyManagerCalendarView: View {
 
                     Button {
                         TrayHaptics.shared.selection()
-                        pickerYear += 1
+                        pickerYear = min(maxYear, pickerYear + 1)
                     } label: {
                         Image(systemName: "chevron.right")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(pickerYear < maxYear ? Color.primary : Color.secondary.opacity(0.3))
                             .frame(width: 40, height: 34)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(pickerYear >= maxYear)
                     .accessibilityLabel("Next year")
                     .accessibilityIdentifier("calendarPicker.nextYear")
                 }
@@ -435,11 +467,13 @@ struct MoneyManagerCalendarView: View {
                 let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 4)
                 LazyVGrid(columns: columns, spacing: 6) {
                     ForEach(1...12, id: \.self) { month in
+                        let targetDate = calendar.date(from: DateComponents(year: pickerYear, month: month, day: 1))
+                        let allowed = targetDate.map(isMonthAllowed) ?? false
                         let isSelectedMonth = displayedComps.year == pickerYear && displayedComps.month == month
                         Button {
                             TrayHaptics.shared.selection()
-                            if let target = calendar.date(from: DateComponents(year: pickerYear, month: month, day: 1)) {
-                                displayedMonth = target
+                            if let targetDate, allowed {
+                                displayedMonth = targetDate
                             }
                             withAnimation(.snappy(duration: 0.18)) {
                                 showingMonthPicker = false
@@ -447,7 +481,11 @@ struct MoneyManagerCalendarView: View {
                         } label: {
                             Text(Self.shortMonthLabels[month - 1])
                                 .font(.subheadline.weight(isSelectedMonth ? .bold : .medium))
-                                .foregroundStyle(isSelectedMonth ? Color.financeAccent : Color.primary)
+                                .foregroundStyle(
+                                    !allowed
+                                        ? Color.secondary.opacity(0.28)
+                                        : (isSelectedMonth ? Color.financeAccent : Color.primary)
+                                )
                                 .frame(maxWidth: .infinity, minHeight: 38)
                                 .background(
                                     RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -456,6 +494,7 @@ struct MoneyManagerCalendarView: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .disabled(!allowed)
                         .accessibilityIdentifier("calendarPicker.month.\(month)")
                     }
                 }
@@ -478,8 +517,25 @@ struct MoneyManagerCalendarView: View {
         date.formatted(.dateTime.month(.abbreviated).year())
     }
 
+    private func isMonthAllowed(_ monthStart: Date) -> Bool {
+        let year = calendar.component(.year, from: monthStart)
+        guard (1900...2100).contains(year) else { return false }
+        guard let interval = calendar.dateInterval(of: .month, for: monthStart) else { return false }
+        let monthStartDay = calendar.startOfDay(for: interval.start)
+        let lastDay = calendar.date(byAdding: .day, value: -1, to: interval.end) ?? interval.start
+        let monthEndDay = calendar.startOfDay(for: lastDay)
+        if let minDate, monthEndDay < calendar.startOfDay(for: minDate) {
+            return false
+        }
+        if let maxDate, monthStartDay > calendar.startOfDay(for: maxDate) {
+            return false
+        }
+        return true
+    }
+
     private func shiftMonth(by delta: Int) {
-        if let shifted = calendar.date(byAdding: .month, value: delta, to: displayedMonth) {
+        if let shifted = calendar.date(byAdding: .month, value: delta, to: displayedMonth),
+           isMonthAllowed(shifted) {
             displayedMonth = shifted
         }
     }

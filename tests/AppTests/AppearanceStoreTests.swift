@@ -41,6 +41,8 @@ private func resolvedRGBA(_ color: Color, style: UIUserInterfaceStyle) -> RGBA {
     #expect(store.accentColor == Color("AccentColor"))
     #expect(store.heroSurfaceColor == Color("Evergreen"))
     #expect(store.heroHighlightColor == Color("Lime"))
+    #expect(store.paperColor == Color("Paper"))
+    #expect(store.cardColor == Color("Card"))
 }
 
 @Test @MainActor func appearanceModesAndThemePresetsMetadataAndDynamicColors() {
@@ -69,6 +71,21 @@ private func resolvedRGBA(_ color: Color, style: UIUserInterfaceStyle) -> RGBA {
         _ = resolvedRGBA(preset.heroSurfaceColor, style: .dark)
         _ = resolvedRGBA(preset.heroHighlightColor, style: .light)
         _ = resolvedRGBA(preset.heroHighlightColor, style: .dark)
+        let lightPaper = resolvedRGBA(preset.paperColor, style: .light)
+        let darkPaper = resolvedRGBA(preset.paperColor, style: .dark)
+        #expect(lightPaper != darkPaper)
+        let lightCard = resolvedRGBA(preset.cardColor, style: .light)
+        let darkCard = resolvedRGBA(preset.cardColor, style: .dark)
+        #expect(lightCard != darkCard)
+        #expect(darkPaper != darkCard)
+    }
+
+    // Non-evergreen presets must not stay stuck on evergreen's dark green surface.
+    let evergreenDarkPaper = resolvedRGBA(ThemePreset.evergreen.paperColor, style: .dark)
+    let evergreenDarkCard = resolvedRGBA(ThemePreset.evergreen.cardColor, style: .dark)
+    for preset in ThemePreset.allCases where preset != .evergreen {
+        #expect(resolvedRGBA(preset.paperColor, style: .dark) != evergreenDarkPaper)
+        #expect(resolvedRGBA(preset.cardColor, style: .dark) != evergreenDarkCard)
     }
 }
 
@@ -141,13 +158,19 @@ private func resolvedRGBA(_ color: Color, style: UIUserInterfaceStyle) -> RGBA {
     sharedDebug.accentPreset = .evergreen
 
     sharedAppearance.preset = .indigo
+    #expect(Color.financePaper == ThemePreset.indigo.paperColor)
+    #expect(Color.financeCard == ThemePreset.indigo.cardColor)
     #expect(resolvedRGBA(Color.financeAccent, style: .light) == resolvedRGBA(ThemePreset.indigo.accentColor, style: .light))
     #expect(resolvedRGBA(Color.financeHeroSurface, style: .dark) == resolvedRGBA(ThemePreset.indigo.heroSurfaceColor, style: .dark))
     #expect(resolvedRGBA(Color.financeHeroHighlight, style: .light) == resolvedRGBA(ThemePreset.indigo.heroHighlightColor, style: .light))
+    #expect(resolvedRGBA(Color.financePaper, style: .dark) == resolvedRGBA(ThemePreset.indigo.paperColor, style: .dark))
+    #expect(resolvedRGBA(Color.financeCard, style: .dark) == resolvedRGBA(ThemePreset.indigo.cardColor, style: .dark))
 
     sharedAppearance.preset = .rose
     #expect(resolvedRGBA(Color.financeAccent, style: .dark) == resolvedRGBA(ThemePreset.rose.accentColor, style: .dark))
     #expect(resolvedRGBA(Color.financeHeroSurface, style: .light) == resolvedRGBA(ThemePreset.rose.heroSurfaceColor, style: .light))
+    #expect(resolvedRGBA(Color.financePaper, style: .dark) == resolvedRGBA(ThemePreset.rose.paperColor, style: .dark))
+    #expect(resolvedRGBA(Color.financeCard, style: .dark) == resolvedRGBA(ThemePreset.rose.cardColor, style: .dark))
 }
 
 @Test @MainActor func appearanceCoordinatesCleanlyWithStyleDebugStore() {
@@ -171,12 +194,14 @@ private func resolvedRGBA(_ color: Color, style: UIUserInterfaceStyle) -> RGBA {
     let themeOff = RegistryTheme.finance(appearance: appearance, styleDebug: styleDebug)
     #expect(themeOff.accent.map { resolvedRGBA($0, style: .light) }
             == resolvedRGBA(ThemePreset.ocean.accentColor, style: .light))
+    #expect(themeOff.surface == ThemePreset.ocean.cardColor)
 
     // When overlay is on with a non-default accent, StyleDebugStore overrides accent temporarily.
     styleDebug.showOverlay = true
     #expect(appearance.resolvedAccent(styleDebug: styleDebug) == Color.orange)
     let themeOn = RegistryTheme.finance(appearance: appearance, styleDebug: styleDebug)
     #expect(themeOn.accent == Color.orange)
+    #expect(themeOn.surface == ThemePreset.ocean.cardColor)
 
     // Selecting a preset in AppearanceView clears lingering StyleDebugStore accent override.
     appearance.selectPreset(.ember, styleDebug: styleDebug)

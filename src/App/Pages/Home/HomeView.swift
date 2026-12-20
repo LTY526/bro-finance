@@ -342,8 +342,9 @@ struct HomeView: View {
             let currency = model.accountCurrency(item.accountID)
             switch item.kind {
             case .expense:
-                let base = model.ledger.convert(item.netCost, from: currency, to: model.currencyCode)
-                net -= Int128(base)
+                let cost = model.ledger.convert(item.netCost, from: currency, to: model.currencyCode)
+                let surplus = model.ledger.convert(item.repaymentSurplus, from: currency, to: model.currencyCode)
+                net += Int128(surplus) - Int128(cost)
                 hasCounted = true
             case .income:
                 let base = model.ledger.convert(item.total, from: currency, to: model.currencyCode)
@@ -351,15 +352,11 @@ struct HomeView: View {
                 hasCounted = true
             case .transfer:
                 switch model.ledger.transferAccountingEffect(for: item) {
-                case .expense:
-                    let base = model.ledger.convert(item.total, from: currency, to: model.currencyCode)
-                    net -= Int128(base)
+                case .expense(_, let baseAmount):
+                    net -= Int128(baseAmount)
                     hasCounted = true
-                case .income:
-                    let destCurrency = item.destinationAccountID.map(model.accountCurrency) ?? currency
-                    let credited = item.destinationTotal ?? item.total
-                    let base = model.ledger.convert(credited, from: destCurrency, to: model.currencyCode)
-                    net += Int128(base)
+                case .income(let baseAmount):
+                    net += Int128(baseAmount)
                     hasCounted = true
                 case .neutral:
                     break

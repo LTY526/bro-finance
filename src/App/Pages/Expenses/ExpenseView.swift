@@ -7,10 +7,15 @@ struct ExpenseView: View {
     @Environment(AppModel.self) private var model
     let purchase: Purchase?
     var initialDate: Date = .now
+    var initialAccountID: UUID? = nil
     var prefill: ShortcutAddTransactionPayload? = nil
     var onSaved: ((Date) -> Void)?
 
     private var initialAccount: Account? {
+        if let initialAccountID,
+           let match = model.ledger.activeAccounts.first(where: { $0.id == initialAccountID }) {
+            return match
+        }
         if let prefillID = prefill?.accountID,
            let match = model.ledger.activeAccounts.first(where: { $0.id == prefillID }) {
             return match
@@ -349,6 +354,12 @@ private struct ExpenseForm: View {
         }
         .withStyleDebugOverlay()
         .interactiveDismissDisabled()
+        .onDisappear {
+            if !saved && !cancelled {
+                cancelled = true
+                receiptTracker.cancelEdit(using: ReceiptFileStore.shared)
+            }
+        }
     }
 
     // MARK: - Shared Controls
@@ -819,6 +830,7 @@ private struct ExpenseForm: View {
         VStack(alignment: .leading, spacing: 10) {
             Button {
                 noteFocused = false
+                tagsFocused = false
                 activeTrayField = nil
                 showingSplit = true
             } label: {
@@ -932,7 +944,10 @@ private struct ExpenseForm: View {
             stepTray(1)
         case .to:
             if accountID == purchase.accountID {
-                purchase.accountID = purchase.destinationAccountID ?? purchase.accountID
+                guard let previousDest = purchase.destinationAccountID, previousDest != accountID else {
+                    break
+                }
+                purchase.accountID = previousDest
             }
             purchase.destinationAccountID = accountID
             stepTray(1)

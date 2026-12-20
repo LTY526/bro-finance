@@ -650,6 +650,7 @@ private struct AccountHistoryView: View {
     @State private var valuationError: String?
     @State private var syncingLoanBalance = false
     @State private var updatingLoanRate = false
+    @State private var addingTransaction = false
 
     var body: some View {
         if let account = model.ledger.accounts.first(where: { $0.id == accountID && !$0.isDeleted }) {
@@ -709,15 +710,26 @@ private struct AccountHistoryView: View {
                 activitySections(entries: entries, currencyCode: summary.currencyCode)
             }
             .scrollContentBackground(.hidden)
+            .contentMargins(.bottom, account.isArchived ? 0 : 88, for: .scrollContent)
             .background(Color.financePaper)
             .navigationTitle(account.name)
             .navigationDestination(isPresented: $showingBalanceHistory) {
                 BalanceHistoryView(accountID: accountID)
             }
-            .searchable(text: $search, prompt: "Search transactions")
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search transactions")
+            .overlay(alignment: .bottomTrailing) {
+                if !account.isArchived {
+                    AccountFloatingAddOverlay {
+                        addingTransaction = true
+                    }
+                }
+            }
             .toolbar {
                 Button("Edit") { editing = true }
                     .accessibilityIdentifier("account.edit")
+            }
+            .sheet(isPresented: $addingTransaction) {
+                ExpenseView(purchase: nil, initialAccountID: account.id)
             }
             .sheet(isPresented: $editing) {
                 AccountEditor(account: account) {
@@ -1057,6 +1069,19 @@ private struct AccountHistoryView: View {
                 }
                 .listRowBackground(Color.financeCard)
             }
+        }
+    }
+}
+
+private struct AccountFloatingAddOverlay: View {
+    @Environment(\.isSearching) private var isSearching
+    let action: () -> Void
+
+    var body: some View {
+        if !isSearching {
+            FloatingAddButton(label: "Add transaction", identifier: "account.addTransaction", action: action)
+                .padding(.trailing, 20)
+                .padding(.bottom, 16)
         }
     }
 }

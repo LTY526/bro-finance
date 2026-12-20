@@ -67,136 +67,151 @@ enum ThemePreset: String, CaseIterable, Identifiable, Codable, Sendable {
         }
     }
 
-    var accentColor: Color {
-        switch self {
-        case .evergreen:
-            Color("AccentColor")
-        case .ocean:
-            Self.dynamicColor(
+    private struct Palette {
+        let accent: Color
+        let onAccent: Color
+        let heroSurface: Color
+        let heroHighlight: Color
+        let paper: Color
+        let card: Color
+    }
+
+    private static let palettes: [ThemePreset: Palette] = [
+        .evergreen: Palette(
+            accent: Color("AccentColor"),
+            onAccent: dynamicColor(light: .white, dark: UIColor(red: 0.03, green: 0.19, blue: 0.15, alpha: 1)),
+            heroSurface: Color("Evergreen"),
+            heroHighlight: Color("Lime"),
+            paper: Color("Paper"),
+            card: Color("Card")
+        ),
+        .ocean: Palette(
+            accent: dynamicColor(
                 light: UIColor(red: 0.055, green: 0.369, blue: 0.549, alpha: 1),
                 dark: UIColor(red: 0.478, green: 0.780, blue: 0.957, alpha: 1)
-            )
-        case .indigo:
-            Self.dynamicColor(
-                light: UIColor(red: 0.275, green: 0.271, blue: 0.710, alpha: 1),
-                dark: UIColor(red: 0.659, green: 0.682, blue: 1.0, alpha: 1)
-            )
-        case .ember:
-            Self.dynamicColor(
-                light: UIColor(red: 0.702, green: 0.278, blue: 0.071, alpha: 1),
-                dark: UIColor(red: 1.0, green: 0.690, blue: 0.478, alpha: 1)
-            )
-        case .rose:
-            Self.dynamicColor(
-                light: UIColor(red: 0.659, green: 0.141, blue: 0.322, alpha: 1),
-                dark: UIColor(red: 1.0, green: 0.620, blue: 0.737, alpha: 1)
-            )
-        case .graphite:
-            Self.dynamicColor(
-                light: UIColor(red: 0.216, green: 0.255, blue: 0.318, alpha: 1),
-                dark: UIColor(red: 0.796, green: 0.835, blue: 0.882, alpha: 1)
-            )
-        }
-    }
-
-    var onAccentColor: Color {
-        switch self {
-        case .evergreen:
-            Self.dynamicColor(
-                light: .white,
-                dark: UIColor(red: 0.03, green: 0.19, blue: 0.15, alpha: 1)
-            )
-        case .ocean:
-            Self.dynamicColor(
-                light: .white,
-                dark: UIColor(red: 0.04, green: 0.16, blue: 0.25, alpha: 1)
-            )
-        case .indigo:
-            Self.dynamicColor(
-                light: .white,
-                dark: UIColor(red: 0.10, green: 0.10, blue: 0.30, alpha: 1)
-            )
-        case .ember:
-            Self.dynamicColor(
-                light: .white,
-                dark: UIColor(red: 0.27, green: 0.10, blue: 0.03, alpha: 1)
-            )
-        case .rose:
-            Self.dynamicColor(
-                light: .white,
-                dark: UIColor(red: 0.27, green: 0.05, blue: 0.13, alpha: 1)
-            )
-        case .graphite:
-            Self.dynamicColor(
-                light: .white,
-                dark: UIColor(red: 0.08, green: 0.10, blue: 0.13, alpha: 1)
-            )
-        }
-    }
-
-    var heroSurfaceColor: Color {
-        switch self {
-        case .evergreen:
-            Color("Evergreen")
-        case .ocean:
-            Self.dynamicColor(
+            ),
+            onAccent: dynamicColor(light: .white, dark: UIColor(red: 0.04, green: 0.16, blue: 0.25, alpha: 1)),
+            heroSurface: dynamicColor(
                 light: UIColor(red: 0.055, green: 0.282, blue: 0.420, alpha: 1),
                 dark: UIColor(red: 0.071, green: 0.212, blue: 0.314, alpha: 1)
-            )
-        case .indigo:
-            Self.dynamicColor(
-                light: UIColor(red: 0.192, green: 0.188, blue: 0.522, alpha: 1),
-                dark: UIColor(red: 0.145, green: 0.149, blue: 0.369, alpha: 1)
-            )
-        case .ember:
-            Self.dynamicColor(
-                light: UIColor(red: 0.478, green: 0.192, blue: 0.078, alpha: 1),
-                dark: UIColor(red: 0.349, green: 0.145, blue: 0.071, alpha: 1)
-            )
-        case .rose:
-            Self.dynamicColor(
-                light: UIColor(red: 0.451, green: 0.106, blue: 0.239, alpha: 1),
-                dark: UIColor(red: 0.329, green: 0.090, blue: 0.188, alpha: 1)
-            )
-        case .graphite:
-            Self.dynamicColor(
-                light: UIColor(red: 0.153, green: 0.180, blue: 0.220, alpha: 1),
-                dark: UIColor(red: 0.122, green: 0.145, blue: 0.180, alpha: 1)
-            )
-        }
-    }
-
-    var heroHighlightColor: Color {
-        switch self {
-        case .evergreen:
-            Color("Lime")
-        case .ocean:
-            Self.dynamicColor(
+            ),
+            heroHighlight: dynamicColor(
                 light: UIColor(red: 0.549, green: 0.886, blue: 1.0, alpha: 1),
                 dark: UIColor(red: 0.549, green: 0.886, blue: 1.0, alpha: 1)
+            ),
+            paper: dynamicColor(
+                light: UIColor(red: 0.949, green: 0.965, blue: 0.976, alpha: 1),
+                dark: UIColor(red: 0.055, green: 0.082, blue: 0.106, alpha: 1)
+            ),
+            card: dynamicColor(
+                light: .white,
+                dark: UIColor(red: 0.094, green: 0.137, blue: 0.173, alpha: 1)
             )
-        case .indigo:
-            Self.dynamicColor(
+        ),
+        .indigo: Palette(
+            accent: dynamicColor(
+                light: UIColor(red: 0.275, green: 0.271, blue: 0.710, alpha: 1),
+                dark: UIColor(red: 0.659, green: 0.682, blue: 1.0, alpha: 1)
+            ),
+            onAccent: dynamicColor(light: .white, dark: UIColor(red: 0.10, green: 0.10, blue: 0.30, alpha: 1)),
+            heroSurface: dynamicColor(
+                light: UIColor(red: 0.192, green: 0.188, blue: 0.522, alpha: 1),
+                dark: UIColor(red: 0.145, green: 0.149, blue: 0.369, alpha: 1)
+            ),
+            heroHighlight: dynamicColor(
                 light: UIColor(red: 0.773, green: 0.792, blue: 1.0, alpha: 1),
                 dark: UIColor(red: 0.773, green: 0.792, blue: 1.0, alpha: 1)
+            ),
+            paper: dynamicColor(
+                light: UIColor(red: 0.957, green: 0.957, blue: 0.976, alpha: 1),
+                dark: UIColor(red: 0.071, green: 0.071, blue: 0.114, alpha: 1)
+            ),
+            card: dynamicColor(
+                light: .white,
+                dark: UIColor(red: 0.110, green: 0.114, blue: 0.180, alpha: 1)
             )
-        case .ember:
-            Self.dynamicColor(
+        ),
+        .ember: Palette(
+            accent: dynamicColor(
+                light: UIColor(red: 0.702, green: 0.278, blue: 0.071, alpha: 1),
+                dark: UIColor(red: 1.0, green: 0.690, blue: 0.478, alpha: 1)
+            ),
+            onAccent: dynamicColor(light: .white, dark: UIColor(red: 0.27, green: 0.10, blue: 0.03, alpha: 1)),
+            heroSurface: dynamicColor(
+                light: UIColor(red: 0.478, green: 0.192, blue: 0.078, alpha: 1),
+                dark: UIColor(red: 0.349, green: 0.145, blue: 0.071, alpha: 1)
+            ),
+            heroHighlight: dynamicColor(
                 light: UIColor(red: 1.0, green: 0.827, blue: 0.541, alpha: 1),
                 dark: UIColor(red: 1.0, green: 0.827, blue: 0.541, alpha: 1)
+            ),
+            paper: dynamicColor(
+                light: UIColor(red: 0.973, green: 0.961, blue: 0.949, alpha: 1),
+                dark: UIColor(red: 0.098, green: 0.075, blue: 0.063, alpha: 1)
+            ),
+            card: dynamicColor(
+                light: .white,
+                dark: UIColor(red: 0.149, green: 0.114, blue: 0.098, alpha: 1)
             )
-        case .rose:
-            Self.dynamicColor(
+        ),
+        .rose: Palette(
+            accent: dynamicColor(
+                light: UIColor(red: 0.659, green: 0.141, blue: 0.322, alpha: 1),
+                dark: UIColor(red: 1.0, green: 0.620, blue: 0.737, alpha: 1)
+            ),
+            onAccent: dynamicColor(light: .white, dark: UIColor(red: 0.27, green: 0.05, blue: 0.13, alpha: 1)),
+            heroSurface: dynamicColor(
+                light: UIColor(red: 0.451, green: 0.106, blue: 0.239, alpha: 1),
+                dark: UIColor(red: 0.329, green: 0.090, blue: 0.188, alpha: 1)
+            ),
+            heroHighlight: dynamicColor(
                 light: UIColor(red: 1.0, green: 0.761, blue: 0.851, alpha: 1),
                 dark: UIColor(red: 1.0, green: 0.761, blue: 0.851, alpha: 1)
+            ),
+            paper: dynamicColor(
+                light: UIColor(red: 0.976, green: 0.953, blue: 0.961, alpha: 1),
+                dark: UIColor(red: 0.102, green: 0.067, blue: 0.082, alpha: 1)
+            ),
+            card: dynamicColor(
+                light: .white,
+                dark: UIColor(red: 0.157, green: 0.106, blue: 0.129, alpha: 1)
             )
-        case .graphite:
-            Self.dynamicColor(
+        ),
+        .graphite: Palette(
+            accent: dynamicColor(
+                light: UIColor(red: 0.216, green: 0.255, blue: 0.318, alpha: 1),
+                dark: UIColor(red: 0.796, green: 0.835, blue: 0.882, alpha: 1)
+            ),
+            onAccent: dynamicColor(light: .white, dark: UIColor(red: 0.08, green: 0.10, blue: 0.13, alpha: 1)),
+            heroSurface: dynamicColor(
+                light: UIColor(red: 0.153, green: 0.180, blue: 0.220, alpha: 1),
+                dark: UIColor(red: 0.122, green: 0.145, blue: 0.180, alpha: 1)
+            ),
+            heroHighlight: dynamicColor(
                 light: UIColor(red: 0.722, green: 0.925, blue: 0.843, alpha: 1),
                 dark: UIColor(red: 0.722, green: 0.925, blue: 0.843, alpha: 1)
+            ),
+            paper: dynamicColor(
+                light: UIColor(red: 0.957, green: 0.961, blue: 0.965, alpha: 1),
+                dark: UIColor(red: 0.067, green: 0.075, blue: 0.086, alpha: 1)
+            ),
+            card: dynamicColor(
+                light: .white,
+                dark: UIColor(red: 0.110, green: 0.122, blue: 0.141, alpha: 1)
             )
-        }
+        )
+    ]
+
+    private var palette: Palette {
+        Self.palettes[self] ?? Self.palettes[.evergreen]!
     }
+
+    var accentColor: Color { palette.accent }
+    var onAccentColor: Color { palette.onAccent }
+    var heroSurfaceColor: Color { palette.heroSurface }
+    var heroHighlightColor: Color { palette.heroHighlight }
+    var paperColor: Color { palette.paper }
+    var cardColor: Color { palette.card }
 
     private static func dynamicColor(light: UIColor, dark: UIColor) -> Color {
         Color(uiColor: UIColor { traits in
@@ -243,6 +258,8 @@ final class AppearanceStore {
     var onAccentColor: Color { preset.onAccentColor }
     var heroSurfaceColor: Color { preset.heroSurfaceColor }
     var heroHighlightColor: Color { preset.heroHighlightColor }
+    var paperColor: Color { preset.paperColor }
+    var cardColor: Color { preset.cardColor }
 
     nonisolated static func isIsolated(environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
         environment["BRO_FINANCE_TEST_LEDGER"] != nil

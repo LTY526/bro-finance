@@ -48,7 +48,7 @@ struct CalculatorAmountRow: View {
         Button {
             TrayHaptics.shared.selection()
             let initial = parsedCents ?? 0
-            calculator = CalculatorEngine(initialCents: initial)
+            calculator = CalculatorEngine(initialCents: initial, allowsZero: allowZero)
             revealing = !(maskWhenPrivate && privacy.hideBalances) || initial == 0
             showingSheet = true
         } label: {
@@ -89,7 +89,11 @@ struct CalculatorAmountRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
-        .accessibilityValue(maskWhenPrivate && privacy.hideBalances ? "Hidden amount" : "\(currency) \(displayValue)")
+        .accessibilityValue(
+            isPlaceholder
+                ? placeholder
+                : (maskWhenPrivate && privacy.hideBalances ? "Hidden amount" : "\(currency) \(displayValue)")
+        )
         .modifier(AmountOptionalIdentifierModifier(identifier: identifier))
         .sheet(isPresented: $showingSheet) {
             CalculatorAmountSheet(
@@ -109,7 +113,7 @@ struct CalculatorAmountRow: View {
                     if cents == 0 && allowEmpty && !allowZero {
                         amountText = ""
                     } else if cents == 0 && allowEmpty {
-                        amountText = "0.00"
+                        amountText = MoneyInput.edit(0)
                     } else {
                         amountText = MoneyInput.edit(cents)
                     }
@@ -151,7 +155,8 @@ struct CalculatorAmountSheet: View {
     let onCancel: () -> Void
 
     private var evaluatedCents: Int64? {
-        guard let cents = calculator.evaluatedCents else { return nil }
+        let raw = allowZero ? calculator.evaluatedCentsAllowingZero : calculator.evaluatedCents
+        guard let cents = raw else { return nil }
         let minAllowed: Int64 = allowZero ? 0 : 1
         guard (minAllowed...maxCents).contains(cents) else { return nil }
         return cents
@@ -164,25 +169,33 @@ struct CalculatorAmountSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Spacer(minLength: 0)
-                    Text(revealing ? "\(currency) \(calculator.displayText)" : "\(currency) ••••")
-                        .font(.system(size: 32, weight: .bold, design: .rounded).monospacedDigit())
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.45)
-                        .foregroundStyle(isInvalid ? Color.red : .primary)
-                        .accessibilityIdentifier("calcSheet.display")
-                    if maskWhenPrivate && privacy.hideBalances {
-                        Button(
-                            revealing ? "Hide amount" : "Show amount",
-                            systemImage: revealing ? "eye.slash" : "eye"
-                        ) {
-                            revealing.toggle()
+                VStack(spacing: 6) {
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        Text(revealing ? "\(currency) \(calculator.displayText)" : "\(currency) ••••")
+                            .font(.system(size: 32, weight: .bold, design: .rounded).monospacedDigit())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.45)
+                            .foregroundStyle(isInvalid ? Color.red : .primary)
+                            .accessibilityLabel(revealing ? "\(currency) \(calculator.displayText)" : "Hidden amount")
+                            .accessibilityIdentifier("calcSheet.display")
+                        if maskWhenPrivate && privacy.hideBalances {
+                            Button(
+                                revealing ? "Hide amount" : "Show amount",
+                                systemImage: revealing ? "eye.slash" : "eye"
+                            ) {
+                                revealing.toggle()
+                            }
+                            .labelStyle(.iconOnly)
+                            .frame(width: 40, height: 40)
                         }
-                        .labelStyle(.iconOnly)
-                        .frame(width: 40, height: 40)
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
+                    if isInvalid, maxCents < CalculatorEngine.maxMoneyCents {
+                        Text("Max \(MoneyInput.display(maxCents, currency: currency))")
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
                 }
                 .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -199,6 +212,9 @@ struct CalculatorAmountSheet: View {
                 }
                 .frame(height: styleDebug.trayHeight)
                 .background(Color.financeCard)
+                .onChange(of: calculator.displayText) { _, _ in
+                    if !revealing { revealing = true }
+                }
             }
             .background(Color.financePaper)
             .navigationTitle(title)

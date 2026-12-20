@@ -268,6 +268,7 @@ struct OverspendPotReleaseSheet: View {
                 allowZero: true,
                 allowEmpty: true,
                 maxCents: reservedCents,
+                maskWhenPrivate: true,
                 prominent: true,
                 identifier: "overspend.pot.amount.\(goal.name)"
             )

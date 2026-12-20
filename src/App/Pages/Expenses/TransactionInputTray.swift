@@ -94,6 +94,7 @@ struct TransactionInputTray: View {
 
     @State private var expandedGroup: String?
     @State private var managingCategories = false
+    @State private var categoryWasEnabledBeforeManage = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -106,7 +107,11 @@ struct TransactionInputTray: View {
                 onPrevious: onPrevious,
                 onNext: onNext,
                 onClose: onClose,
-                onEditCategories: activeField == .category ? { managingCategories = true } : nil,
+                onEditCategories: activeField == .category ? {
+                    let enabledGroups = CategoryCatalog.groups(for: purchase.kind, in: model.ledger)
+                    categoryWasEnabledBeforeManage = enabledGroups.contains { $0.paths.contains(purchase.category) }
+                    managingCategories = true
+                } : nil,
                 onToday: activeField == .date ? { purchase.date = .now } : nil,
                 todayIdentifier: activeField == .date ? "tray.date.today" : nil
             )
@@ -120,6 +125,14 @@ struct TransactionInputTray: View {
         }
         .sheet(isPresented: $managingCategories, onDismiss: {
             expandedGroup = nil
+            if categoryWasEnabledBeforeManage {
+                let enabledGroups = CategoryCatalog.groups(for: purchase.kind, in: model.ledger)
+                if !enabledGroups.contains(where: { $0.paths.contains(purchase.category) }),
+                   let fallback = enabledGroups.first?.name {
+                    purchase.category = fallback
+                }
+            }
+            categoryWasEnabledBeforeManage = false
             syncExpandedGroup()
         }) {
             NavigationStack {

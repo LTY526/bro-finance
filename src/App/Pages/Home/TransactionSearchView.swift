@@ -161,13 +161,14 @@ struct TransactionSearchView: View {
                     dateBound("From", date: $draft.startDate)
                     dateBound("Through", date: $draft.endDate)
                 }
+                .listRowBackground(Color.financeCard)
                 Section("Transaction amount (\(model.currencyCode))") {
                     CalculatorAmountRow(
                         title: "Minimum",
                         currency: model.currencyCode,
                         amountText: $minimum,
                         placeholder: "Any",
-                        allowZero: true,
+                        allowZero: false,
                         allowEmpty: true,
                         identifier: "search.bounds.min"
                     )
@@ -176,7 +177,7 @@ struct TransactionSearchView: View {
                         currency: model.currencyCode,
                         amountText: $maximum,
                         placeholder: "Any",
-                        allowZero: true,
+                        allowZero: false,
                         allowEmpty: true,
                         identifier: "search.bounds.max"
                     )
@@ -184,7 +185,10 @@ struct TransactionSearchView: View {
                         Text("Enter amounts with up to two decimal places.").foregroundStyle(.red)
                     }
                 }
+                .listRowBackground(Color.financeCard)
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.financePaper)
             .navigationTitle("Dates & amount")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

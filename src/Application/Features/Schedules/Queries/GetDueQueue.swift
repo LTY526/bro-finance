@@ -66,12 +66,13 @@ public extension Ledger {
         let startOfToday = calendar.startOfDay(for: today)
         let intervalStartDay = calendar.startOfDay(for: interval.start)
         let intervalEndDay = calendar.startOfDay(for: interval.end)
+        guard intervalEndDay > startOfToday else { return [] }
         var results: [UpcomingOccurrence] = []
 
         for schedule in schedules where schedule.isActive && !schedule.isFinished(calendar: calendar) {
             var cursor = schedule.nextDueDate
             var step = 0
-            while step < 64 {
+            while step < 520 {
                 let cursorDay = calendar.startOfDay(for: cursor)
                 if cursorDay >= intervalEndDay { break }
                 if let end = schedule.endDate, cursorDay > calendar.startOfDay(for: end) { break }
@@ -102,8 +103,9 @@ public extension Ledger {
             let lDay = calendar.startOfDay(for: lhs.dueDate)
             let rDay = calendar.startOfDay(for: rhs.dueDate)
             if lDay != rDay { return lDay < rDay }
-            if lhs.schedule.title != rhs.schedule.title {
-                return lhs.schedule.title.localizedStandardCompare(rhs.schedule.title) == .orderedAscending
+            let titleOrder = lhs.schedule.title.localizedStandardCompare(rhs.schedule.title)
+            if titleOrder != .orderedSame {
+                return titleOrder == .orderedAscending
             }
             return lhs.schedule.id.uuidString < rhs.schedule.id.uuidString
         }
