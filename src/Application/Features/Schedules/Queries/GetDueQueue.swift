@@ -19,6 +19,21 @@ public struct DueQueue: Sendable, Equatable {
     public var dueNow: [DueItem] { overdue + dueToday }
 }
 
+public struct UpcomingOccurrence: Identifiable, Sendable, Equatable {
+    public let schedule: RecurringSchedule
+    public let dueDate: Date
+    public let installmentNumber: Int?
+
+    public var id: String {
+        "\(schedule.id.uuidString)-\(Int(dueDate.timeIntervalSince1970))"
+    }
+
+    public var progressLabel: String? {
+        guard let total = schedule.totalInstallments, let installmentNumber else { return nil }
+        return "\(min(installmentNumber, total))/\(total)"
+    }
+}
+
 public extension Ledger {
     func dueQueue(
         asOf date: Date = .now, upcomingWindowDays: Int = 7, calendar: Calendar = .current
@@ -38,6 +53,60 @@ public extension Ledger {
             }
         }
         return queue
+    }
+
+    /// Projected upcoming occurrences for active schedules that fall strictly after `today`
+    /// and within the financial month containing `month`.
+    func upcomingOccurrences(
+        in month: Date,
+        asOf today: Date = .now,
+        calendar: Calendar = .current
+    ) -> [UpcomingOccurrence] {
+        let interval = monthInterval(containing: month, calendar: calendar)
+        let startOfToday = calendar.startOfDay(for: today)
+        let intervalStartDay = calendar.startOfDay(for: interval.start)
+        let intervalEndDay = calendar.startOfDay(for: interval.end)
+        var results: [UpcomingOccurrence] = []
+
+        for schedule in schedules where schedule.isActive && !schedule.isFinished(calendar: calendar) {
+            var cursor = schedule.nextDueDate
+            var step = 0
+            while step < 64 {
+                let cursorDay = calendar.startOfDay(for: cursor)
+                if cursorDay >= intervalEndDay { break }
+                if let end = schedule.endDate, cursorDay > calendar.startOfDay(for: end) { break }
+                if let remaining = schedule.remainingInstallments, step >= remaining { break }
+
+                if cursorDay > startOfToday && cursorDay >= intervalStartDay {
+                    let number = schedule.totalInstallments != nil ? schedule.completedInstallments + step + 1 : nil
+                    results.append(UpcomingOccurrence(
+                        schedule: schedule,
+                        dueDate: cursor,
+                        installmentNumber: number
+                    ))
+                }
+
+                let next = RecurringSchedule.nextDate(
+                    after: cursor,
+                    cadence: schedule.cadence,
+                    anchorDay: schedule.anchorDay,
+                    calendar: calendar
+                )
+                if next <= cursor { break }
+                cursor = next
+                step += 1
+            }
+        }
+
+        return results.sorted { lhs, rhs in
+            let lDay = calendar.startOfDay(for: lhs.dueDate)
+            let rDay = calendar.startOfDay(for: rhs.dueDate)
+            if lDay != rDay { return lDay < rDay }
+            if lhs.schedule.title != rhs.schedule.title {
+                return lhs.schedule.title.localizedStandardCompare(rhs.schedule.title) == .orderedAscending
+            }
+            return lhs.schedule.id.uuidString < rhs.schedule.id.uuidString
+        }
     }
 
     /// Average monthly cost in the reporting currency, rounded once across all active expenses.

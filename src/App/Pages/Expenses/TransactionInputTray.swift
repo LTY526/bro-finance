@@ -106,7 +106,9 @@ struct TransactionInputTray: View {
                 onPrevious: onPrevious,
                 onNext: onNext,
                 onClose: onClose,
-                onEditCategories: activeField == .category ? { managingCategories = true } : nil
+                onEditCategories: activeField == .category ? { managingCategories = true } : nil,
+                onToday: activeField == .date ? { purchase.date = .now } : nil,
+                todayIdentifier: activeField == .date ? "tray.date.today" : nil
             )
             Divider()
             trayBody
@@ -200,52 +202,11 @@ struct TransactionInputTray: View {
     // MARK: - Date Tray
 
     private var dateTray: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 10) {
-                dateQuickChip("Today", isSelected: calendar.isDateInToday(purchase.date), id: "tray.date.today") {
-                    purchase.date = .now
-                }
-                dateQuickChip("Yesterday", isSelected: calendar.isDateInYesterday(purchase.date), id: "tray.date.yesterday") {
-                    if let yesterday = calendar.date(byAdding: .day, value: -1, to: .now) {
-                        purchase.date = yesterday
-                    }
-                }
-                Spacer()
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 10)
-
-            DatePicker("Date", selection: $purchase.date, displayedComponents: .date)
-                .datePickerStyle(.wheel)
-                .labelsHidden()
-                .frame(maxWidth: .infinity, maxHeight: max(120, styleDebug.trayHeight - 54 - styleDebug.trayBottomPadding))
-                .clipped()
-                .padding(.bottom, styleDebug.trayBottomPadding)
-        }
-    }
-
-    private func dateQuickChip(_ title: String, isSelected: Bool, id: String, action: @escaping () -> Void) -> some View {
-        Button {
-            TrayHaptics.shared.selection()
-            action()
-        } label: {
-            Text(title)
-                .font(.subheadline.weight(.medium))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .foregroundStyle(isSelected ? theme.onAccent : Color.primary)
-                .background(
-                    Capsule()
-                        .fill(isSelected ? Color.financeAccent : Color.financePaper)
-                )
-                .overlay(
-                    Capsule()
-                        .stroke(isSelected ? Color.financeAccent : Color.primary.opacity(0.1), lineWidth: 1)
-                )
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(id)
+        MoneyManagerCalendarView(
+            selection: $purchase.date,
+            showsHeader: false,
+            todayIdentifier: "tray.date.today"
+        )
     }
 
     // MARK: - Account / From / To Tray
@@ -507,6 +468,8 @@ struct TrayHeaderBar: View {
     let onNext: () -> Void
     let onClose: () -> Void
     var onEditCategories: (() -> Void)? = nil
+    var onToday: (() -> Void)? = nil
+    var todayIdentifier: String? = nil
 
     var body: some View {
         HStack(spacing: 6) {
@@ -525,6 +488,22 @@ struct TrayHeaderBar: View {
             }
 
             Spacer()
+
+            if let onToday {
+                Button {
+                    TrayHaptics.shared.selection()
+                    onToday()
+                } label: {
+                    Text("Today")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.financeAccent)
+                        .padding(.horizontal, 8)
+                        .frame(minHeight: 34)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier(todayIdentifier ?? "\(identifierPrefix).today")
+            }
 
             Button {
                 TrayHaptics.shared.selection()

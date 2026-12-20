@@ -608,16 +608,17 @@ private struct RepaymentForm: View {
                         withAnimation(.snappy(duration: 0.2)) {
                             activeTray = nil
                         }
-                    }
+                    },
+                    onToday: { date = .now },
+                    todayIdentifier: "repayment.date.today"
                 )
                 Divider()
-                DatePicker("Date", selection: $date, displayedComponents: .date)
-                    .datePickerStyle(.wheel)
-                    .labelsHidden()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.bottom, styleDebug.trayBottomPadding)
-                    .frame(height: styleDebug.trayHeight)
-                    .clipped()
+                MoneyManagerCalendarView(
+                    selection: $date,
+                    showsHeader: false,
+                    todayIdentifier: "repayment.date.today"
+                )
+                .frame(height: styleDebug.trayHeight)
             }
             .background {
                 Color.financeCard

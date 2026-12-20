@@ -8,6 +8,7 @@ struct GoalMovementRow: View {
     @ScaledMetric(relativeTo: .body) private var diameter: CGFloat = 40
 
     let movement: GoalMovement
+    var showDate: Bool = true
 
     private var accentColor: Color {
         SavingsGoalPalette.color(for: movement.goalColorName)
@@ -97,10 +98,8 @@ struct GoalMovementRow: View {
 
     private var subtitleDetail: String {
         let note = movement.note.trimmingCharacters(in: .whitespacesAndNewlines)
-        if note.isEmpty {
-            return "\(formattedDate) · \(movement.kind == .goalReserve ? "Top up" : "Withdraw")"
-        }
-        return "\(formattedDate) · \(note)"
+        let detail = note.isEmpty ? (movement.kind == .goalReserve ? "Top up" : "Withdraw") : note
+        return showDate ? "\(formattedDate) · \(detail)" : detail
     }
 
     private var movementAmount: some View {

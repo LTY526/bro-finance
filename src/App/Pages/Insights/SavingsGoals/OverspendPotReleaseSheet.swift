@@ -257,20 +257,20 @@ struct OverspendPotReleaseSheet: View {
                 }
             }
 
-            HStack(spacing: 8) {
-                Text(shortfall.currencyCode)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                TextField(MoneyInput.edit(0), text: Binding(
+            CalculatorAmountRow(
+                title: "Release from \(goal.name)",
+                currency: shortfall.currencyCode,
+                amountText: Binding(
                     get: { inputs[key] ?? "" },
                     set: { inputs[key] = $0 }
-                ))
-                .keyboardType(.decimalPad)
-                .font(.body.weight(.semibold).monospacedDigit())
-                .foregroundStyle(invalid ? .red : .primary)
-                .accessibilityLabel("Release from \(goal.name)")
-                .accessibilityIdentifier("overspend.pot.amount.\(goal.name)")
-            }
+                ),
+                placeholder: MoneyInput.edit(0),
+                allowZero: true,
+                allowEmpty: true,
+                maxCents: reservedCents,
+                prominent: true,
+                identifier: "overspend.pot.amount.\(goal.name)"
+            )
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .background(Color.financePaper, in: RoundedRectangle(cornerRadius: 10, style: .continuous))

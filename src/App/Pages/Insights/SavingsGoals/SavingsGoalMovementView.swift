@@ -403,7 +403,9 @@ struct SavingsGoalMovementView: View {
                     identifierPrefix: "goal.tray",
                     onPrevious: { step(-1) },
                     onNext: { step(1) },
-                    onClose: closeTray
+                    onClose: closeTray,
+                    onToday: { date = .now },
+                    todayIdentifier: "goal.date.today"
                 )
                 Divider()
                 dateTrayBody
@@ -447,39 +449,11 @@ struct SavingsGoalMovementView: View {
     }
 
     private var dateTrayBody: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 10) {
-                dateChip("Today", selected: calendar.isDateInToday(date)) { date = .now }
-                dateChip("Yesterday", selected: calendar.isDateInYesterday(date)) {
-                    if let y = calendar.date(byAdding: .day, value: -1, to: .now) { date = y }
-                }
-                Spacer()
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 10)
-            DatePicker("Date", selection: $date, displayedComponents: .date)
-                .datePickerStyle(.wheel)
-                .labelsHidden()
-                .frame(maxWidth: .infinity, maxHeight: max(120, styleDebug.trayHeight - 54 - styleDebug.trayBottomPadding))
-                .clipped()
-                .padding(.bottom, styleDebug.trayBottomPadding)
-        }
-    }
-
-    private func dateChip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            TrayHaptics.shared.selection()
-            action()
-        } label: {
-            Text(title)
-                .font(.subheadline.weight(.medium))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .foregroundStyle(selected ? theme.onAccent : Color.primary)
-                .background(Capsule().fill(selected ? Color.financeAccent : Color.financePaper))
-                .overlay(Capsule().stroke(selected ? Color.financeAccent : Color.primary.opacity(0.1), lineWidth: 1))
-        }
-        .buttonStyle(.plain)
+        MoneyManagerCalendarView(
+            selection: $date,
+            showsHeader: false,
+            todayIdentifier: "goal.date.today"
+        )
     }
 
     private func accountTrayBody(goal: SavingsGoal) -> some View {

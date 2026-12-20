@@ -26,7 +26,6 @@ struct BudgetEditorSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(PrivacyLock.self) private var privacy
     @Environment(\.dismiss) private var dismiss
-    @FocusState private var typing: Bool
     @State var draft: BudgetDraft
     @State private var confirmingDelete = false
     @State private var error: String?
@@ -56,25 +55,18 @@ struct BudgetEditorSheet: View {
                 .listRowBackground(Color.financeCard)
 
                 Section {
-                    HStack {
-                        Text(model.currencyCode)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        Group {
-                            if privacy.hideBalances {
-                                SecureField(privacy.mask(""), text: $draft.amount)
-                                    .accessibilityValue(privacy.accessibilityAmount(""))
-                            } else {
-                                TextField(MoneyInput.edit(0), text: $draft.amount)
-                            }
-                        }
-                        .keyboardType(.decimalPad)
-                        .font(.title2.weight(.semibold).monospacedDigit())
-                        .focused($typing)
-                        .accessibilityLabel("Monthly limit")
-                        .accessibilityIdentifier("budget.limit")
-                        if typing { KeyboardDismissButton { typing = false } }
-                    }
+                    CalculatorAmountRow(
+                        title: "Monthly limit",
+                        currency: model.currencyCode,
+                        amountText: $draft.amount,
+                        placeholder: privacy.hideBalances && draft.original != nil ? privacy.mask("") : MoneyInput.edit(0),
+                        allowZero: false,
+                        allowEmpty: privacy.hideBalances && draft.original != nil,
+                        maxCents: Budget.allowedLimits.upperBound,
+                        maskWhenPrivate: true,
+                        prominent: true,
+                        identifier: "budget.limit"
+                    )
                 } header: {
                     Text("Monthly limit")
                 } footer: {

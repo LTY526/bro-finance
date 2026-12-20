@@ -706,7 +706,7 @@ private struct AccountHistoryView: View {
                     investmentReturnsSection(summary: investmentSummary)
                 }
 
-                activitySection(entries: entries)
+                activitySections(entries: entries, currencyCode: summary.currencyCode)
             }
             .scrollContentBackground(.hidden)
             .background(Color.financePaper)
@@ -714,7 +714,7 @@ private struct AccountHistoryView: View {
             .navigationDestination(isPresented: $showingBalanceHistory) {
                 BalanceHistoryView(accountID: accountID)
             }
-            .searchable(text: $search, prompt: "Purchase, friend, goal or category")
+            .searchable(text: $search, prompt: "Search transactions")
             .toolbar {
                 Button("Edit") { editing = true }
                     .accessibilityIdentifier("account.edit")
@@ -844,7 +844,7 @@ private struct AccountHistoryView: View {
             NavigationLink {
                 SavingsGoalDetailView(goalID: movement.goalID)
             } label: {
-                GoalMovementRow(movement: movement)
+                GoalMovementRow(movement: movement, showDate: false)
                     .padding(.vertical, 2)
             }
             .accessibilityIdentifier("account.entry.\(index)")
@@ -870,7 +870,7 @@ private struct AccountHistoryView: View {
             } label: {
                 TransactionRow(
                     title: Text(entry.title),
-                    subtitle: Text(entry.subtitle),
+                    subtitle: Text(entry.subtitle(showDate: false)),
                     amount: privacy.amountText(entry.amount > 0 ? "+\(formattedAmount)" : formattedAmount),
                     systemImage: entry.amount > 0 ? "arrow.down.left" : CategoryCatalog.icon(for: entry.category, in: model.ledger, kind: .expense)
                 )
@@ -1011,23 +1011,52 @@ private struct AccountHistoryView: View {
         .listRowBackground(Color.financeCard)
     }
 
-    private func activitySection(entries: [AccountActivity]) -> some View {
-        Section("Activity") {
-            if entries.isEmpty {
+    @ViewBuilder
+    private func activitySections(entries: [AccountActivity], currencyCode: String) -> some View {
+        if entries.isEmpty {
+            Section("Activity") {
                 if search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     ContentUnavailableView(
                         "No activity yet",
                         systemImage: "list.bullet.rectangle",
-                        description: Text("Purchases, repayments and pot movements will appear here.")
+                        description: Text("Transactions, repayments and pot movements will appear here.")
                     )
                 } else {
                     ContentUnavailableView.search(text: search)
                 }
             }
-            ForEach(entries.enumerated(), id: \.element.id) { index, entry in
-                activityRow(entry: entry, index: index)
+            .listRowBackground(Color.financeCard)
+        } else {
+            let indexed = Array(entries.enumerated())
+            let grouped = DatedSection.group(indexed, date: { $0.element.date }, calendar: calendar)
+            ForEach(grouped) { group in
+                let net = Int64(clamping: group.items.reduce(Int128(0)) { partial, item in
+                    item.element.goalMovement == nil ? partial + Int128(item.element.amount) : partial
+                })
+                let hasNonGoal = group.items.contains { $0.element.goalMovement == nil }
+                let subtotal: (text: String, tone: TransactionDateSectionHeader.Tone)? = {
+                    guard hasNonGoal else { return nil }
+                    if net > 0 {
+                        return ("+\(MoneyInput.display(net, currency: currencyCode))", .positive)
+                    }
+                    if net < 0 {
+                        return (MoneyInput.display(net, currency: currencyCode), .negative)
+                    }
+                    return (MoneyInput.display(0, currency: currencyCode), .neutral)
+                }()
+                Section {
+                    ForEach(group.items, id: \.element.id) { index, entry in
+                        activityRow(entry: entry, index: index)
+                    }
+                } header: {
+                    TransactionDateSectionHeader(
+                        day: group.day,
+                        subtotalText: subtotal?.text,
+                        subtotalTone: subtotal?.tone ?? .neutral
+                    )
+                }
+                .listRowBackground(Color.financeCard)
             }
         }
-        .listRowBackground(Color.financeCard)
     }
 }

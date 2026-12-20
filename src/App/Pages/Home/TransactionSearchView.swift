@@ -162,8 +162,24 @@ struct TransactionSearchView: View {
                     dateBound("Through", date: $draft.endDate)
                 }
                 Section("Transaction amount (\(model.currencyCode))") {
-                    TextField("Minimum", text: $minimum).keyboardType(.decimalPad)
-                    TextField("Maximum", text: $maximum).keyboardType(.decimalPad)
+                    CalculatorAmountRow(
+                        title: "Minimum",
+                        currency: model.currencyCode,
+                        amountText: $minimum,
+                        placeholder: "Any",
+                        allowZero: true,
+                        allowEmpty: true,
+                        identifier: "search.bounds.min"
+                    )
+                    CalculatorAmountRow(
+                        title: "Maximum",
+                        currency: model.currencyCode,
+                        amountText: $maximum,
+                        placeholder: "Any",
+                        allowZero: true,
+                        allowEmpty: true,
+                        identifier: "search.bounds.max"
+                    )
                     if invalidAmounts {
                         Text("Enter amounts with up to two decimal places.").foregroundStyle(.red)
                     }
@@ -192,17 +208,17 @@ struct TransactionSearchView: View {
         [minimum, maximum].contains { !$0.isEmpty && MoneyInput.parse($0) == nil }
     }
 
+    @ViewBuilder
     private func dateBound(_ title: String, date: Binding<Date?>) -> some View {
-        HStack {
-            Toggle(title, isOn: Binding(
-                get: { date.wrappedValue != nil },
-                set: { date.wrappedValue = $0 ? .now : nil }
-            ))
-            if date.wrappedValue != nil {
-                DatePicker(title, selection: Binding(get: { date.wrappedValue ?? .now }, set: { date.wrappedValue = $0 }),
-                           displayedComponents: .date)
-                    .labelsHidden()
-            }
+        Toggle(title, isOn: Binding(
+            get: { date.wrappedValue != nil },
+            set: { date.wrappedValue = $0 ? .now : nil }
+        ))
+        if date.wrappedValue != nil {
+            CalendarDatePickerRow(
+                title: "\(title) date",
+                selection: Binding(get: { date.wrappedValue ?? .now }, set: { date.wrappedValue = $0 })
+            )
         }
     }
 }

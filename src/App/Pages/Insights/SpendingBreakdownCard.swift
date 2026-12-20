@@ -198,18 +198,35 @@ private struct CategoryTransactions: View {
     var body: some View {
         let category = model.ledger.categoryBreakdown(in: month, calendar: calendar).first { $0.parent == parent }
         let items = category?.purchases.filter { child == nil || child == $0.category } ?? []
+        let indexed = Array(items.enumerated())
+        let grouped = DatedSection.group(indexed, date: { $0.element.date }, calendar: calendar)
         List {
-            Section(model.ledger.monthLabel(containing: month, calendar: calendar)) {
-                ForEach(items.enumerated(), id: \.element.id) { index, purchase in
-                    NavigationLink {
-                        PurchaseDetailView(purchaseID: purchase.id)
-                    } label: {
-                        PurchaseRow(item: purchase)
+            ForEach(grouped) { group in
+                let dayTotal = Int64(clamping: group.items.reduce(Int128(0)) { partial, item in
+                    let purchase = item.element
+                    let currency = model.accountCurrency(purchase.accountID)
+                    let amount = purchase.kind == .expense ? purchase.netCost : purchase.total
+                    let base = model.ledger.convert(amount, from: currency, to: model.currencyCode)
+                    return partial + Int128(base)
+                })
+                Section {
+                    ForEach(group.items, id: \.element.id) { index, purchase in
+                        NavigationLink {
+                            PurchaseDetailView(purchaseID: purchase.id)
+                        } label: {
+                            PurchaseRow(item: purchase, showDate: false)
+                        }
+                        .accessibilityIdentifier("insights.purchase.\(index)")
                     }
-                    .accessibilityIdentifier("insights.purchase.\(index)")
+                } header: {
+                    TransactionDateSectionHeader(
+                        day: group.day,
+                        subtotalText: dayTotal > 0 ? "-\(model.money(dayTotal))" : model.money(dayTotal),
+                        subtotalTone: dayTotal > 0 ? .negative : .neutral
+                    )
                 }
+                .listRowBackground(Color.financeCard)
             }
-            .listRowBackground(Color.financeCard)
         }
         .overlay {
             if items.isEmpty {

@@ -15,7 +15,6 @@ struct SavingsGoalEditorSheet: View {
     @State private var hasTargetDate: Bool
     @State private var targetDate: Date
     @State private var errorMessage: String?
-    @FocusState private var amountFocused: Bool
 
     init(goal: SavingsGoal?, defaultCurrency: String) {
         self.existing = goal
@@ -115,23 +114,20 @@ struct SavingsGoalEditorSheet: View {
 
     private var targetSection: some View {
         Section {
-            HStack(alignment: .firstTextBaseline) {
-                Text(currencyCode).foregroundStyle(.secondary)
-                TextField(MoneyInput.edit(0), text: $targetText)
-                    .keyboardType(.decimalPad)
-                    .font(.title2.weight(.semibold).monospacedDigit())
-                    .focused($amountFocused)
-                    .accessibilityLabel("Target amount")
-                    .accessibilityIdentifier("goal.editor.target")
-                if amountFocused {
-                    KeyboardDismissButton { amountFocused = false }
-                }
-            }
+            CalculatorAmountRow(
+                title: "Target amount",
+                currency: currencyCode,
+                amountText: $targetText,
+                placeholder: MoneyInput.edit(0),
+                allowZero: false,
+                allowEmpty: false,
+                prominent: true,
+                identifier: "goal.editor.target"
+            )
             Toggle("Target date", isOn: $hasTargetDate)
                 .accessibilityIdentifier("goal.editor.targetDateToggle")
             if hasTargetDate {
-                DatePicker("Date", selection: $targetDate, displayedComponents: .date)
-                    .accessibilityIdentifier("goal.editor.targetDate")
+                CalendarDatePickerRow(title: "Date", selection: $targetDate, identifier: "goal.editor.targetDate")
             }
         } header: {
             Text("Target")

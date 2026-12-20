@@ -27,6 +27,7 @@ struct HomeView: View {
         let feedItems = HomeFeedItem.merged(purchases: summary.purchases, movements: monthMovements)
         let outstanding = model.ledger.outstandingShares
         let due = model.ledger.dueQueue(asOf: today, upcomingWindowDays: 0, calendar: calendar).dueNow
+        let upcoming = model.ledger.upcomingOccurrences(in: month, asOf: today, calendar: calendar)
         List {
             Section {
                 SpendingCard(summary: summary, selectedMonth: $selectedMonth, month: month)
@@ -38,6 +39,15 @@ struct HomeView: View {
             if !due.isEmpty {
                 Section {
                     DueQueueBanner(items: due, manage: { managingSchedules = true }, onPosted: showMonth)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+            }
+
+            if !upcoming.isEmpty {
+                Section {
+                    UpcomingSchedulesBanner(items: upcoming, manage: { managingSchedules = true })
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
@@ -248,75 +258,123 @@ struct HomeView: View {
         .listRowBackground(Color.financeCard)
     }
 
+    @ViewBuilder
     private func transactions(_ items: [HomeFeedItem]) -> some View {
-        Section {
-            ForEach(items) { entry in
-                switch entry {
-                case .purchase(let item, let index):
-                    NavigationLink {
-                        PurchaseDetailView(purchaseID: item.id)
-                    } label: {
-                        PurchaseRow(item: item)
-                            .padding(.vertical, 4)
-                    }
-                    .accessibilityIdentifier("home.expense.\(index)")
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        if item.repayments.isEmpty {
+        let grouped = DatedSection.group(items, date: \.date, calendar: calendar)
+        ForEach(grouped) { group in
+            let subtotal = dailySubtotal(for: group.items)
+            Section {
+                ForEach(group.items) { entry in
+                    switch entry {
+                    case .purchase(let item, let index):
+                        NavigationLink {
+                            PurchaseDetailView(purchaseID: item.id)
+                        } label: {
+                            PurchaseRow(item: item, showDate: false)
+                                .padding(.vertical, 4)
+                        }
+                        .accessibilityIdentifier("home.expense.\(index)")
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            if item.repayments.isEmpty {
+                                Button("Delete", systemImage: "trash", role: .destructive) {
+                                    deletingPurchase = item
+                                }
+                                .accessibilityIdentifier("home.delete.\(index)")
+                            }
+                        }
+                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                            Button("Edit", systemImage: "pencil") {
+                                editingPurchase = item
+                            }
+                            .tint(Color.financeAccent)
+                            .accessibilityIdentifier("home.edit.\(index)")
+                        }
+                        .contextMenu {
+                            Button("Edit", systemImage: "pencil") {
+                                editingPurchase = item
+                            }
                             Button("Delete", systemImage: "trash", role: .destructive) {
                                 deletingPurchase = item
                             }
-                            .accessibilityIdentifier("home.delete.\(index)")
+                            .disabled(!item.repayments.isEmpty)
                         }
-                    }
-                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                        Button("Edit", systemImage: "pencil") {
-                            editingPurchase = item
+                    case .goalMovement(let movement, let index):
+                        NavigationLink {
+                            SavingsGoalDetailView(goalID: movement.goalID)
+                        } label: {
+                            GoalMovementRow(movement: movement, showDate: false)
+                                .padding(.vertical, 4)
                         }
-                        .tint(Color.financeAccent)
-                        .accessibilityIdentifier("home.edit.\(index)")
-                    }
-                    .contextMenu {
-                        Button("Edit", systemImage: "pencil") {
-                            editingPurchase = item
-                        }
-                        Button("Delete", systemImage: "trash", role: .destructive) {
-                            deletingPurchase = item
-                        }
-                        .disabled(!item.repayments.isEmpty)
-                    }
-                case .goalMovement(let movement, let index):
-                    NavigationLink {
-                        SavingsGoalDetailView(goalID: movement.goalID)
-                    } label: {
-                        GoalMovementRow(movement: movement)
-                            .padding(.vertical, 4)
-                    }
-                    .accessibilityIdentifier("home.goalMovement.\(index)")
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        if movement.isGoalActive {
-                            Button("Undo", systemImage: "arrow.uturn.backward", role: .destructive) {
-                                undoingMovement = movement
+                        .accessibilityIdentifier("home.goalMovement.\(index)")
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            if movement.isGoalActive {
+                                Button("Undo", systemImage: "arrow.uturn.backward", role: .destructive) {
+                                    undoingMovement = movement
+                                }
+                                .accessibilityIdentifier("home.undoGoalMovement.\(index)")
                             }
-                            .accessibilityIdentifier("home.undoGoalMovement.\(index)")
                         }
-                    }
-                    .contextMenu {
-                        if movement.isGoalActive {
-                            Button("Undo movement", systemImage: "arrow.uturn.backward", role: .destructive) {
-                                undoingMovement = movement
+                        .contextMenu {
+                            if movement.isGoalActive {
+                                Button("Undo movement", systemImage: "arrow.uturn.backward", role: .destructive) {
+                                    undoingMovement = movement
+                                }
                             }
                         }
                     }
                 }
+            } header: {
+                TransactionDateSectionHeader(
+                    day: group.day,
+                    subtotalText: subtotal?.text,
+                    subtotalTone: subtotal?.tone ?? .neutral
+                )
             }
-        } header: {
-            Text("Transactions")
-                .font(.title3.bold())
-                .foregroundStyle(.primary)
-                .textCase(nil)
-                .accessibilityAddTraits(.isHeader)
+            .listRowBackground(Color.financeCard)
         }
-        .listRowBackground(Color.financeCard)
+    }
+
+    private func dailySubtotal(for items: [HomeFeedItem]) -> (text: String, tone: TransactionDateSectionHeader.Tone)? {
+        var net: Int128 = 0
+        var hasCounted = false
+        for entry in items {
+            guard case .purchase(let item, _) = entry else { continue }
+            let currency = model.accountCurrency(item.accountID)
+            switch item.kind {
+            case .expense:
+                let base = model.ledger.convert(item.netCost, from: currency, to: model.currencyCode)
+                net -= Int128(base)
+                hasCounted = true
+            case .income:
+                let base = model.ledger.convert(item.total, from: currency, to: model.currencyCode)
+                net += Int128(base)
+                hasCounted = true
+            case .transfer:
+                switch model.ledger.transferAccountingEffect(for: item) {
+                case .expense:
+                    let base = model.ledger.convert(item.total, from: currency, to: model.currencyCode)
+                    net -= Int128(base)
+                    hasCounted = true
+                case .income:
+                    let destCurrency = item.destinationAccountID.map(model.accountCurrency) ?? currency
+                    let credited = item.destinationTotal ?? item.total
+                    let base = model.ledger.convert(credited, from: destCurrency, to: model.currencyCode)
+                    net += Int128(base)
+                    hasCounted = true
+                case .neutral:
+                    break
+                }
+            }
+        }
+        guard hasCounted else { return nil }
+        let clamped = Int64(clamping: net)
+        if clamped > 0 {
+            return ("+\(model.money(clamped))", .positive)
+        }
+        if clamped < 0 {
+            return ("-\(model.money(Int64(clamping: clamped.magnitude)))", .negative)
+        }
+        return (model.money(0), .neutral)
     }
 
     private func deleteMessage(for purchase: Purchase) -> String {
@@ -437,6 +495,11 @@ struct PurchaseRow: View {
     @Environment(PrivacyLock.self) private var privacy
     @Environment(AppModel.self) private var model
     let item: Purchase
+    var showDate: Bool = true
+
+    private func subtitleText(date: String, detail: String) -> String {
+        showDate ? "\(date) · \(detail)" : detail
+    }
 
     var body: some View {
         let date = item.date.formatted(.dateTime.month(.abbreviated).day())
@@ -446,11 +509,12 @@ struct PurchaseRow: View {
         switch item.kind {
         case .expense:
             let detail = item.shares.isEmpty ? model.accountName(item.accountID) : "\(privacy.mask(model.money(item.total, currency: currency))) split"
+            let accessibleDetail = privacy.hideBalances && !item.shares.isEmpty ? "Hidden amount split" : detail
             VStack(alignment: .leading, spacing: 4) {
                 TransactionRow(
                     title: Text(item.title),
-                    subtitle: Text("\(date) · \(detail)")
-                        .accessibilityLabel(Text(privacy.hideBalances && !item.shares.isEmpty ? "\(date) · Hidden amount split" : "\(date) · \(detail)")),
+                    subtitle: Text(subtitleText(date: date, detail: detail))
+                        .accessibilityLabel(Text(subtitleText(date: date, detail: accessibleDetail))),
                     amount: privacy.amountText(amount > 0 ? "-\(formatted)" : formatted),
                     systemImage: CategoryCatalog.icon(for: item.category, in: model.ledger, kind: item.kind)
                 )
@@ -463,7 +527,7 @@ struct PurchaseRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 TransactionRow(
                     title: Text(item.title),
-                    subtitle: Text("\(date) · \(model.accountName(item.accountID))"),
+                    subtitle: Text(subtitleText(date: date, detail: model.accountName(item.accountID))),
                     amount: privacy.amountText("+\(formatted)"),
                     systemImage: CategoryCatalog.icon(for: item.category, in: model.ledger, kind: item.kind)
                 )
@@ -479,7 +543,7 @@ struct PurchaseRow: View {
             case .expense(let category, _):
                 TransactionRow(
                     title: Text(item.title),
-                    subtitle: Text("\(date) · \(model.accountName(item.accountID)) → \(destination) · \(category)"),
+                    subtitle: Text(subtitleText(date: date, detail: "\(model.accountName(item.accountID)) → \(destination) · \(category)")),
                     amount: privacy.amountText("-\(formatted)"),
                     systemImage: CategoryCatalog.icon(for: category, in: model.ledger, kind: .expense)
                 )
@@ -490,7 +554,7 @@ struct PurchaseRow: View {
                 let incomeFormatted = model.money(credited, currency: destCurrency)
                 TransactionRow(
                     title: Text(item.title),
-                    subtitle: Text("\(date) · \(model.accountName(item.accountID)) → \(destination)"),
+                    subtitle: Text(subtitleText(date: date, detail: "\(model.accountName(item.accountID)) → \(destination)")),
                     amount: privacy.amountText("+\(incomeFormatted)"),
                     systemImage: "arrow.left.arrow.right"
                 )
@@ -498,7 +562,7 @@ struct PurchaseRow: View {
             case .neutral:
                 TransactionRow(
                     title: Text(item.title),
-                    subtitle: Text("\(date) · \(model.accountName(item.accountID)) → \(destination)"),
+                    subtitle: Text(subtitleText(date: date, detail: "\(model.accountName(item.accountID)) → \(destination)")),
                     amount: privacy.amountText(formatted),
                     systemImage: "arrow.left.arrow.right"
                 )

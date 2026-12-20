@@ -181,8 +181,7 @@ private struct ConfirmOccurrenceSheet: View {
                         ScheduleAmountButton(title: "Received", currency: model.accountCurrency(destination),
                                              amount: $credit, identifier: "dueQueue.destinationAmount")
                     }
-                    DatePicker("Date", selection: $date, displayedComponents: .date)
-                        .accessibilityIdentifier("dueQueue.date")
+                    CalendarDatePickerRow(title: "Date", selection: $date, identifier: "dueQueue.date")
                 } footer: {
                     Text("Changes apply to this transaction only.")
                 }
@@ -262,5 +261,135 @@ private struct ConfirmOccurrenceSheet: View {
             onPosted?(purchase.date)
             dismiss()
         } catch { errorMessage = error.localizedDescription }
+    }
+}
+
+struct UpcomingSchedulesBanner: View {
+    @Environment(AppModel.self) private var model
+    @Environment(PrivacyLock.self) private var privacy
+    let items: [UpcomingOccurrence]
+    let manage: () -> Void
+    @State private var expanded = false
+
+    private var totalUpcomingExpenseBase: Int64 {
+        items.reduce(Int64(0)) { partial, item in
+            let schedule = item.schedule
+            let base = model.ledger.convert(
+                schedule.amount,
+                from: model.accountCurrency(schedule.accountID),
+                to: model.currencyCode
+            )
+            switch schedule.kind {
+            case .expense:
+                return Int64(clamping: Int128(partial) + Int128(base))
+            case .transfer:
+                if let destID = schedule.destinationAccountID,
+                   let dest = model.ledger.accounts.first(where: { $0.id == destID }),
+                   dest.countTransfersAsExpense {
+                    return Int64(clamping: Int128(partial) + Int128(base))
+                }
+                return partial
+            case .income:
+                return partial
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text("Upcoming")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Text(String(items.count))
+                    .font(.caption.bold().monospacedDigit())
+                    .foregroundStyle(Color.financeAccent)
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 22)
+                    .background(Color.financeAccent.opacity(0.11), in: Capsule())
+                Spacer(minLength: 4)
+                if totalUpcomingExpenseBase > 0 {
+                    privacy.amountText(model.money(totalUpcomingExpenseBase))
+                        .font(.footnote.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                Button(action: manage) {
+                    HStack(spacing: 4) {
+                        Text("Manage")
+                        Image(systemName: "chevron.right").font(.caption2.bold())
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.financeAccent)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("home.upcoming.manage")
+            }
+
+            ForEach(items.prefix(expanded ? items.count : 3).enumerated(), id: \.element.id) { index, item in
+                Divider()
+                Button(action: manage) {
+                    upcomingRow(item)
+                        .padding(.vertical, 10)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("home.upcoming.\(index)")
+            }
+
+            if items.count > 3 {
+                Divider()
+                Button(expanded ? "Show fewer" : "Show all \(items.count) upcoming") {
+                    expanded.toggle()
+                }
+                .buttonStyle(.borderless)
+                .font(.subheadline.weight(.semibold))
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("home.upcoming.toggle")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
+        .registrySurface()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("home.upcoming.banner")
+    }
+
+    private func upcomingRow(_ item: UpcomingOccurrence) -> some View {
+        let schedule = item.schedule
+        let currency = model.accountCurrency(schedule.accountID)
+        let formatted = model.money(schedule.amount, currency: currency)
+        let dateText = item.dueDate.formatted(.dateTime.day().month(.abbreviated))
+        let cadence = schedule.cadence.rawValue.capitalized
+        let auto = schedule.autoPost ? " · Auto" : ""
+        let subtitleText = "\(dateText) · \(cadence)\(auto)"
+
+        let tone: TransactionRow.Tone = switch schedule.kind {
+        case .income: .positive
+        case .expense: .negative
+        case .transfer: .neutral
+        }
+        let amountDisplay: String = switch schedule.kind {
+        case .income: "+\(formatted)"
+        case .expense: "-\(formatted)"
+        case .transfer: formatted
+        }
+
+        return HStack(spacing: 10) {
+            TransactionRow(
+                title: Text(schedule.title),
+                subtitle: Text(subtitleText),
+                amount: privacy.amountText(amountDisplay),
+                systemImage: CategoryCatalog.icon(for: schedule.category, in: model.ledger, kind: schedule.kind)
+            )
+            .registryTone(tone)
+
+            if let progress = item.progressLabel {
+                InstallmentCapsule(label: progress)
+            }
+        }
+        .contentShape(Rectangle())
     }
 }

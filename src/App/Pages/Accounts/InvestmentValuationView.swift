@@ -487,73 +487,33 @@ struct InvestmentValuationView: View {
                 identifierPrefix: "valuation.tray",
                 onPrevious: { step(-1) },
                 onNext: { step(1) },
-                onClose: closeTray
+                onClose: closeTray,
+                onToday: {
+                    referenceNow = .now
+                    pickedDate = referenceNow
+                    didModifyDate = true
+                },
+                todayIdentifier: "valuation.date.today"
             )
             Divider()
-            VStack(spacing: 6) {
-                HStack(spacing: 10) {
-                    dateChip("Today", isSelected: calendar.isDate(pickedDate, inSameDayAs: referenceNow), id: "valuation.date.today") {
-                        referenceNow = .now
-                        pickedDate = referenceNow
+            MoneyManagerCalendarView(
+                selection: Binding(
+                    get: { pickedDate },
+                    set: { newValue in
+                        pickedDate = newValue
                         didModifyDate = true
                     }
-                    let isYesterday = calendar.date(byAdding: .day, value: -1, to: referenceNow)
-                        .map { calendar.isDate(pickedDate, inSameDayAs: $0) } ?? false
-                    dateChip("Yesterday", isSelected: isYesterday, id: "valuation.date.yesterday") {
-                        if let yesterday = calendar.date(byAdding: .day, value: -1, to: referenceNow) {
-                            pickedDate = yesterday
-                            didModifyDate = true
-                        }
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 10)
-
-                DatePicker(
-                    "Date",
-                    selection: Binding(
-                        get: { pickedDate },
-                        set: { newValue in
-                            pickedDate = newValue
-                            didModifyDate = true
-                        }
-                    ),
-                    displayedComponents: .date
-                )
-                .datePickerStyle(.wheel)
-                .labelsHidden()
-                .frame(maxWidth: .infinity, maxHeight: max(120, styleDebug.trayHeight - 54 - styleDebug.trayBottomPadding))
-                .clipped()
-                .padding(.bottom, styleDebug.trayBottomPadding)
-                .accessibilityIdentifier("valuation.date.picker")
-            }
+                ),
+                showsHeader: false,
+                todayIdentifier: "valuation.date.today"
+            )
             .frame(height: styleDebug.trayHeight)
+            .accessibilityIdentifier("valuation.date.picker")
         }
         .background {
             Color.financeCard
                 .ignoresSafeArea(edges: .bottom)
         }
-    }
-
-    private func dateChip(_ title: String, isSelected: Bool, id: String, action: @escaping () -> Void) -> some View {
-        Button {
-            TrayHaptics.shared.selection()
-            action()
-        } label: {
-            Text(title)
-                .font(.subheadline.weight(.medium))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .foregroundStyle(isSelected ? theme.onAccent : Color.primary)
-                .background(Capsule().fill(isSelected ? Color.financeAccent : Color.financePaper))
-                .overlay(
-                    Capsule().stroke(isSelected ? Color.financeAccent : Color.primary.opacity(0.1), lineWidth: 1)
-                )
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(id)
     }
 
     private var floatingKeyboardBar: some View {

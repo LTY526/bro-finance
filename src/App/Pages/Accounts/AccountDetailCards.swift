@@ -527,13 +527,14 @@ struct LoanDetailCard: View {
 struct LoanBalanceSyncSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(PrivacyLock.self) private var privacy
+    @Environment(StyleDebugStore.self) private var styleDebug
     @Environment(\.dismiss) private var dismiss
     let account: Account
     let currentRemainingCents: Int64
-    @State private var balanceText: String = ""
+    @State private var calculator = CalculatorEngine()
+    @State private var revealing = true
     @State private var didPrefill = false
     @State private var errorMessage: String?
-    @FocusState private var typingAmount: Bool
 
     init(account: Account, currentRemainingCents: Int64) {
         self.account = account
@@ -541,7 +542,8 @@ struct LoanBalanceSyncSheet: View {
     }
 
     private var parsedBalance: Int64? {
-        guard let parsed = MoneyInput.parse(balanceText),
+        if calculator.isEmpty { return 0 }
+        guard let parsed = calculator.evaluatedCents,
               (0...Ledger.maxMoneyCents).contains(parsed) else {
             return nil
         }
@@ -550,28 +552,58 @@ struct LoanBalanceSyncSheet: View {
 
     var body: some View {
         let formattedTracked = MoneyInput.display(currentRemainingCents, currency: account.currencyCode)
+        let isInvalid = !calculator.isEmpty && parsedBalance == nil
         NavigationStack {
-            Form {
-                Section {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(account.currencyCode).foregroundStyle(.secondary)
-                        TextField("0.00", text: $balanceText)
-                            .keyboardType(.decimalPad)
-                            .font(.title2.weight(.semibold).monospacedDigit())
-                            .focused($typingAmount)
-                            .accessibilityIdentifier("loan.sync.amount")
-                        if typingAmount { KeyboardDismissButton { typingAmount = false } }
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(spacing: 14) {
+                        Text("Remaining balance from bank statement")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 18)
+
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(MoneyInput.heroSymbol(for: account.currencyCode))
+                                .font(.title2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Text(revealing ? calculator.displayText : "••••")
+                                .font(.system(size: 42, weight: .bold, design: .rounded).monospacedDigit())
+                                .foregroundStyle(isInvalid ? Color.red : .primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.45)
+                                .accessibilityLabel(revealing ? "\(account.currencyCode) \(calculator.displayText)" : "Hidden balance")
+                                .accessibilityIdentifier("loan.sync.amount")
+                            if privacy.hideBalances {
+                                Button(
+                                    revealing ? "Hide balance" : "Show balance",
+                                    systemImage: revealing ? "eye.slash" : "eye"
+                                ) {
+                                    revealing.toggle()
+                                }
+                                .labelStyle(.iconOnly)
+                                .frame(width: 38, height: 38)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+
+                        Text("Current tracked balance: \(privacy.mask(formattedTracked)). Syncing adjusts the loan’s opening balance so your tracked principal matches your banking app exactly.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                            .accessibilityLabel("Current tracked balance: \(privacy.accessibilityAmount(formattedTracked)). Syncing adjusts the loan’s opening balance so your tracked principal matches your banking app exactly.")
                     }
-                } header: {
-                    Text("Remaining balance from bank statement")
-                } footer: {
-                    Text("Current tracked balance: \(privacy.mask(formattedTracked)). Syncing adjusts the loan’s opening balance so your tracked principal matches your banking app exactly.")
-                        .accessibilityLabel("Current tracked balance: \(privacy.accessibilityAmount(formattedTracked)). Syncing adjusts the loan’s opening balance so your tracked principal matches your banking app exactly.")
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 16)
                 }
-                .listRowBackground(Color.financeCard)
+
+                Divider()
+                CalculatorKeypadView(calculator: $calculator) {
+                    sync()
+                }
+                .frame(height: styleDebug.trayHeight)
+                .background(Color.financeCard)
             }
-            .scrollContentBackground(.hidden)
-            .scrollDismissesKeyboard(.interactively)
             .background(Color.financePaper)
             .navigationTitle("Sync Loan Balance")
             .navigationBarTitleDisplayMode(.inline)
@@ -579,16 +611,7 @@ struct LoanBalanceSyncSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Sync") {
-                        guard let parsed = parsedBalance else {
-                            errorMessage = "Enter a valid non-negative balance."
-                            return
-                        }
-                        do {
-                            try model.syncLoanBalance(accountID: account.id, targetRemainingPrincipal: parsed)
-                            dismiss()
-                        } catch {
-                            errorMessage = error.localizedDescription
-                        }
+                        sync()
                     }
                     .fontWeight(.semibold)
                     .disabled(parsedBalance == nil)
@@ -606,12 +629,26 @@ struct LoanBalanceSyncSheet: View {
             .onAppear {
                 guard !didPrefill else { return }
                 didPrefill = true
+                revealing = !privacy.hideBalances
                 if !privacy.hideBalances {
-                    balanceText = MoneyInput.edit(currentRemainingCents)
+                    calculator = CalculatorEngine(initialCents: currentRemainingCents)
                 }
             }
         }
         .tint(Color.financeAccent)
+    }
+
+    private func sync() {
+        guard let parsed = parsedBalance else {
+            errorMessage = "Enter a valid non-negative balance."
+            return
+        }
+        do {
+            try model.syncLoanBalance(accountID: account.id, targetRemainingPrincipal: parsed)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 }
 
@@ -660,7 +697,7 @@ struct LoanRateUpdateSheet: View {
                             .accessibilityIdentifier("loan.rate.value")
                         Text("%").foregroundStyle(.secondary)
                     }
-                    DatePicker("Effective date", selection: $effectiveDate, displayedComponents: .date)
+                    CalendarDatePickerRow(title: "Effective date", selection: $effectiveDate)
                     TextField("Note (e.g. OPR revision)", text: $note)
                 } footer: {
                     Text("Records a rate change in this loan’s history and updates future interest estimates.")

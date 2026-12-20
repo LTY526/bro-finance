@@ -3,20 +3,6 @@ import Domain
 import Foundation
 import SwiftUI
 
-enum ExpenseFlowSequence {
-    static func fields(for kind: Purchase.Kind, locked: Bool) -> [TransactionTrayField] {
-        if locked {
-            return kind == .transfer ? [.note] : [.note, .category]
-        }
-        switch kind {
-        case .expense, .income:
-            return [.amount, .note, .account, .category]
-        case .transfer:
-            return [.amount, .note, .from, .to]
-        }
-    }
-}
-
 struct ExpenseView: View {
     @Environment(AppModel.self) private var model
     let purchase: Purchase?
@@ -73,7 +59,6 @@ private struct ExpenseForm: View {
     private static let maxAmountCents: Int64 = CalculatorEngine.maxMoneyCents
 
     @Environment(AppModel.self) private var model
-    @Environment(PrivacyLock.self) private var privacy
     @Environment(StyleDebugStore.self) private var styleDebug
     @Environment(\.dismiss) private var dismiss
     @Environment(\.calendar) private var calendar
@@ -92,8 +77,6 @@ private struct ExpenseForm: View {
     @State private var split: SplitDraft
     @State private var activeTrayField: TransactionTrayField?
     @State private var showingSplit = false
-    @State private var showingMore = false
-    @State private var showingReceipts = false
     @State private var scheduling: Purchase?
     @State private var createdSchedule = false
     private struct PendingOverspend: Identifiable {
@@ -136,7 +119,6 @@ private struct ExpenseForm: View {
                 && Purchase.isUncategorizedCategory(purchase.title)
         )
         _receiptTracker = State(initialValue: ReceiptEditTracker(initial: purchase.receipts))
-        _showingReceipts = State(initialValue: !purchase.receipts.isEmpty)
         _foreignCurrency = State(initialValue: purchase.originalCurrency)
         _calculator = State(initialValue: CalculatorEngine(initialCents: source))
         _conversion = State(initialValue: FXConversion(
@@ -166,12 +148,12 @@ private struct ExpenseForm: View {
     private var locked: Bool { !purchase.repayments.isEmpty }
 
     private var traySequence: [TransactionTrayField] {
-        ExpenseFlowSequence.fields(for: purchase.kind, locked: locked)
+        TransactionTrayField.sequence(for: purchase.kind, locked: locked)
     }
 
     private var initialTrayField: TransactionTrayField {
         if let initialFieldOverride { return initialFieldOverride }
-        return .amount
+        return purchase.kind == .transfer ? .from : .account
     }
 
     private var entry: Purchase? {
@@ -230,23 +212,57 @@ private struct ExpenseForm: View {
             }
             return .success(bill)
         }
-        let canSave = !saved && !isImportingReceipts && (try? preview?.get()) != nil
 
         NavigationStack {
             VStack(spacing: 0) {
-                editorialHeader(canSave: canSave, preview: preview)
-                    .padding(.horizontal, EditorialLayoutMetrics.screenHorizontalPadding)
-                    .padding(.top, 12)
-                    .padding(.bottom, 8)
+                kindSwitcher
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 6)
                     .background(Color.financePaper)
 
-                editorialCanvas(candidate: candidate, preview: preview)
+                trayForm(candidate: candidate, preview: preview)
             }
             .background(Color.financePaper)
-            .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if noteFocused {
                     floatingKeyboardBar
+                }
+            }
+            .navigationTitle(editing ? "Edit transaction" : "Add transaction")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        cancelled = true
+                        receiptTracker.cancelEdit(using: ReceiptFileStore.shared)
+                        dismiss()
+                    }
+                    .accessibilityIdentifier("expense.cancel")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        guard !saved, !isImportingReceipts, case .success(let bill) = preview else { return }
+                        let shortfalls = model.ledger.overspendShortfalls(saving: bill)
+                        if !shortfalls.isEmpty {
+                            noteFocused = false
+                            tagsFocused = false
+                            activeTrayField = nil
+                            pendingOverspend = PendingOverspend(purchase: bill, shortfalls: shortfalls)
+                            return
+                        }
+                        do {
+                            try model.savePurchase(bill)
+                            receiptTracker.commitSave(using: ReceiptFileStore.shared)
+                            saved = true
+                            onSaved?(bill.date)
+                            dismiss()
+                        } catch {
+                            saveError = error.localizedDescription
+                        }
+                    }
+                    .disabled(saved || isImportingReceipts || (try? preview?.get()) == nil)
+                    .accessibilityIdentifier("expense.save")
                 }
             }
             .task {
@@ -272,7 +288,6 @@ private struct ExpenseForm: View {
             }
             .onChange(of: noteFocused) { _, focused in
                 if focused {
-                    tagsFocused = false
                     activeTrayField = .note
                 }
             }
@@ -336,92 +351,20 @@ private struct ExpenseForm: View {
         .interactiveDismissDisabled()
     }
 
-    // MARK: - Editorial Header
-
-    private func editorialHeader(canSave: Bool, preview: Result<Purchase, any Error>?) -> some View {
-        HStack(spacing: 10) {
-            Button {
-                cancelled = true
-                receiptTracker.cancelEdit(using: ReceiptFileStore.shared)
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 36, height: 36)
-                    .background(Color.financeCard, in: Circle())
-                    .overlay(Circle().stroke(Color.primary.opacity(0.08), lineWidth: 1))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Cancel")
-            .accessibilityIdentifier("expense.cancel")
-
-            kindSwitcher
-
-            Button {
-                saveTransaction(preview: preview)
-            } label: {
-                Text(editing ? "Update" : "Save")
-                    .font(.subheadline.weight(.bold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                    .foregroundStyle(canSave ? theme.onAccent : Color.secondary)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 6)
-                    .frame(minHeight: 36)
-                    .background(
-                        Capsule().fill(canSave ? Color.financeAccent : Color.financeCard)
-                    )
-                    .overlay(
-                        Capsule().stroke(
-                            canSave ? Color.financeAccent : Color.primary.opacity(0.08),
-                            lineWidth: 1
-                        )
-                    )
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .disabled(!canSave)
-            .accessibilityIdentifier("expense.save")
-        }
-    }
-
-    private func saveTransaction(preview: Result<Purchase, any Error>?) {
-        guard !saved, !isImportingReceipts, case .success(let bill) = preview else { return }
-        let shortfalls = model.ledger.overspendShortfalls(saving: bill)
-        if !shortfalls.isEmpty {
-            noteFocused = false
-            tagsFocused = false
-            activeTrayField = nil
-            pendingOverspend = PendingOverspend(purchase: bill, shortfalls: shortfalls)
-            return
-        }
-        do {
-            try model.savePurchase(bill)
-            receiptTracker.commitSave(using: ReceiptFileStore.shared)
-            saved = true
-            onSaved?(bill.date)
-            dismiss()
-        } catch {
-            saveError = error.localizedDescription
-        }
-    }
+    // MARK: - Shared Controls
 
     private var kindSwitcher: some View {
         HStack(spacing: 0) {
-            ForEach([Purchase.Kind.expense, .income, .transfer], id: \.self) { kind in
+            ForEach([Purchase.Kind.income, .expense, .transfer], id: \.self) { kind in
                 let selected = purchase.kind == kind
                 Button {
                     TrayHaptics.shared.selection()
                     withAnimation(.snappy(duration: 0.25)) { switchKind(to: kind) }
                 } label: {
                     Text(kind.rawValue.capitalized)
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(selected ? theme.onAccent : Color.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .frame(maxWidth: .infinity, minHeight: 30)
+                        .font(.subheadline.bold())
+                        .foregroundStyle(selected ? theme.onAccent : Color.primary)
+                        .frame(maxWidth: .infinity, minHeight: 36)
                         .background {
                             if selected {
                                 Capsule().fill(Color.financeAccent)
@@ -434,740 +377,12 @@ private struct ExpenseForm: View {
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .padding(3)
+        .padding(4)
         .background(Color.financeCard, in: Capsule())
-        .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 1))
+        .overlay(Capsule().stroke(Color.primary.opacity(0.08)))
         .accessibilityElement(children: .contain)
         .disabled(locked)
         .accessibilityIdentifier("expense.kind")
-    }
-
-    // MARK: - Editorial Canvas
-
-    private func editorialCanvas(candidate: Purchase?, preview: Result<Purchase, any Error>?) -> some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(spacing: 18) {
-                    amountHeroSection
-                        .padding(.top, 10)
-
-                    stepperRail(candidate: candidate, preview: preview)
-
-                    summaryRibbon(candidate: candidate, preview: preview)
-
-                    if locked {
-                        Text(lockedFooterText)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 2)
-                    }
-
-                    if showingMore {
-                        moreOptionsCard(candidate: candidate, preview: preview)
-                            .transition(.opacity.combined(with: .move(edge: .top)))
-                    }
-
-                    if showingReceipts || !receiptTracker.attachments.isEmpty {
-                        ReceiptsCardView(
-                            attachments: receiptTracker.attachments,
-                            isImporting: $isImportingReceipts,
-                            isCancelled: cancelled,
-                            onBeginCapture: {
-                                noteFocused = false
-                                tagsFocused = false
-                                activeTrayField = nil
-                            },
-                            onAdd: { attachment in
-                                guard !cancelled && !saved else {
-                                    ReceiptFileStore.shared.delete(attachment)
-                                    return
-                                }
-                                receiptTracker.append(attachment)
-                                purchase.receipts = receiptTracker.attachments
-                            },
-                            onRemove: { id in
-                                receiptTracker.remove(id: id)
-                                purchase.receipts = receiptTracker.attachments
-                            }
-                        )
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                    }
-                }
-                .padding(.horizontal, EditorialLayoutMetrics.screenHorizontalPadding)
-                .padding(.bottom, 16)
-            }
-            .scrollIndicators(.hidden)
-            .background(Color.financePaper)
-
-            if let field = activeTrayField, field != .note {
-                TransactionInputTray(
-                    activeField: field,
-                    purchase: $purchase,
-                    calculator: $calculator,
-                    conversion: $conversion,
-                    selectedCurrency: selectedCurrency,
-                    targetCurrency: targetCurrency,
-                    defaultRate: defaultRate,
-                    onCurrency: selectCurrency,
-                    canStepPrevious: canStepTray(-1),
-                    canStepNext: canStepTray(1),
-                    onPrevious: { stepTray(-1) },
-                    onNext: { stepTray(1) },
-                    onClose: {
-                        activeTrayField = nil
-                        noteFocused = false
-                    },
-                    onSelectAccount: handleTrayAccountSelection,
-                    onAddAccount: {
-                        knownAccountIDsBeforeAdd = Set(model.ledger.activeAccounts.map(\.id))
-                        showingAddAccount = true
-                    },
-                    onCategoryCommitted: advanceOrCloseTray,
-                    onAmountConfirmed: advanceOrCloseTray
-                )
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .background(Color.financePaper)
-    }
-
-    // MARK: - Editorial Amount Hero
-
-    private var amountHeroSection: some View {
-        VStack(spacing: 12) {
-            currencyAndFXPill
-
-            Button {
-                guard !locked else { return }
-                TrayHaptics.shared.selection()
-                noteFocused = false
-                tagsFocused = false
-                withAnimation(.snappy(duration: 0.2)) {
-                    activeTrayField = .amount
-                }
-            } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(MoneyInput.heroSymbol(for: selectedCurrency))
-                        .font(.title2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Text(calculator.displayText)
-                        .font(.system(size: 46, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(amountForegroundColor)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                    if activeTrayField == .amount && !locked {
-                        RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                            .fill(Color.financeAccent)
-                            .frame(width: 2.5, height: 36)
-                            .alignmentGuide(.firstTextBaseline) { d in d[.bottom] - 3 }
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 2)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(locked)
-            .accessibilityLabel("\(selectedCurrency) \(calculator.displayText)")
-            .accessibilityValue(calculator.displayText)
-            .accessibilityIdentifier("tray.field.amount")
-
-            inlineNotePill
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    @ViewBuilder
-    private var currencyAndFXPill: some View {
-        if locked {
-            let lockedLabel: String = if hasFX, let converted = conversion.converted(calculator.evaluatedCents ?? 0) {
-                "\(selectedCurrency) ≈ \(targetCurrency) \(MoneyInput.edit(converted)) · Locked"
-            } else {
-                "\(selectedCurrency) · Locked by repayments"
-            }
-            HStack(spacing: 5) {
-                Image(systemName: "lock.fill")
-                    .font(.caption2.weight(.semibold))
-                Text(lockedLabel)
-                    .font(.caption.weight(.semibold).monospacedDigit())
-            }
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
-            .background(Color.financeCard, in: Capsule())
-            .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 1))
-        } else if purchase.kind != .transfer || hasFX {
-            HStack(spacing: 8) {
-                if purchase.kind != .transfer {
-                    Button {
-                        TrayHaptics.shared.selection()
-                        noteFocused = false
-                        tagsFocused = false
-                        withAnimation(.snappy(duration: 0.2)) {
-                            activeTrayField = .amount
-                        }
-                    } label: {
-                        HStack(spacing: 3) {
-                            Text(selectedCurrency)
-                                .font(.caption.weight(.bold))
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 9, weight: .bold))
-                        }
-                        .foregroundStyle(Color.financeAccent)
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                if hasFX {
-                    if purchase.kind != .transfer {
-                        Text("·")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(.tertiary)
-                    }
-                    Button {
-                        TrayHaptics.shared.selection()
-                        noteFocused = false
-                        tagsFocused = false
-                        calculator.press(.equals)
-                        withAnimation(.snappy(duration: 0.2)) {
-                            activeTrayField = .conversion
-                        }
-                    } label: {
-                        let converted = conversion.converted(calculator.evaluatedCents ?? 0) ?? 0
-                        Text("≈ \(targetCurrency) \(MoneyInput.edit(converted))")
-                            .font(.caption.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(activeTrayField == .conversion ? Color.financeAccent : .secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("fx.converted.button")
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
-            .background(Color.financeCard, in: Capsule())
-            .overlay(
-                Capsule().stroke(
-                    activeTrayField == .conversion ? Color.financeAccent : Color.primary.opacity(0.08),
-                    lineWidth: activeTrayField == .conversion ? 1.5 : 1
-                )
-            )
-        }
-    }
-
-    private var inlineNotePill: some View {
-        HStack(spacing: 7) {
-            Image(systemName: "pencil")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(noteFocused ? Color.financeAccent : .secondary)
-                .onTapGesture {
-                    tagsFocused = false
-                    activeTrayField = .note
-                    noteFocused = true
-                }
-
-            TextField("Add a note…", text: $purchase.title)
-                .font(.subheadline.weight(.medium))
-                .multilineTextAlignment(.leading)
-                .submitLabel(canStepTray(1) ? .next : .done)
-                .onSubmit {
-                    if canStepTray(1) {
-                        stepTray(1)
-                    } else {
-                        noteFocused = false
-                        activeTrayField = nil
-                    }
-                }
-                .focused($noteFocused)
-                .accessibilityIdentifier("tray.field.note")
-
-            if !noteFocused && !purchase.tags.isEmpty {
-                Text(purchase.tags.prefix(2).map { "#\($0)" }.joined(separator: " "))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
-                    .lineLimit(1)
-            } else if noteFocused && !purchase.title.isEmpty {
-                Button {
-                    purchase.title = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear note")
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .frame(maxWidth: 300)
-        .background(Color.financeCard, in: Capsule())
-        .overlay(
-            Capsule().stroke(
-                noteFocused ? Color.financeAccent : Color.primary.opacity(0.08),
-                lineWidth: noteFocused ? 1.5 : 1
-            )
-        )
-    }
-
-    // MARK: - 5-Node Icon-First Stepper Rail
-
-    private func stepperRail(candidate: Purchase?, preview: Result<Purchase, any Error>?) -> some View {
-        let fromAccount = model.ledger.accounts.first(where: { $0.id == purchase.accountID })
-        let toAccount = purchase.destinationAccountID.flatMap { destID in
-            model.ledger.accounts.first(where: { $0.id == destID })
-        }
-        let parsedCategory = CategoryCatalog.parse(purchase.category)
-        let splitBill = try? preview?.get()
-        let splitActive = purchase.kind == .expense && !split.friends.isEmpty
-        let splitCount = split.friends.count + 1
-        let moreBadge = purchase.tags.count + (createdSchedule ? 1 : 0)
-
-        return HStack(alignment: .top, spacing: 6) {
-            // Node 1: Account / From
-            let accountBalance = MoneyInput.compactDisplay(model.availableBalance(for: purchase.accountID), currency: accountCurrency)
-            let accountTitle = fromAccount?.name ?? "Account"
-            railNode(
-                icon: fromAccount?.kind.icon ?? "building.columns.fill",
-                title: accountTitle,
-                subtitle: purchase.kind == .transfer ? "From" : privacy.mask(accountBalance),
-                isSelected: activeTrayField == .account || activeTrayField == .from,
-                isHighlighted: false,
-                isDisabled: locked,
-                badgeCount: nil,
-                identifier: purchase.kind == .transfer ? "tray.field.from" : "tray.field.account",
-                accessibilityLabel: purchase.kind == .transfer
-                    ? "\(accountTitle), From"
-                    : "\(accountTitle), \(privacy.accessibilityAmount(accountBalance))"
-            ) {
-                focusTrayField(purchase.kind == .transfer ? .from : .account)
-            }
-
-            // Node 2: Category / To
-            if purchase.kind == .transfer {
-                railNode(
-                    icon: toAccount?.kind.icon ?? "arrow.right.circle",
-                    title: toAccount?.name ?? "Select",
-                    subtitle: "To",
-                    isSelected: activeTrayField == .to,
-                    isHighlighted: false,
-                    isDisabled: locked,
-                    badgeCount: nil,
-                    identifier: "tray.field.to"
-                ) {
-                    focusTrayField(.to)
-                }
-            } else {
-                railNode(
-                    icon: CategoryCatalog.icon(for: purchase.category, in: model.ledger, kind: purchase.kind),
-                    title: parsedCategory.sub ?? parsedCategory.parent,
-                    subtitle: parsedCategory.sub != nil ? parsedCategory.parent : (purchase.isUncategorized ? "Choose" : "Category"),
-                    isSelected: activeTrayField == .category,
-                    isHighlighted: false,
-                    isDisabled: false,
-                    badgeCount: nil,
-                    identifier: "tray.field.category",
-                    accessibilityLabel: purchase.category
-                ) {
-                    focusTrayField(.category)
-                }
-            }
-
-            // Node 3: Date (on-demand; excluded from ExpenseFlowSequence)
-            railNode(
-                icon: "calendar",
-                title: railDatePrimary(purchase.date),
-                subtitle: EditorialDateFormat.dayMonth(
-                    purchase.date,
-                    calendar: calendar,
-                    locale: locale,
-                    timeZone: timeZone
-                ),
-                isSelected: activeTrayField == .date,
-                isHighlighted: false,
-                isDisabled: locked,
-                badgeCount: nil,
-                identifier: "tray.field.date"
-            ) {
-                focusTrayField(.date)
-            }
-
-            // Node 4: Split (Expense only)
-            if purchase.kind == .expense {
-                let splitSubtitle: String = if splitActive, let bill = splitBill {
-                    "You \(MoneyInput.compactDisplay(bill.personalShare, currency: accountCurrency))"
-                } else if splitActive {
-                    "Check split"
-                } else {
-                    "Just you"
-                }
-                railNode(
-                    icon: "person.2.fill",
-                    title: "Split",
-                    subtitle: splitSubtitle,
-                    isSelected: false,
-                    isHighlighted: splitActive,
-                    isDisabled: candidate == nil,
-                    badgeCount: splitActive ? splitCount : nil,
-                    identifier: "expense.split"
-                ) {
-                    noteFocused = false
-                    tagsFocused = false
-                    activeTrayField = nil
-                    showingSplit = true
-                }
-            }
-
-            // Node 5: More (Rep/Inst., Tags)
-            railNode(
-                icon: "slider.horizontal.3",
-                title: "More",
-                subtitle: purchase.tags.isEmpty ? "Rep · Tags" : "\(purchase.tags.count) \(purchase.tags.count == 1 ? "tag" : "tags")",
-                isSelected: showingMore,
-                isHighlighted: !purchase.tags.isEmpty,
-                isDisabled: false,
-                badgeCount: moreBadge > 0 ? moreBadge : nil,
-                identifier: "expense.more"
-            ) {
-                if !tagInput.isEmpty {
-                    commitTags()
-                }
-                noteFocused = false
-                tagsFocused = false
-                withAnimation(.snappy(duration: 0.2)) {
-                    showingMore.toggle()
-                    if showingMore {
-                        activeTrayField = nil
-                    }
-                }
-            }
-        }
-    }
-
-    private func railNode(
-        icon: String,
-        title: String,
-        subtitle: String,
-        isSelected: Bool,
-        isHighlighted: Bool,
-        isDisabled: Bool,
-        badgeCount: Int?,
-        identifier: String,
-        accessibilityLabel: String? = nil,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button {
-            guard !isDisabled else { return }
-            TrayHaptics.shared.selection()
-            action()
-        } label: {
-            VStack(spacing: 5) {
-                ZStack(alignment: .topTrailing) {
-                    Circle()
-                        .fill(
-                            isSelected
-                                ? Color.financeAccent
-                                : (isHighlighted ? Color.financeAccent.opacity(0.18) : Color.financeCard)
-                        )
-                        .frame(width: 48, height: 48)
-                        .overlay(
-                            Circle().stroke(
-                                isSelected || isHighlighted
-                                    ? Color.financeAccent
-                                    : Color.primary.opacity(0.08),
-                                lineWidth: isSelected || isHighlighted ? 1.5 : 1
-                            )
-                        )
-                        .overlay {
-                            Image(systemName: icon)
-                                .font(.system(size: 18, weight: .semibold))
-                                .foregroundStyle(
-                                    isSelected
-                                        ? theme.onAccent
-                                        : (isHighlighted ? Color.financeAccent : (isDisabled ? Color.secondary.opacity(0.5) : Color.primary))
-                                )
-                        }
-
-                    if let badgeCount {
-                        Text("\(badgeCount)")
-                            .font(.system(size: 10, weight: .bold).monospacedDigit())
-                            .foregroundStyle(theme.onAccent)
-                            .frame(minWidth: 18, minHeight: 18)
-                            .padding(.horizontal, 3)
-                            .background(Color.financeAccent, in: Capsule())
-                            .overlay(Capsule().stroke(Color.financePaper, lineWidth: 1.5))
-                            .offset(x: 4, y: -3)
-                    }
-                }
-
-                VStack(spacing: 1) {
-                    Text(title)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(
-                            isDisabled
-                                ? .secondary
-                                : (isSelected || isHighlighted ? Color.financeAccent : .primary)
-                        )
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-
-                    Text(subtitle)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(isDisabled)
-        .opacity(isDisabled ? 0.55 : 1)
-        .modifier(OptionalAccessibilityLabelModifier(label: accessibilityLabel))
-        .accessibilityIdentifier(identifier)
-    }
-
-    // MARK: - Summary Ribbon & Expandable Strips
-
-    private func summaryRibbon(candidate: Purchase?, preview: Result<Purchase, any Error>?) -> some View {
-        HStack(spacing: 10) {
-            Group {
-                if purchase.kind == .expense && !split.friends.isEmpty {
-                    Button {
-                        noteFocused = false
-                        tagsFocused = false
-                        activeTrayField = nil
-                        showingSplit = true
-                    } label: {
-                        splitRibbonText(preview: preview)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(candidate == nil)
-                } else if purchase.kind == .transfer && purchase.destinationAccountID == nil && model.ledger.activeAccounts.count < 2 {
-                    Text("Add a second account to record a transfer.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else if !purchase.tags.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(purchase.tags, id: \.self) { tag in
-                                Text("#\(tag)")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Color.financeAccent)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(Color.financeAccent.opacity(0.12), in: Capsule())
-                            }
-                        }
-                    }
-                } else {
-                    Text(purchase.isUncategorized ? "Uncategorized · tap Category to file" : "Tap any icon above to edit")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Button {
-                TrayHaptics.shared.selection()
-                noteFocused = false
-                tagsFocused = false
-                withAnimation(.snappy(duration: 0.2)) {
-                    showingReceipts.toggle()
-                    if showingReceipts {
-                        activeTrayField = nil
-                    }
-                }
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "paperclip")
-                        .font(.caption.weight(.semibold))
-                    Text(receiptTracker.attachments.isEmpty ? "Receipt" : "Receipts · \(receiptTracker.attachments.count)")
-                        .font(.caption.weight(.semibold))
-                }
-                .foregroundStyle(
-                    showingReceipts || !receiptTracker.attachments.isEmpty
-                        ? Color.financeAccent
-                        : .primary
-                )
-                .padding(.horizontal, 11)
-                .padding(.vertical, 6)
-                .background(
-                    (showingReceipts || !receiptTracker.attachments.isEmpty)
-                        ? Color.financeAccent.opacity(0.12)
-                        : Color.financeCard,
-                    in: Capsule()
-                )
-                .overlay(
-                    Capsule().stroke(
-                        (showingReceipts || !receiptTracker.attachments.isEmpty)
-                            ? Color.financeAccent.opacity(0.35)
-                            : Color.primary.opacity(0.08),
-                        lineWidth: 1
-                    )
-                )
-            }
-            .buttonStyle(.plain)
-            .fixedSize()
-            .accessibilityIdentifier("expense.receipts.toggle")
-        }
-        .padding(.horizontal, 2)
-    }
-
-    @ViewBuilder
-    private func splitRibbonText(preview: Result<Purchase, any Error>?) -> some View {
-        switch preview {
-        case .success(let bill):
-            let modeLabel = Text("\(split.mode == .equal ? "Split equally:" : "Split custom:") ")
-                .foregroundStyle(.secondary)
-            let personalText = Text("You \(MoneyInput.compactDisplay(bill.personalShare, currency: accountCurrency))")
-                .fontWeight(.semibold)
-                .foregroundStyle(.primary)
-            let friendNames = Text(" · \(split.friends.map(\.name).joined(separator: " · "))")
-                .foregroundStyle(.secondary)
-            Text("\(modeLabel)\(personalText)\(friendNames)")
-                .font(.caption)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .accessibilityIdentifier("expense.personal")
-        case .failure(let error):
-            Text(error.localizedDescription)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.red)
-                .lineLimit(2)
-        case nil:
-            Text("Enter an amount to split with \(split.friends.map(\.name).joined(separator: ", "))")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-    }
-
-    private func moreOptionsCard(candidate: Purchase?, preview: Result<Purchase, any Error>?) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: "repeat")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
-                    .frame(width: 24)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Repeat or installment")
-                        .font(.subheadline.weight(.semibold))
-                    Text("Automate recurring bills or split across months")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button {
-                    TrayHaptics.shared.selection()
-                    noteFocused = false
-                    tagsFocused = false
-                    activeTrayField = nil
-                    scheduling = (try? preview?.get()) ?? candidate ?? purchase
-                } label: {
-                    Text("Rep/Inst.")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.financeAccent)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(Color.financeAccent.opacity(0.12), in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Repeat or installment")
-                .accessibilityIdentifier("expense.repInst")
-            }
-
-            Divider()
-
-            tagsRow
-        }
-        .padding(.horizontal, EditorialLayoutMetrics.screenHorizontalPadding)
-        .padding(.vertical, EditorialLayoutMetrics.outerCardPadding)
-        .registrySurface()
-    }
-
-    private var tagsRow: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                Image(systemName: "number")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(tagsFocused ? Color.financeAccent : .secondary)
-                    .frame(width: 24)
-                TextField("Add tags (space or comma)", text: $tagInput)
-                    .font(.subheadline.weight(.medium))
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .focused($tagsFocused)
-                    .accessibilityIdentifier("expense.tags.input")
-                    .onChange(of: tagsFocused) { _, focused in
-                        if focused {
-                            noteFocused = false
-                            activeTrayField = nil
-                        } else {
-                            commitTags()
-                        }
-                    }
-                    .onChange(of: tagInput) { _, input in
-                        guard let separator = input.lastIndex(where: { $0 == "," || $0.isWhitespace }) else { return }
-                        let tokens = input[...separator].split { $0 == "," || $0.isWhitespace }.map(String.init)
-                        purchase.tags = Purchase.normalizeTags(purchase.tags + tokens)
-                        tagInput = String(input[input.index(after: separator)...])
-                    }
-                    .onSubmit { commitTags() }
-                if tagsFocused {
-                    Button("Done") { tagsFocused = false }
-                        .font(.subheadline.bold())
-                        .foregroundStyle(Color.financeAccent)
-                }
-            }
-            if tagsFocused || !purchase.tags.isEmpty || !model.ledger.allTags.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(purchase.tags, id: \.self) { tag in
-                            Button {
-                                purchase.tags.removeAll { $0 == tag }
-                            } label: {
-                                Label("#\(tag)", systemImage: "xmark")
-                                    .labelStyle(.titleAndIcon)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Color.financeAccent)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(Color.financeAccent.opacity(0.14), in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Remove tag \(tag)")
-                        }
-                        ForEach(model.ledger.allTags, id: \.self) { tag in
-                            if !purchase.tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) {
-                                Button {
-                                    purchase.tags.append(tag)
-                                } label: {
-                                    Label(tag, systemImage: "plus")
-                                        .font(.caption.weight(.medium))
-                                        .foregroundStyle(.secondary)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(Color.financePaper, in: Capsule())
-                                        .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 1))
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        .onChange(of: activeTrayField) { _, field in
-            if field != nil { tagsFocused = false }
-        }
-    }
-
-    private func commitTags() {
-        purchase.tags = Purchase.normalizeTags(purchase.tags + [tagInput])
-        tagInput = ""
     }
 
     private var floatingKeyboardBar: some View {
@@ -1228,12 +443,220 @@ private struct ExpenseForm: View {
             .glassEffect(.regular.interactive(), in: .capsule)
             .accessibilityIdentifier("keyboard.done")
         }
-        .padding(.horizontal, EditorialLayoutMetrics.screenHorizontalPadding)
+        .padding(.horizontal, 16)
         .padding(.top, 6)
         .padding(.bottom, styleDebug.keyboardBarGap)
     }
 
-    // MARK: - Helpers & State Transitions
+    private func trayForm(candidate: Purchase?, preview: Result<Purchase, any Error>?) -> some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(spacing: 0) {
+                        HStack(spacing: 4) {
+                            trayRow(label: "Date", field: .date, identifier: "tray.field.date",
+                                    disabled: locked, showsDivider: false) {
+                                Text(formattedTrayDate(purchase.date))
+                                    .font(.system(size: styleDebug.fieldValueSize, weight: .medium))
+                                    .foregroundStyle(locked ? .secondary : .primary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
+                            }
+                            Button {
+                                TrayHaptics.shared.selection()
+                                noteFocused = false
+                                tagsFocused = false
+                                activeTrayField = nil
+                                scheduling = (try? preview?.get()) ?? candidate ?? purchase
+                            } label: {
+                                Text("Rep/Inst.")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color.financeAccent)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(Color.financeAccent.opacity(0.1), in: Capsule())
+                                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                                    .fixedSize()
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Repeat or installment")
+                            .accessibilityIdentifier("expense.repInst")
+                        }
+                        trayDivider(isActive: activeTrayField == .date)
+
+                        if purchase.kind == .transfer {
+                            trayRow(
+                                label: "From",
+                                field: .from,
+                                identifier: "tray.field.from",
+                                disabled: locked
+                            ) {
+                                accountValueLabel(for: purchase.accountID)
+                            }
+                            trayRow(
+                                label: "To",
+                                field: .to,
+                                identifier: "tray.field.to",
+                                disabled: locked
+                            ) {
+                                if let dest = purchase.destinationAccountID {
+                                    accountValueLabel(for: dest)
+                                } else {
+                                    Text("Select account")
+                                        .font(.system(size: styleDebug.fieldValueSize, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        } else {
+                            trayRow(
+                                label: "Account",
+                                field: .account,
+                                identifier: "tray.field.account",
+                                disabled: locked
+                            ) {
+                                accountValueLabel(for: purchase.accountID)
+                            }
+                            trayRow(
+                                label: "Category",
+                                field: .category,
+                                identifier: "tray.field.category",
+                                disabled: false
+                            ) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: CategoryCatalog.icon(for: purchase.category, in: model.ledger, kind: purchase.kind))
+                                        .font(.system(size: styleDebug.fieldValueSize, weight: .semibold))
+                                        .foregroundStyle(purchase.isUncategorized ? Color.secondary : Color.financeAccent)
+                                    Text(purchase.category)
+                                        .font(.system(size: styleDebug.fieldValueSize, weight: .medium))
+                                        .foregroundStyle(purchase.isUncategorized ? .secondary : .primary)
+                                        .lineLimit(1)
+                                }
+                            }
+                        }
+
+                        HStack(spacing: 4) {
+                            trayRow(label: "Amount", field: .amount, identifier: "tray.field.amount", disabled: locked, showsDivider: false) {
+                                Text("\(selectedCurrency) \(calculator.displayText)")
+                                    .font(.system(size: styleDebug.amountValueSize, weight: .semibold).monospacedDigit())
+                                    .foregroundStyle(amountForegroundColor)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.6)
+                            }
+                            if hasFX {
+                                Button {
+                                    TrayHaptics.shared.selection()
+                                    noteFocused = false
+                                    calculator.press(.equals)
+                                    activeTrayField = .conversion
+                                } label: {
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        Text("\(targetCurrency) \(MoneyInput.edit(conversion.converted(calculator.evaluatedCents ?? 0) ?? 0))")
+                                            .font(.subheadline.bold().monospacedDigit())
+                                        Text("Rate: \(RateFormat.edit(conversion.rate))")
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
+                                    .frame(minHeight: 44)
+                                }
+                                .disabled(locked)
+                                .accessibilityIdentifier("fx.converted.button")
+                            }
+                        }
+                        trayDivider(isActive: activeTrayField == .amount || activeTrayField == .conversion)
+
+                        trayNoteRow
+                        trayDivider(isActive: tagsFocused)
+                        tagsRow
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+                    .registrySurface()
+
+                    if locked {
+                        Text(lockedFooterText)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 4)
+                    } else if purchase.kind == .transfer && purchase.destinationAccountID == nil && model.ledger.activeAccounts.count < 2 {
+                        Text("Add a second account to record a transfer.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 4)
+                    }
+
+                    if purchase.kind == .expense {
+                        traySplitCard(candidate: candidate, preview: preview)
+                    }
+
+                    ReceiptsCardView(
+                        attachments: receiptTracker.attachments,
+                        isImporting: $isImportingReceipts,
+                        isCancelled: cancelled,
+                        onBeginCapture: {
+                            noteFocused = false
+                            tagsFocused = false
+                            activeTrayField = nil
+                        },
+                        onAdd: { attachment in
+                            guard !cancelled && !saved else {
+                                ReceiptFileStore.shared.delete(attachment)
+                                return
+                            }
+                            receiptTracker.append(attachment)
+                            purchase.receipts = receiptTracker.attachments
+                        },
+                        onRemove: { id in
+                            receiptTracker.remove(id: id)
+                            purchase.receipts = receiptTracker.attachments
+                        }
+                    )
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 16)
+            }
+            .background(Color.financePaper)
+
+            if let field = activeTrayField, field != .note {
+                TransactionInputTray(
+                    activeField: field,
+                    purchase: $purchase,
+                    calculator: $calculator,
+                    conversion: $conversion,
+                    selectedCurrency: selectedCurrency,
+                    targetCurrency: targetCurrency,
+                    defaultRate: defaultRate,
+                    onCurrency: selectCurrency,
+                    canStepPrevious: canStepTray(-1),
+                    canStepNext: canStepTray(1),
+                    onPrevious: { stepTray(-1) },
+                    onNext: { stepTray(1) },
+                    onClose: {
+                        activeTrayField = nil
+                        noteFocused = false
+                    },
+                    onSelectAccount: handleTrayAccountSelection,
+                    onAddAccount: {
+                        knownAccountIDsBeforeAdd = Set(model.ledger.activeAccounts.map(\.id))
+                        showingAddAccount = true
+                    },
+                    onCategoryCommitted: { stepTray(1) },
+                    onAmountConfirmed: {
+                        if canStepTray(1) {
+                            stepTray(1)
+                        } else {
+                            activeTrayField = nil
+                        }
+                    }
+                )
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .background(Color.financePaper)
+    }
 
     private var amountForegroundColor: Color {
         if locked { return .secondary }
@@ -1241,32 +664,215 @@ private struct ExpenseForm: View {
         return calculator.evaluatedCents == nil ? .red : .primary
     }
 
-    private func focusTrayField(_ field: TransactionTrayField) {
-        noteFocused = false
-        tagsFocused = false
-        withAnimation(.snappy(duration: 0.2)) {
-            activeTrayField = field
+    private var trayLabelWidth: CGFloat {
+        max(74, CGFloat(styleDebug.fieldLabelSize) * 5)
+    }
+
+    private func accountValueLabel(for accountID: UUID) -> some View {
+        let account = model.ledger.accounts.first(where: { $0.id == accountID })
+        return HStack(spacing: 6) {
+            if let account {
+                Image(systemName: account.kind.icon)
+                    .font(.system(size: styleDebug.fieldValueSize, weight: .semibold))
+                    .foregroundStyle(Color.financeAccent)
+            }
+            Text(account?.name ?? "Unknown account")
+                .font(.system(size: styleDebug.fieldValueSize, weight: .medium))
+                .foregroundStyle(locked ? .secondary : .primary)
+                .lineLimit(1)
         }
     }
 
-    private func railDatePrimary(_ date: Date) -> String {
-        if calendar.isDateInToday(date) { return "Today" }
-        if calendar.isDateInYesterday(date) { return "Yest." }
-        return date.formatted(
-            Date.VerbatimFormatStyle(
-                format: "\(weekday: .abbreviated)",
-                locale: locale,
-                timeZone: timeZone,
-                calendar: calendar
-            )
-        )
+    private func trayRow<ValueContent: View>(
+        label: String,
+        field: TransactionTrayField,
+        identifier: String,
+        disabled: Bool,
+        showsDivider: Bool = true,
+        @ViewBuilder value: () -> ValueContent
+    ) -> some View {
+        let isActive = activeTrayField == field
+        return Button {
+            guard !disabled else { return }
+            TrayHaptics.shared.selection()
+            noteFocused = false
+            withAnimation(.snappy(duration: 0.2)) {
+                activeTrayField = field
+            }
+        } label: {
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    Text(label)
+                        .font(.system(size: styleDebug.fieldLabelSize, weight: .medium))
+                        .foregroundStyle(isActive ? Color.financeAccent : .secondary)
+                        .lineLimit(1)
+                        .frame(width: trayLabelWidth, alignment: .leading)
+                    value()
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: styleDebug.formRowHeight)
+                if showsDivider {
+                    trayDivider(isActive: isActive)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .accessibilityIdentifier(identifier)
     }
+
+    private func trayDivider(isActive: Bool) -> some View {
+        Rectangle()
+            .fill(isActive ? Color.financeAccent : Color.primary.opacity(0.1))
+            .frame(height: isActive ? 2 : 1)
+    }
+
+    private var tagsRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 12) {
+                Text("Tags")
+                    .font(.system(size: styleDebug.fieldLabelSize, weight: .medium))
+                    .foregroundStyle(tagsFocused ? Color.financeAccent : .secondary)
+                    .frame(width: trayLabelWidth, alignment: .leading)
+                TextField("Add tags", text: $tagInput)
+                    .font(.system(size: styleDebug.fieldValueSize, weight: .medium))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($tagsFocused)
+                    .accessibilityIdentifier("expense.tags.input")
+                    .onChange(of: tagsFocused) { _, focused in
+                        if focused { activeTrayField = nil } else { commitTags() }
+                    }
+                    .onChange(of: tagInput) { _, input in
+                        guard let separator = input.lastIndex(where: { $0 == "," || $0.isWhitespace }) else { return }
+                        let tokens = input[...separator].split { $0 == "," || $0.isWhitespace }.map(String.init)
+                        purchase.tags = Purchase.normalizeTags(purchase.tags + tokens)
+                        tagInput = String(input[input.index(after: separator)...])
+                    }
+                    .onSubmit { commitTags() }
+                if tagsFocused {
+                    Button("Done") { tagsFocused = false }.font(.subheadline.bold())
+                }
+            }
+            .frame(minHeight: 38)
+            if tagsFocused || !purchase.tags.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack {
+                        ForEach(purchase.tags, id: \.self) { tag in
+                            Button("#" + tag, systemImage: "xmark") { purchase.tags.removeAll { $0 == tag } }
+                                .accessibilityLabel("Remove tag " + tag)
+                        }
+                        if tagsFocused {
+                            ForEach(model.ledger.allTags, id: \.self) { tag in
+                                if !purchase.tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) {
+                                    Button(tag, systemImage: "plus") { purchase.tags.append(tag) }
+                                        .tint(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                }
+                .scrollIndicators(.hidden)
+            }
+        }
+        .onChange(of: activeTrayField) { _, field in
+            if field != nil { tagsFocused = false }
+        }
+    }
+
+    private func commitTags() {
+        purchase.tags = Purchase.normalizeTags(purchase.tags + [tagInput])
+        tagInput = ""
+    }
+
+    private var trayNoteRow: some View {
+        let isActive = activeTrayField == .note || noteFocused
+        return VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Text("Note")
+                    .font(.system(size: styleDebug.fieldLabelSize, weight: .medium))
+                    .foregroundStyle(isActive ? Color.financeAccent : .secondary)
+                    .lineLimit(1)
+                    .frame(width: trayLabelWidth, alignment: .leading)
+                TextField("Optional note", text: $purchase.title)
+                    .font(.system(size: styleDebug.fieldValueSize, weight: .medium))
+                    .submitLabel(.done)
+                    .onSubmit {
+                        noteFocused = false
+                        activeTrayField = nil
+                    }
+                    .focused($noteFocused)
+                    .accessibilityIdentifier("tray.field.note")
+            }
+            .frame(minHeight: styleDebug.formRowHeight)
+            Rectangle()
+                .fill(isActive ? Color.financeAccent : Color.clear)
+                .frame(height: isActive ? 2 : 0)
+        }
+    }
+
+    private func traySplitCard(candidate: Purchase?, preview: Result<Purchase, any Error>?) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                noteFocused = false
+                activeTrayField = nil
+                showingSplit = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "person.2")
+                        .font(.subheadline.weight(.semibold))
+                    Text(split.friends.isEmpty ? "Split this bill" : "Edit split")
+                        .font(.subheadline.weight(.medium))
+                    Spacer()
+                    if !split.friends.isEmpty {
+                        Text(split.people)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .foregroundStyle(candidate == nil ? .secondary : Color.financeAccent)
+                .frame(minHeight: 40)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(candidate == nil)
+            .accessibilityIdentifier("expense.split")
+
+            if !split.friends.isEmpty {
+                Divider()
+                switch preview {
+                case .success(let bill):
+                    SplitTotals(purchase: bill, prefix: "expense")
+                        .font(.subheadline)
+                case .failure(let error):
+                    Text(error.localizedDescription)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                case nil:
+                    EmptyView()
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .registrySurface()
+    }
+
+    // MARK: - State Transitions
 
     private func switchKind(to newKind: Purchase.Kind) {
         guard !locked, newKind != purchase.kind else { return }
         let changesTransfer = purchase.kind == .transfer || newKind == .transfer
         purchase.kind = newKind
 
+        // Ensure category belongs to the new kind
         let groups = CategoryCatalog.groups(for: newKind, in: model.ledger)
         let matchesKind = groups.contains { group in
             group.paths.contains(purchase.category)
@@ -1275,12 +881,14 @@ private struct ExpenseForm: View {
             purchase.category = groups.first?.name ?? "Other"
         }
 
+        // Clear split when leaving .expense
         if newKind != .expense {
             purchase.shares = []
             purchase.splitMethod = nil
             split = SplitDraft(purchase: purchase)
         }
 
+        // Ensure valid destinationAccountID for .transfer, clear otherwise
         if newKind == .transfer {
             if purchase.destinationAccountID == nil || purchase.destinationAccountID == purchase.accountID {
                 purchase.destinationAccountID = model.ledger.activeAccounts.first(where: { $0.id != purchase.accountID })?.id
@@ -1295,14 +903,14 @@ private struct ExpenseForm: View {
             if activeTrayField == .conversion { activeTrayField = .amount }
         }
 
-        if let current = activeTrayField, current != .conversion, current != .date {
-            let valid = ExpenseFlowSequence.fields(for: newKind, locked: locked)
+        // Remap active tray field if it doesn't apply to the new kind
+        if let current = activeTrayField, current != .conversion {
+            let valid = TransactionTrayField.sequence(for: newKind, locked: locked)
             if !valid.contains(current) {
                 switch (current, newKind) {
                 case (.account, .transfer): activeTrayField = .from
-                case (.from, _): activeTrayField = .account
-                case (.category, .transfer): activeTrayField = .to
-                case (.to, _): activeTrayField = .category
+                case (.from, _), (.to, _): activeTrayField = .account
+                case (.category, .transfer): activeTrayField = .amount
                 default: activeTrayField = valid.first
                 }
             }
@@ -1315,19 +923,19 @@ private struct ExpenseForm: View {
         switch activeTrayField {
         case .account:
             purchase.accountID = accountID
-            advanceOrCloseTray()
+            stepTray(1)
         case .from:
             if accountID == purchase.destinationAccountID {
                 purchase.destinationAccountID = purchase.accountID
             }
             purchase.accountID = accountID
-            advanceOrCloseTray()
+            stepTray(1)
         case .to:
             if accountID == purchase.accountID {
                 purchase.accountID = purchase.destinationAccountID ?? purchase.accountID
             }
             purchase.destinationAccountID = accountID
-            advanceOrCloseTray()
+            stepTray(1)
         default:
             break
         }
@@ -1359,46 +967,44 @@ private struct ExpenseForm: View {
         guard seq.indices.contains(targetIndex) else { return }
         let target = seq[targetIndex]
         if target == .note {
-            tagsFocused = false
             activeTrayField = .note
             noteFocused = true
         } else {
             noteFocused = false
-            tagsFocused = false
             withAnimation(.snappy(duration: 0.2)) {
                 activeTrayField = target
             }
         }
     }
 
-    private func advanceOrCloseTray() {
-        if canStepTray(1) {
-            stepTray(1)
-        } else {
-            noteFocused = false
-            withAnimation(.snappy(duration: 0.2)) {
-                activeTrayField = nil
-            }
-        }
+    private func formattedTrayDate(_ date: Date) -> String {
+        date.formatted(
+            Date.VerbatimFormatStyle(
+                format: "\(weekday: .abbreviated), \(day: .twoDigits)/\(month: .twoDigits)/\(year: .padded(4))",
+                locale: locale,
+                timeZone: timeZone,
+                calendar: calendar
+            )
+        )
     }
 
     private var lockedFooterText: String {
         let names = purchase.shares.filter { share in
             purchase.repayments.contains { $0.shareID == share.id }
         }.map(\.name).formatted()
-        return "Undo repayments from \(names) to change amount, account or date."
+        return "Undo repayments from \(names) to change the amount, account or date. You can still edit the title, category, tags, receipts or split."
     }
 }
 
-private struct OptionalAccessibilityLabelModifier: ViewModifier {
-    let label: String?
+struct SplitTotals: View {
+    @Environment(AppModel.self) private var model
+    let purchase: Purchase
+    let prefix: String
 
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if let label, !label.isEmpty {
-            content.accessibilityLabel(label)
-        } else {
-            content
-        }
+    var body: some View {
+        LabeledContent("Your share", value: model.money(purchase.personalShare, currency: model.accountCurrency(purchase.accountID)))
+            .accessibilityIdentifier("\(prefix).personal")
+        LabeledContent("Owed to you", value: model.money(purchase.outstanding, currency: model.accountCurrency(purchase.accountID)))
+            .accessibilityIdentifier("\(prefix).owed")
     }
 }

@@ -280,7 +280,6 @@ struct AccountEditor: View {
     @State private var confirmingDelete = false
     @State private var errorTitle = "Couldn’t save account"
     @State private var errorMessage: String?
-    @FocusState private var typingAmount: Bool
     private let isNew: Bool
     private let hasExplicitDefaultCurrency: Bool
     private let onDelete: (() -> Void)?
@@ -400,16 +399,16 @@ struct AccountEditor: View {
                 .listRowBackground(Color.financeCard)
 
                 Section {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(draft.account.currencyCode).foregroundStyle(.secondary)
-                        TextField(MoneyInput.edit(0), text: $draft.opening)
-                            .keyboardType(.decimalPad)
-                            .font(.title2.weight(.semibold).monospacedDigit())
-                            .focused($typingAmount)
-                            .accessibilityLabel(openingLabel)
-                            .accessibilityIdentifier("account.opening")
-                        if typingAmount { KeyboardDismissButton { typingAmount = false } }
-                    }
+                    CalculatorAmountRow(
+                        title: openingLabel,
+                        currency: draft.account.currencyCode,
+                        amountText: $draft.opening,
+                        placeholder: MoneyInput.edit(0),
+                        allowZero: true,
+                        allowEmpty: true,
+                        prominent: true,
+                        identifier: "account.opening"
+                    )
                 } header: {
                     Text(openingLabel)
                 } footer: {
@@ -444,8 +443,7 @@ struct AccountEditor: View {
                     Toggle("Set opening date", isOn: $draft.hasOpenedAt)
                         .accessibilityIdentifier("account.hasOpenedAt")
                     if draft.hasOpenedAt {
-                        DatePicker("Opening date", selection: $draft.openedAt, displayedComponents: .date)
-                            .accessibilityIdentifier("account.openedAt")
+                        CalendarDatePickerRow(title: "Opening date", selection: $draft.openedAt, identifier: "account.openedAt")
                     }
                 } header: {
                     Text("Optional details")
@@ -558,18 +556,15 @@ struct AccountEditor: View {
 
     private var creditCardSection: some View {
         Section {
-            HStack {
-                Text("Credit limit")
-                Spacer()
-                Text(draft.account.currencyCode)
-                    .foregroundStyle(.secondary)
-                TextField("Optional", text: $draft.creditLimitText)
-                    .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.trailing)
-                    .monospacedDigit()
-                    .frame(maxWidth: 130)
-                    .accessibilityIdentifier("account.cc.limit")
-            }
+            CalculatorAmountRow(
+                title: "Credit limit",
+                currency: draft.account.currencyCode,
+                amountText: $draft.creditLimitText,
+                placeholder: "Optional",
+                allowZero: false,
+                allowEmpty: true,
+                identifier: "account.cc.limit"
+            )
 
             Toggle("Statement day", isOn: $draft.hasStatementDay)
                 .accessibilityIdentifier("account.cc.hasStatementDay")
@@ -635,17 +630,15 @@ struct AccountEditor: View {
             .accessibilityIdentifier("account.loan.method")
 
             if draft.loanMethod != .simple {
-                HStack {
-                    Text("Loan amount")
-                    Spacer()
-                    Text(draft.account.currencyCode).foregroundStyle(.secondary)
-                    TextField("0.00", text: $draft.loanPrincipalText)
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
-                        .monospacedDigit()
-                        .frame(maxWidth: 130)
-                        .accessibilityIdentifier("account.loan.principal")
-                }
+                CalculatorAmountRow(
+                    title: "Loan amount",
+                    currency: draft.account.currencyCode,
+                    amountText: $draft.loanPrincipalText,
+                    placeholder: "0.00",
+                    allowZero: false,
+                    allowEmpty: true,
+                    identifier: "account.loan.principal"
+                )
 
                 HStack {
                     Text("Period")
@@ -697,24 +690,22 @@ struct AccountEditor: View {
                 Toggle("Override bank instalment", isOn: $draft.overrideMonthlyPayment)
                     .accessibilityIdentifier("account.loan.overridePayment")
                 if draft.overrideMonthlyPayment {
-                    HStack {
-                        Text("Monthly instalment")
-                        Spacer()
-                        Text(draft.account.currencyCode).foregroundStyle(.secondary)
-                        TextField("0.00", text: $draft.monthlyPaymentText)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                            .monospacedDigit()
-                            .frame(maxWidth: 130)
-                            .accessibilityIdentifier("account.loan.monthlyPayment")
-                    }
+                    CalculatorAmountRow(
+                        title: "Monthly instalment",
+                        currency: draft.account.currencyCode,
+                        amountText: $draft.monthlyPaymentText,
+                        placeholder: "0.00",
+                        allowZero: false,
+                        allowEmpty: true,
+                        identifier: "account.loan.monthlyPayment"
+                    )
                 }
 
                 Stepper("Instalments already paid: \(draft.paidInstallments)", value: $draft.paidInstallments, in: 0...max(1, draft.parsedLoanTenure ?? 600))
                     .accessibilityIdentifier("account.loan.paid")
 
                 if draft.loanMethod == .reducingBalance && draft.loanInterestAccrual != .off {
-                    DatePicker("Start date", selection: $draft.loanStartDate, displayedComponents: .date)
+                    CalendarDatePickerRow(title: "Start date", selection: $draft.loanStartDate)
                         .onChange(of: draft.loanStartDate) { _, newValue in
                             if !draft.hasChosenLoanBillingDay {
                                 draft.loanBillingDay = AccountDraft.dayBefore(newValue)
@@ -723,7 +714,7 @@ struct AccountEditor: View {
                 } else {
                     Toggle("Set start date", isOn: $draft.hasLoanStartDate)
                     if draft.hasLoanStartDate {
-                        DatePicker("Start date", selection: $draft.loanStartDate, displayedComponents: .date)
+                        CalendarDatePickerRow(title: "Start date", selection: $draft.loanStartDate)
                     }
                 }
 

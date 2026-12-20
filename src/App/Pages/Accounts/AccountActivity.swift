@@ -51,6 +51,10 @@ struct AccountActivity: Identifiable {
         "\(description) · \(date.formatted(date: .abbreviated, time: .omitted))"
     }
 
+    func subtitle(showDate: Bool) -> String {
+        showDate ? subtitle : description
+    }
+
     private var searchKind: String {
         switch id {
         case .charge: "expense charge"

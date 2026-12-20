@@ -229,18 +229,21 @@ struct ScheduleEditorSheet: View {
                 }
             }
             .accessibilityIdentifier("schedule.cadence")
-            DatePicker(editing ? "Next due" : "First due", selection: Binding(
-                get: { draft.nextDueDate },
-                set: { date in
-                    choseDate = true
-                    draft.anchorDay = calendar.component(.day, from: date)
-                    draft.nextDueDate = date
-                }
-            ), displayedComponents: .date)
-                .accessibilityIdentifier("schedule.date")
-                .onChange(of: draft.nextDueDate) {
-                    if let end = draft.endDate, end < draft.nextDueDate { draft.endDate = draft.nextDueDate }
-                }
+            CalendarDatePickerRow(
+                title: editing ? "Next due" : "First due",
+                selection: Binding(
+                    get: { draft.nextDueDate },
+                    set: { date in
+                        choseDate = true
+                        draft.anchorDay = calendar.component(.day, from: date)
+                        draft.nextDueDate = date
+                    }
+                ),
+                identifier: "schedule.date"
+            )
+            .onChange(of: draft.nextDueDate) {
+                if let end = draft.endDate, end < draft.nextDueDate { draft.endDate = draft.nextDueDate }
+            }
             if draft.scheduleType == .installment {
                 Stepper(value: $installments, in: max(2, draft.completedInstallments + 1)...Int.max) {
                     LabeledContent("Installments", value: String(installments))
@@ -256,9 +259,14 @@ struct ScheduleEditorSheet: View {
                 }
             ))
             if draft.endDate != nil {
-                DatePicker("Ends", selection: Binding(
-                    get: { draft.endDate ?? draft.nextDueDate }, set: { draft.endDate = $0 }
-                ), in: calendar.startOfDay(for: draft.nextDueDate)..., displayedComponents: .date)
+                CalendarDatePickerRow(
+                    title: "Ends",
+                    selection: Binding(
+                        get: { draft.endDate ?? draft.nextDueDate },
+                        set: { draft.endDate = $0 }
+                    ),
+                    minDate: calendar.startOfDay(for: draft.nextDueDate)
+                )
             }
         }
         .listRowBackground(Color.financeCard)

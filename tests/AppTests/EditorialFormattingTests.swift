@@ -134,36 +134,48 @@ import Testing
     #expect(EditorialLayoutMetrics.innerCornerRadius(for: -5) == 10)
 }
 
-@Test func expenseFlowSequenceMatchesEditorialOrderAndExcludesDate() {
+@Test func transactionTraySequenceMatchesMoneyManagerOrder() {
     #expect(
-        ExpenseFlowSequence.fields(for: .expense, locked: false)
-            == [.amount, .note, .account, .category]
+        TransactionTrayField.sequence(for: .expense, locked: false)
+            == [.date, .account, .category, .amount, .note]
     )
     #expect(
-        ExpenseFlowSequence.fields(for: .income, locked: false)
-            == [.amount, .note, .account, .category]
+        TransactionTrayField.sequence(for: .income, locked: false)
+            == [.date, .account, .category, .amount, .note]
     )
     #expect(
-        ExpenseFlowSequence.fields(for: .transfer, locked: false)
-            == [.amount, .note, .from, .to]
+        TransactionTrayField.sequence(for: .transfer, locked: false)
+            == [.date, .from, .to, .amount, .note]
     )
     #expect(
-        ExpenseFlowSequence.fields(for: .expense, locked: true)
-            == [.note, .category]
+        TransactionTrayField.sequence(for: .expense, locked: true)
+            == [.category, .note]
     )
     #expect(
-        ExpenseFlowSequence.fields(for: .income, locked: true)
-            == [.note, .category]
+        TransactionTrayField.sequence(for: .income, locked: true)
+            == [.category, .note]
     )
     #expect(
-        ExpenseFlowSequence.fields(for: .transfer, locked: true)
+        TransactionTrayField.sequence(for: .transfer, locked: true)
             == [.note]
     )
+}
 
-    for kind in [Purchase.Kind.expense, .income, .transfer] {
-        for locked in [false, true] {
-            let fields = ExpenseFlowSequence.fields(for: kind, locked: locked)
-            #expect(!fields.contains(.date))
-        }
-    }
+@Test func datedSectionGroupsItemsByCalendarDayPreservingOrder() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+
+    let d1Morning = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 9)))
+    let d1Evening = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 21)))
+    let d2Noon = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 19, hour: 12)))
+
+    let items = [
+        (name: "Dinner", date: d1Evening),
+        (name: "Coffee", date: d1Morning),
+        (name: "Groceries", date: d2Noon)
+    ]
+    let sections = DatedSection.group(items, date: { $0.date }, calendar: calendar)
+    #expect(sections.count == 2)
+    #expect(sections[0].items.map(\.name) == ["Dinner", "Coffee"])
+    #expect(sections[1].items.map(\.name) == ["Groceries"])
 }
