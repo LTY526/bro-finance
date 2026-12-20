@@ -377,9 +377,13 @@ extension FinanceUITests {
         XCTAssertEqual(app.staticTexts["home.owed"].label, "$75.00")
         attach("Home with split dinner")
         savePayment("Bank", twice: true, expectedSpent: "$75.00")
+        XCTAssertTrue(app.buttons["home.repayment.0"].waitForExistence(timeout: 3))
+        reveal(app.buttons["home.expense.0"])
         XCTAssertTrue(app.buttons["home.expense.0"].label.contains("$75.00"))
+        reveal(app.staticTexts["home.owed"], up: false)
         XCTAssertEqual(app.staticTexts["home.owed"].label, "$50.00")
         savePayment("Wallet", cents: 10_00, expectedSpent: "$65.00")
+        reveal(app.buttons["home.expense.0"])
         XCTAssertTrue(app.buttons["home.expense.0"].label.contains("$65.00"))
         app.terminate()
         app.launch()
@@ -389,7 +393,9 @@ extension FinanceUITests {
         attach("Partial repayment after reopening")
         savePayment("Cash", expectedSpent: "$50.00")
         savePayment("Bank", expectedSpent: "$25.00")
+        reveal(app.buttons["home.expense.0"])
         XCTAssertTrue(app.buttons["home.expense.0"].label.contains("$25.00"))
+        reveal(app.staticTexts["home.balance"], up: false)
         XCTAssertEqual(app.staticTexts["home.balance"].label, "-$25.00")
         XCTAssertFalse(app.staticTexts["home.owed"].exists)
         app.tabBars.buttons["Accounts"].tap()
@@ -1441,7 +1447,7 @@ extension FinanceUITests {
         let footer = app.staticTexts["settings.versionFooter"]
         reveal(footer, maxSwipes: 5)
         XCTAssertTrue(footer.waitForExistence(timeout: 3))
-        XCTAssertEqual(footer.label, "bro-finance v0.4.3 (build 13)")
+        XCTAssertEqual(footer.label, "bro-finance v0.4.4 (build 14)")
     }
 }
 

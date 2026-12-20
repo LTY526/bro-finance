@@ -82,27 +82,43 @@ struct SplitBillSheet: View {
                 .padding(.bottom, 8)
                 .background(Color.financePaper)
 
-                ScrollView {
-                    VStack(spacing: EditorialLayoutMetrics.sectionSpacing) {
-                        editorialHero(bill: bill, preview: preview)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: EditorialLayoutMetrics.sectionSpacing) {
+                            editorialHero(bill: bill, preview: preview)
 
-                        modeSwitcher
+                            modeSwitcher
 
-                        participantsCard(bill: bill)
+                            participantsCard(bill: bill)
+                        }
+                        .padding(.horizontal, EditorialLayoutMetrics.screenHorizontalPadding)
+                        .padding(.top, 4)
+                        .padding(.bottom, activeFriendID != nil ? 36 : 20)
                     }
-                    .padding(.horizontal, EditorialLayoutMetrics.screenHorizontalPadding)
-                    .padding(.top, 4)
-                    .padding(.bottom, 20)
-                }
-                .scrollIndicators(.hidden)
-                .scrollDismissesKeyboard(.interactively)
-                .background(Color.financePaper)
-                .safeAreaInset(edge: .bottom, alignment: .trailing) {
-                    if focus == .name {
-                        KeyboardDismissButton { focus = nil }
-                            .glassEffect()
-                            .padding(.trailing, 20)
-                            .padding(.bottom, styleDebug.keyboardBarGap)
+                    .scrollIndicators(.hidden)
+                    .scrollDismissesKeyboard(.interactively)
+                    .background(Color.financePaper)
+                    .safeAreaInset(edge: .bottom, alignment: .trailing) {
+                        if focus == .name {
+                            KeyboardDismissButton { focus = nil }
+                                .glassEffect()
+                                .padding(.trailing, 20)
+                                .padding(.bottom, styleDebug.keyboardBarGap)
+                        }
+                    }
+                    .onChange(of: activeFriendID) { _, newID in
+                        guard let newID else { return }
+                        Task { @MainActor in
+                            await Task.yield()
+                            withAnimation(.snappy(duration: 0.22)) {
+                                proxy.scrollTo(newID, anchor: .center)
+                            }
+                            try? await Task.sleep(for: .milliseconds(220))
+                            guard activeFriendID == newID else { return }
+                            withAnimation(.snappy(duration: 0.2)) {
+                                proxy.scrollTo(newID, anchor: .center)
+                            }
+                        }
                     }
                 }
 
@@ -282,11 +298,14 @@ struct SplitBillSheet: View {
 
                 ForEach(Array(draft.friends.enumerated()), id: \.element.id) { index, friend in
                     let hasRepayments = purchase.repayments.contains { $0.shareID == friend.id }
-                    if draft.mode == .custom {
-                        customFriendRow(friend: friend, index: index, hasRepayments: hasRepayments)
-                    } else {
-                        equalFriendRow(friend: friend, index: index, bill: bill, hasRepayments: hasRepayments)
+                    Group {
+                        if draft.mode == .custom {
+                            customFriendRow(friend: friend, index: index, hasRepayments: hasRepayments)
+                        } else {
+                            equalFriendRow(friend: friend, index: index, bill: bill, hasRepayments: hasRepayments)
+                        }
                     }
+                    .id(friend.id)
                 }
             }
         }

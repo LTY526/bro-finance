@@ -81,3 +81,48 @@ import Testing
     #expect(janUpcoming.contains { $0.schedule.title == "Due Today" })
     #expect(janUpcoming.filter { $0.schedule.title == "Weekly Gym" }.count == 4)
 }
+
+@Test func homeRepaymentsQueryMatchesRepaymentMonthWithoutCountingAsIncome() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+
+    func date(_ year: Int, _ month: Int, _ day: Int) throws -> Date {
+        try #require(calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12)))
+    }
+
+    let card = Account(name: "Card", kind: .creditCard, currencyCode: "MYR")
+    let bank = Account(name: "CIMB", kind: .bank, currencyCode: "MYR")
+    let sam = Share(name: "Sam", amount: 40_00)
+    let novDate = try date(2026, 11, 28)
+    let decRepayDate = try date(2026, 12, 15)
+
+    let purchase = Purchase(
+        title: "Dinner at Jalan Alor",
+        category: "Food",
+        accountID: card.id,
+        total: 120_00,
+        date: novDate,
+        shares: [sam],
+        repayments: [
+            Repayment(shareID: sam.id, accountID: bank.id, amount: 40_00, date: decRepayDate)
+        ]
+    )
+
+    let ledger = Ledger(accounts: [card, bank], purchases: [purchase], currencyCode: "MYR")
+
+    // November has the purchase (net cost RM 80), NOT the December repayment.
+    let novRepayments = ledger.repayments(in: novDate, calendar: calendar)
+    #expect(novRepayments.isEmpty)
+
+    // December has the repayment row for traceability, while income stays 0!
+    let decSummary = ledger.summary(in: decRepayDate, calendar: calendar)
+    #expect(decSummary.income == 0)
+    #expect(decSummary.spent == 0)
+    let decRepayments = ledger.repayments(in: decRepayDate, calendar: calendar)
+    #expect(decRepayments.count == 1)
+    #expect(decRepayments[0].purchaseTitle == "Dinner at Jalan Alor")
+    #expect(decRepayments[0].friendName == "Sam")
+    #expect(decRepayments[0].accountName == "CIMB")
+    #expect(decRepayments[0].amount == 40_00)
+    #expect(decRepayments[0].currencyCode == "MYR")
+}

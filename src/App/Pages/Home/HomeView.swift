@@ -24,7 +24,12 @@ struct HomeView: View {
         let month = selectedMonth ?? .now
         let summary = model.ledger.summary(in: month, calendar: calendar)
         let monthMovements = model.ledger.goalMovements(in: month, calendar: calendar)
-        let feedItems = HomeFeedItem.merged(purchases: summary.purchases, movements: monthMovements)
+        let monthRepayments = model.ledger.repayments(in: month, calendar: calendar)
+        let feedItems = HomeFeedItem.merged(
+            purchases: summary.purchases,
+            movements: monthMovements,
+            repayments: monthRepayments
+        )
         let outstanding = model.ledger.outstandingShares
         let due = model.ledger.dueQueue(asOf: today, upcomingWindowDays: 0, calendar: calendar).dueNow
         let upcoming = model.ledger.upcomingOccurrences(in: month, asOf: today, calendar: calendar)
@@ -321,6 +326,14 @@ struct HomeView: View {
                                 }
                             }
                         }
+                    case .repayment(let repayment, let index):
+                        NavigationLink {
+                            PurchaseDetailView(purchaseID: repayment.purchaseID)
+                        } label: {
+                            RepaymentFeedRow(repayment: repayment, showDate: false)
+                                .padding(.vertical, 4)
+                        }
+                        .accessibilityIdentifier("home.repayment.\(index)")
                     }
                 }
             } header: {
@@ -420,15 +433,18 @@ private enum HomeFeedItem: Identifiable {
     enum ID: Hashable {
         case purchase(UUID)
         case goalMovement(UUID)
+        case repayment(UUID)
     }
 
     case purchase(Purchase, index: Int)
     case goalMovement(GoalMovement, index: Int)
+    case repayment(HomeRepayment, index: Int)
 
     var id: ID {
         switch self {
         case .purchase(let item, _): .purchase(item.id)
         case .goalMovement(let item, _): .goalMovement(item.id)
+        case .repayment(let item, _): .repayment(item.id)
         }
     }
 
@@ -436,6 +452,7 @@ private enum HomeFeedItem: Identifiable {
         switch self {
         case .purchase(let item, _): item.date
         case .goalMovement(let item, _): item.date
+        case .repayment(let item, _): item.date
         }
     }
 
@@ -443,16 +460,113 @@ private enum HomeFeedItem: Identifiable {
         switch self {
         case .purchase(let item, _): item.id.uuidString
         case .goalMovement(let item, _): item.id.uuidString
+        case .repayment(let item, _): item.id.uuidString
         }
     }
 
-    static func merged(purchases: [Purchase], movements: [GoalMovement]) -> [Self] {
+    static func merged(
+        purchases: [Purchase],
+        movements: [GoalMovement],
+        repayments: [HomeRepayment] = []
+    ) -> [Self] {
         var combined: [Self] = purchases.enumerated().map { .purchase($0.element, index: $0.offset) }
         combined.append(contentsOf: movements.enumerated().map { .goalMovement($0.element, index: $0.offset) })
+        combined.append(contentsOf: repayments.enumerated().map { .repayment($0.element, index: $0.offset) })
         return combined.sorted { lhs, rhs in
             if lhs.date != rhs.date { return lhs.date > rhs.date }
             return lhs.sortID > rhs.sortID
         }
+    }
+}
+
+private struct RepaymentFeedRow: View {
+    @Environment(PrivacyLock.self) private var privacy
+    @Environment(\.registryTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var diameter: CGFloat = 40
+
+    let repayment: HomeRepayment
+    var showDate: Bool = false
+
+    private var formattedAmount: String {
+        MoneyInput.display(repayment.amount, currency: repayment.currencyCode)
+    }
+
+    private var formattedDate: String {
+        repayment.date.formatted(.dateTime.month(.abbreviated).day())
+    }
+
+    private var detailText: String {
+        let base = "\(repayment.friendName) → \(repayment.accountName)"
+        return showDate ? "\(formattedDate) · \(base)" : base
+    }
+
+    var body: some View {
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: theme.metrics.standardSpacing) {
+                    HStack(spacing: theme.metrics.standardSpacing) {
+                        iconView
+                        labelsView
+                    }
+                    amountView
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            } else {
+                HStack(spacing: theme.metrics.standardSpacing) {
+                    iconView
+                    labelsView
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .layoutPriority(0)
+                    amountView
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .layoutPriority(1)
+                }
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(repayment.purchaseTitle), Repayment from \(repayment.friendName) into \(repayment.accountName), \(formattedDate), \(privacy.accessibilityAmount("+\(formattedAmount)"))")
+    }
+
+    private var iconView: some View {
+        Image(systemName: "arrow.down.left")
+            .font(.body.weight(.semibold))
+            .foregroundStyle(Color.financeAccent)
+            .frame(width: diameter, height: diameter)
+            .background(Color.financeAccent.opacity(0.12), in: Circle())
+            .accessibilityHidden(true)
+    }
+
+    private var labelsView: some View {
+        VStack(alignment: .leading, spacing: theme.metrics.compactSpacing / 2) {
+            Text(repayment.purchaseTitle)
+                .font(.body.weight(.medium))
+                .lineLimit(1)
+                .truncationMode(.tail)
+            HStack(spacing: 6) {
+                Text("Repaid")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(Color.financeAccent)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.financeAccent.opacity(0.13), in: Capsule())
+                    .fixedSize()
+                Text(detailText)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+        }
+    }
+
+    private var amountView: some View {
+        privacy.amountText("+\(formattedAmount)")
+            .font(.body.weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
     }
 }
 

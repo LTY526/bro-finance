@@ -110,7 +110,7 @@ private struct RepaymentForm: View {
     }
 
     private var traySequence: [TrayMode] {
-        isCrossCurrency ? [.amount, .conversion, .account, .date] : [.amount, .account, .date]
+        isCrossCurrency ? [.amount, .account, .conversion, .date] : [.amount, .account, .date]
     }
 
     private var validation: FormValidation {
@@ -135,7 +135,7 @@ private struct RepaymentForm: View {
         editingFXRate = false
         guard isCrossCurrency else {
             conversion = FXConversion(rate: 1.0)
-            if activeTray == .conversion { activeTray = .amount }
+            if activeTray == .conversion { activeTray = .date }
             return
         }
         conversion = FXConversion(rate: defaultRate)
@@ -610,13 +610,13 @@ private struct RepaymentForm: View {
                         }
                     },
                     onToday: { date = .now },
-                    todayIdentifier: "repayment.date.today"
+                    todayIdentifier: "repayment.tray.today"
                 )
                 Divider()
                 MoneyManagerCalendarView(
                     selection: $date,
                     showsHeader: false,
-                    todayIdentifier: "repayment.date.today"
+                    todayIdentifier: "repayment.tray.today"
                 )
                 .frame(height: styleDebug.trayHeight)
             }
@@ -660,8 +660,13 @@ private struct RepaymentForm: View {
                     Button {
                         TrayHaptics.shared.selection()
                         accountID = account.id
+                        let nextIsCrossCurrency = model.accountCurrency(account.id) != purchaseCurrency
+                        if nextIsCrossCurrency {
+                            calculator.press(.equals)
+                            editingFXRate = false
+                        }
                         withAnimation(.snappy(duration: 0.2)) {
-                            activeTray = .amount
+                            activeTray = nextIsCrossCurrency ? .conversion : .date
                         }
                     } label: {
                         VStack(spacing: 5) {
@@ -734,7 +739,7 @@ private struct RepaymentForm: View {
                 calculator: $fxAmountEngine,
                 onConfirm: {
                     withAnimation(.snappy(duration: 0.2)) {
-                        activeTray = .amount
+                        activeTray = .date
                     }
                 },
                 fxKey: { key in

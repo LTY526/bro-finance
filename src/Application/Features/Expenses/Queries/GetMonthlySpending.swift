@@ -100,4 +100,69 @@ public extension Ledger {
     func spent(in month: Date, calendar: Calendar) -> Int64 {
         summary(in: month, calendar: calendar).spent
     }
+
+    func repayments(in month: Date, calendar: Calendar = .current) -> [HomeRepayment] {
+        let interval = monthInterval(containing: month, calendar: calendar)
+        let names = Dictionary(
+            accounts.map { ($0.id, $0.name) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var items: [HomeRepayment] = []
+        for purchase in purchases where purchase.kind == .expense {
+            for repayment in purchase.repayments
+            where repayment.date >= interval.start && repayment.date < interval.end {
+                guard let share = purchase.shares.first(where: { $0.id == repayment.shareID }) else { continue }
+                let receivedCurrency = currency(for: repayment.accountID)
+                items.append(HomeRepayment(
+                    id: repayment.id,
+                    purchaseID: purchase.id,
+                    purchaseTitle: purchase.title,
+                    friendName: share.name,
+                    accountID: repayment.accountID,
+                    accountName: names[repayment.accountID] ?? "Unknown account",
+                    date: repayment.date,
+                    amount: repayment.creditedAmount ?? repayment.amount,
+                    currencyCode: receivedCurrency
+                ))
+            }
+        }
+        return items.sorted { lhs, rhs in
+            if lhs.date != rhs.date { return lhs.date > rhs.date }
+            return lhs.id.uuidString > rhs.id.uuidString
+        }
+    }
+}
+
+public struct HomeRepayment: Identifiable, Sendable, Equatable {
+    public let id: UUID
+    public let purchaseID: UUID
+    public let purchaseTitle: String
+    public let friendName: String
+    public let accountID: UUID
+    public let accountName: String
+    public let date: Date
+    public let amount: Int64
+    public let currencyCode: String
+
+    public init(
+        id: UUID,
+        purchaseID: UUID,
+        purchaseTitle: String,
+        friendName: String,
+        accountID: UUID,
+        accountName: String,
+        date: Date,
+        amount: Int64,
+        currencyCode: String
+    ) {
+        self.id = id
+        self.purchaseID = purchaseID
+        self.purchaseTitle = purchaseTitle
+        self.friendName = friendName
+        self.accountID = accountID
+        self.accountName = accountName
+        self.date = date
+        self.amount = amount
+        self.currencyCode = currencyCode
+    }
 }
