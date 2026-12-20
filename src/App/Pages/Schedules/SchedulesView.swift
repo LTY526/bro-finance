@@ -218,7 +218,7 @@ struct InstallmentCapsule: View {
         Text(label)
             .font(.caption.weight(.semibold).monospacedDigit())
             .lineLimit(1)
-            .minimumScaleFactor(0.75)
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(Color.financeAccent)
             .padding(.horizontal, 9)
             .padding(.vertical, 4)

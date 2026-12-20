@@ -482,6 +482,7 @@ private struct UpcomingScheduleRowContent: View {
                             .minimumScaleFactor(0.75)
                             .layoutPriority(2)
                     }
+                    .layoutPriority(1)
                 }
             }
         }
