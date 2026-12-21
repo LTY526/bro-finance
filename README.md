@@ -30,7 +30,7 @@
 
 ## Key Features
 
-* **Fast transaction entry** – Expense, Income, and Transfer composer with ATM/POS cent keypad, Money Manager-style form & calendar picker, subcategories, tags, and bidirectional foreign currency conversion
+* **Fast transaction entry** – Expense, Income, and Transfer composer with ATM/POS cent keypad, compact form & calendar date picker, subcategories, tags, and bidirectional foreign currency conversion
 * **Bill splitting & repayments** – Equal or custom friend splits with pending/settled/paid tracking, partial repayments, Home repayment feed rows, and one-tap undo
 * **Credit cards & trackable loans** – Credit limit utilization bars, billing/due dates, and 3-mode loans (`Simple`, `Reducing balance` with daily/monthly-rest auto-interest, and `Flat rate / Rule of 78`) with balance sync and rate revisions
 * **Budgets & Insights** – Overall and per-category monthly budgets, daily allowance, category spending donut, 6/12-month cash flow charts, and configurable month start day (1–28)

@@ -16,7 +16,7 @@ The [local Swift package](../../Package.swift) separates the ledger rules in Dom
 
 ## Enter a transaction
 
-`Purchase.Kind` covers Expense, Income and Transfer. [ExpenseView.swift](../../src/App/Pages/Expenses/ExpenseView.swift) pairs the Money Manager-style transaction form and [CalendarDatePicker.swift](../../src/App/Shared/CalendarDatePicker.swift) with the shared bottom [TransactionInputTray](../../src/App/Pages/Expenses/TransactionInputTray.swift) and universal [CalculatorAmountPicker.swift](../../src/App/Shared/CalculatorAmountPicker.swift) (reused across account, budget, goal, schedule, and investment editors).
+`Purchase.Kind` covers Expense, Income and Transfer. [ExpenseView.swift](../../src/App/Pages/Expenses/ExpenseView.swift) pairs the compact transaction form and [CalendarDatePicker.swift](../../src/App/Shared/CalendarDatePicker.swift) with the shared bottom [TransactionInputTray](../../src/App/Pages/Expenses/TransactionInputTray.swift) and universal [CalculatorAmountPicker.swift](../../src/App/Shared/CalculatorAmountPicker.swift) (reused across account, budget, goal, schedule, and investment editors).
 
 - [EditorialComponents.swift](../../src/App/Shared/EditorialComponents.swift) provides the shared visual primitives (`EditorialLayoutMetrics` with concentric `innerCornerRadius(for:)` clamping, `EditorialSheetHeader`, `EditorialSummaryTile`, `EditorialCardContainer`, `.editorialInsetSubCard()`, and deterministic `EditorialDateFormat`).
 - [CalculatorEngine](../../src/App/Shared/Money/CalculatorEngine.swift) implements ATM/POS-style right-to-left cent entry (`0.00` → `0.01` → `0.12` → `1.23`), including zero-allowed evaluation for investment valuations.
