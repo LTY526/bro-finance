@@ -36,6 +36,7 @@ struct AuditLogView: View {
 
     @Environment(AppModel.self) private var model
     @Environment(PrivacyLock.self) private var privacy
+    @Environment(\.registryTheme) private var theme
 
     @State private var filter: FilterKind = .all
     @State private var query = ""
@@ -59,16 +60,39 @@ struct AuditLogView: View {
     var body: some View {
         List {
             Section {
-                Picker("Filter", selection: $filter) {
-                    ForEach(FilterKind.allCases) { item in
-                        Text(item.rawValue).tag(item)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(FilterKind.allCases) { item in
+                            let isSelected = filter == item
+                            Button {
+                                filter = item
+                            } label: {
+                                Text(item.rawValue)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(isSelected ? theme.onAccent : .primary)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 7)
+                                    .background(
+                                        isSelected ? Color.financeAccent : Color.financeCard,
+                                        in: Capsule()
+                                    )
+                                    .overlay {
+                                        if !isSelected {
+                                            Capsule().stroke(theme.border, lineWidth: 1)
+                                        }
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(isSelected ? .isSelected : [])
+                            .accessibilityIdentifier("auditLog.filter.\(item.rawValue)")
+                        }
                     }
+                    .padding(.vertical, 2)
                 }
-                .pickerStyle(.segmented)
                 .accessibilityIdentifier("auditLog.filter")
             }
             .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
 
             Section {
                 if filteredEntries.isEmpty {

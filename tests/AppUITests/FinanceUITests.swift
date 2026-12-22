@@ -1957,9 +1957,9 @@ extension FinanceUITests {
         XCTAssertTrue(
             app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Backup restored")).firstMatch.waitForExistence(timeout: 3)
         )
-        let filterControl = app.segmentedControls["auditLog.filter"]
-        XCTAssertTrue(filterControl.waitForExistence(timeout: 3))
-        filterControl.buttons["Backups"].tap()
+        let backupsFilter = app.buttons["auditLog.filter.Backups"]
+        XCTAssertTrue(backupsFilter.waitForExistence(timeout: 3))
+        backupsFilter.tap()
         XCTAssertTrue(
             app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Backup restored")).firstMatch.waitForExistence(timeout: 3)
         )
@@ -1971,7 +1971,9 @@ extension FinanceUITests {
 
         reveal(auditLogRow, maxSwipes: 4)
         auditLogRow.tap()
-        filterControl.buttons["Transactions"].tap()
+        let txnsFilter = app.buttons["auditLog.filter.Transactions"]
+        XCTAssertTrue(txnsFilter.waitForExistence(timeout: 3))
+        txnsFilter.tap()
         XCTAssertTrue(
             app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Transaction created")).firstMatch.waitForExistence(timeout: 3)
         )
