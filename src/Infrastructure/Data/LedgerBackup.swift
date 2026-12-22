@@ -117,8 +117,8 @@ public struct PreparedLedgerRestore: Sendable, Equatable {
 public struct LedgerBackup: Codable, Sendable {
     private struct Header: Decodable { let schemaVersion: Int }
 
-    public static let currentVersion = 2
-    public static let supportedVersions = 1...2
+    public static let currentVersion = 3
+    public static let supportedVersions = 1...3
     public static let maxJSONBytes: Int64 = 64 * 1024 * 1024
 
     private static let storeOnlyExtensions: Set<String> = [

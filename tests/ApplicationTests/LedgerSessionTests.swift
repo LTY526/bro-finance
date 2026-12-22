@@ -24,10 +24,11 @@ private struct Fixture {
 
     init() throws {
         session = try LedgerSession(store: store)
-        bill = Purchase(title: "Meal", category: "Food", accountID: card.id,
-                        total: 1000, date: .now, shares: [friend])
+        let draft = Purchase(title: "Meal", category: "Food", accountID: card.id,
+                             total: 1000, date: .now, shares: [friend])
         try session.saveAccount(card)
-        try session.savePurchase(bill)
+        try session.savePurchase(draft)
+        bill = session.ledger.purchases[0]
     }
 
     func payment(_ amount: Int64) -> Repayment {

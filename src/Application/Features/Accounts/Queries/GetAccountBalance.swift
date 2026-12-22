@@ -46,6 +46,9 @@ public extension Ledger {
                 }
             }
         }
+        for adjustment in balanceAdjustments where adjustment.accountID == accountID && adjustment.date <= date {
+            total += Int128(adjustment.deltaCents)
+        }
         if account.kind == .investment {
             for item in resolvedInvestmentValuations(for: accountID) where item.valuation.date <= date {
                 total += Int128(item.gainCents)
@@ -131,6 +134,9 @@ public extension Ledger {
         }
         for valuation in investmentValuations where valuation.accountID == accountID {
             consider(valuation.date)
+        }
+        for adjustment in balanceAdjustments where adjustment.accountID == accountID {
+            consider(adjustment.date)
         }
         for goal in savingsGoals {
             for event in goal.events {

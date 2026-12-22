@@ -302,6 +302,10 @@ public extension Ledger {
             considerAccountActivity(valuation.date, for: valuation.accountID)
         }
 
+        for adjustment in balanceAdjustments where scopedIDs.contains(adjustment.accountID) {
+            considerAccountActivity(adjustment.date, for: adjustment.accountID)
+        }
+
         for goal in savingsGoals {
             for event in goal.events {
                 if let eventAccountID = event.accountID, scopedIDs.contains(eventAccountID) {
@@ -371,6 +375,14 @@ public extension Ledger {
                     balanceDeltas.append(BalanceDelta(date: purchase.date, accountID: destID, delta: Int128(credited)))
                 }
             }
+        }
+
+        for adjustment in balanceAdjustments where scopedIDs.contains(adjustment.accountID) {
+            balanceDeltas.append(BalanceDelta(
+                date: adjustment.date,
+                accountID: adjustment.accountID,
+                delta: Int128(adjustment.deltaCents)
+            ))
         }
 
         for account in scopedAccounts where account.kind == .investment {

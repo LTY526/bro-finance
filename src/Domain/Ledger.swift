@@ -40,12 +40,13 @@ public struct Ledger: Codable, Sendable, Equatable {
     public private(set) var budgets: [Budget]
     public private(set) var savingsGoals: [SavingsGoal]
     public private(set) var investmentValuations: [InvestmentValuation]
+    public private(set) var balanceAdjustments: [BalanceAdjustment]
     public private(set) var defaultShortcutAccountID: UUID?
     public private(set) var accountGroupOrder: [AccountKind]
     private var retiredIDs: Set<UUID> = []
 
     private enum CodingKeys: String, CodingKey {
-        case currencyCode, accounts, purchases, schedules, exchangeRates, categories, monthStartDay, budgets, savingsGoals, investmentValuations, defaultShortcutAccountID, accountGroupOrder, retiredIDs
+        case currencyCode, accounts, purchases, schedules, exchangeRates, categories, monthStartDay, budgets, savingsGoals, investmentValuations, balanceAdjustments, defaultShortcutAccountID, accountGroupOrder, retiredIDs
     }
 
     public static func normalizedGroupOrder(_ order: [AccountKind]) -> [AccountKind] {
@@ -71,6 +72,7 @@ public struct Ledger: Codable, Sendable, Equatable {
         budgets: [Budget] = [],
         savingsGoals: [SavingsGoal] = [],
         investmentValuations: [InvestmentValuation] = [],
+        balanceAdjustments: [BalanceAdjustment] = [],
         defaultShortcutAccountID: UUID? = nil,
         accountGroupOrder: [AccountKind] = AccountKind.defaultGroupOrder
     ) {
@@ -84,6 +86,7 @@ public struct Ledger: Codable, Sendable, Equatable {
         self.budgets = budgets
         self.savingsGoals = savingsGoals
         self.investmentValuations = investmentValuations
+        self.balanceAdjustments = balanceAdjustments
         self.defaultShortcutAccountID = defaultShortcutAccountID
         self.accountGroupOrder = Self.normalizedGroupOrder(accountGroupOrder)
     }
@@ -100,10 +103,30 @@ public struct Ledger: Codable, Sendable, Equatable {
         budgets = try container.decode([Budget].self, forKey: .budgets)
         savingsGoals = try container.decodeIfPresent([SavingsGoal].self, forKey: .savingsGoals) ?? []
         investmentValuations = try container.decodeIfPresent([InvestmentValuation].self, forKey: .investmentValuations) ?? []
+        balanceAdjustments = try container.decodeIfPresent([BalanceAdjustment].self, forKey: .balanceAdjustments) ?? []
         defaultShortcutAccountID = try container.decodeIfPresent(UUID.self, forKey: .defaultShortcutAccountID)
         let rawOrder = try container.decodeIfPresent([AccountKind].self, forKey: .accountGroupOrder) ?? AccountKind.defaultGroupOrder
         accountGroupOrder = Self.normalizedGroupOrder(rawOrder)
         retiredIDs = try container.decodeIfPresent(Set<UUID>.self, forKey: .retiredIDs) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(currencyCode, forKey: .currencyCode)
+        try container.encode(accounts, forKey: .accounts)
+        try container.encode(purchases, forKey: .purchases)
+        try container.encode(schedules, forKey: .schedules)
+        try container.encode(exchangeRates, forKey: .exchangeRates)
+        try container.encode(categories, forKey: .categories)
+        try container.encode(monthStartDay, forKey: .monthStartDay)
+        try container.encode(budgets, forKey: .budgets)
+        try container.encode(savingsGoals, forKey: .savingsGoals)
+        try container.encode(investmentValuations, forKey: .investmentValuations)
+        try container.encode(balanceAdjustments, forKey: .balanceAdjustments)
+        try container.encodeIfPresent(defaultShortcutAccountID, forKey: .defaultShortcutAccountID)
+        try container.encode(accountGroupOrder, forKey: .accountGroupOrder)
+        // Sort retiredIDs deterministically so content-hash deduplication is stable across launches.
+        try container.encode(retiredIDs.sorted { $0.uuidString < $1.uuidString }, forKey: .retiredIDs)
     }
 
     public var canChangeCurrency: Bool { true }
@@ -198,6 +221,9 @@ public struct Ledger: Codable, Sendable, Equatable {
                 }
             }
         }
+        for adjustment in balanceAdjustments where adjustment.accountID == accountID {
+            flows.append((adjustment.date, adjustment.deltaCents))
+        }
         return flows
     }
 
@@ -219,6 +245,9 @@ public struct Ledger: Codable, Sendable, Equatable {
                     balance += Int128(purchase.destinationTotal ?? purchase.total)
                 }
             }
+        }
+        for adjustment in balanceAdjustments where adjustment.accountID == accountID {
+            balance += Int128(adjustment.deltaCents)
         }
         return Int64(clamping: balance)
     }
@@ -245,8 +274,13 @@ public struct Ledger: Codable, Sendable, Equatable {
         investmentValuations.contains { $0.accountID == accountID }
     }
 
+    public func hasBalanceAdjustments(for accountID: UUID) -> Bool {
+        balanceAdjustments.contains { $0.accountID == accountID }
+    }
+
     public func hasActivity(for accountID: UUID) -> Bool {
         if hasInvestmentValuations(for: accountID) { return true }
+        if hasBalanceAdjustments(for: accountID) { return true }
         if schedules.contains(where: { $0.accountID == accountID || $0.destinationAccountID == accountID }) { return true }
         if savingsGoals.contains(where: { goal in
             goal.allocations.contains { $0.accountID == accountID }
@@ -437,11 +471,15 @@ public struct Ledger: Codable, Sendable, Equatable {
         for valuation in investmentValuations {
             try valuation.validate(accountKinds: accountKinds, ids: &ids)
         }
+        var charges: Int128 = 0
+        for adjustment in balanceAdjustments {
+            try adjustment.validate(accountKinds: accountKinds, ids: &ids)
+            charges += Int128(adjustment.deltaCents.magnitude)
+        }
         for schedule in schedules {
             try schedule.validate(accounts: schedule.isActive ? activeIDs : accountIDs,
                                   currencies: accountCurrencies, ids: &ids)
         }
-        var charges: Int128 = 0
         for purchase in purchases {
             try purchase.validate(accounts: accountIDs, ids: &ids)
             let purchaseCurrency = accountCurrencies[purchase.accountID]
@@ -562,6 +600,9 @@ public struct Ledger: Codable, Sendable, Equatable {
         if accounts[index].kind == .investment, sanitized.kind != .investment, hasInvestmentValuations(for: sanitized.id) {
             throw LedgerError.invalid("Remove investment valuations before changing this account’s type.")
         }
+        if accounts[index].kind == .loan, sanitized.kind != .loan, hasBalanceAdjustments(for: sanitized.id) {
+            throw LedgerError.invalid("Loan balance adjustments exist on this account. Clear them before changing this account’s type.")
+        }
         if accounts[index].kind != sanitized.kind, !sanitized.kind.isLiquid, reservedAmount(for: sanitized.id) > 0 {
             throw LedgerError.invalid("Release or withdraw savings goals reserved in this account before changing its type.")
         }
@@ -597,26 +638,45 @@ public struct Ledger: Codable, Sendable, Equatable {
         accounts[index].revision = UUID()
     }
 
-    package mutating func syncLoanBalance(accountID: UUID, targetRemainingPrincipal: Int64, asOf date: Date = .now) throws {
+    package mutating func syncLoanBalance(
+        accountID: UUID,
+        targetRemainingPrincipal: Int64,
+        asOf date: Date = .now,
+        now: Date = .now
+    ) throws {
         guard let index = accounts.firstIndex(where: { $0.id == accountID && !$0.isDeleted }) else {
             throw LedgerError.unknownAccount
         }
         guard accounts[index].kind == .loan else {
             throw LedgerError.invalid("Balance sync is only available for loan accounts.")
         }
-        guard (0...moneyLimit).contains(targetRemainingPrincipal), date.timeIntervalSinceReferenceDate.isFinite else {
+        guard (0...moneyLimit).contains(targetRemainingPrincipal),
+              date.timeIntervalSinceReferenceDate.isFinite,
+              now.timeIntervalSinceReferenceDate.isFinite else {
             throw LedgerError.invalid("Enter a valid remaining loan balance.")
         }
+        if let latestAdjustment = balanceAdjustments.filter({ $0.accountID == accountID }).map(\.date).max(),
+           date < latestAdjustment {
+            throw LedgerError.invalid("Choose a sync date on or after the latest loan balance sync.")
+        }
+        if let lastSynced = accounts[index].loanConfig?.lastSyncedAt, date < lastSynced {
+            throw LedgerError.invalid("Choose a sync date on or after the previous loan balance sync.")
+        }
         let targetBalance: Int64 = -targetRemainingPrincipal
-        let currentBalance = (accounts[index].loanConfig?.interestAccrual ?? .off) != .off
-            ? cashFlowBalance(for: accountID, through: date)
-            : cashFlowBalance(for: accountID)
+        let currentBalance = cashFlowBalance(for: accountID, through: date)
         let delta = Int128(targetBalance) - Int128(currentBalance)
-        let nextOpening = Int128(accounts[index].openingBalance) + delta
-        guard nextOpening >= Int128(-moneyLimit), nextOpening <= Int128(moneyLimit) else {
+        guard delta >= Int128(-moneyLimit), delta <= Int128(moneyLimit) else {
             throw LedgerError.invalid("Synced balance falls outside the supported amount range.")
         }
-        accounts[index].openingBalance = Int64(nextOpening)
+        if delta != 0 {
+            balanceAdjustments.append(BalanceAdjustment(
+                accountID: accountID,
+                date: date,
+                deltaCents: Int64(delta),
+                reason: .loanSync,
+                createdAt: now
+            ))
+        }
         if var config = accounts[index].loanConfig {
             config.lastSyncedAt = date
             accounts[index].loanConfig = config
@@ -736,20 +796,26 @@ public struct Ledger: Codable, Sendable, Equatable {
         }
     }
 
-    package mutating func save(_ purchase: Purchase) throws {
+    package mutating func save(_ purchase: Purchase, now: Date = .now) throws {
         var next = self
         var affected: [UUID] = [purchase.accountID]
         if let dest = purchase.destinationAccountID { affected.append(dest) }
 
         guard let index = next.purchases.firstIndex(where: { $0.id == purchase.id }) else {
             guard purchase.repayments.isEmpty else { throw LedgerError.staleEdit }
-            next.purchases.append(purchase)
+            var created = purchase
+            created.createdAt = purchase.createdAt ?? now
+            created.updatedAt = purchase.updatedAt ?? now
+            next.purchases.append(created)
             try next.ensureReservesBacked(for: affected)
             self = next
             return
         }
         let old = next.purchases[index]
-        guard old != purchase else { return }
+        var normalized = purchase
+        normalized.createdAt = old.createdAt
+        normalized.updatedAt = old.updatedAt
+        guard old != normalized else { return }
         guard old.revision == purchase.revision, old.repayments == purchase.repayments else {
             throw LedgerError.staleEdit
         }
@@ -772,6 +838,8 @@ public struct Ledger: Codable, Sendable, Equatable {
         affected.append(old.accountID)
         if let oldDest = old.destinationAccountID { affected.append(oldDest) }
         next.purchases[index] = purchase
+        next.purchases[index].createdAt = old.createdAt
+        next.purchases[index].updatedAt = now
         next.purchases[index].scheduledOccurrence = old.scheduledOccurrence
         next.purchases[index].revision = UUID()
         try next.ensureReservesBacked(for: affected)
@@ -786,6 +854,21 @@ public struct Ledger: Codable, Sendable, Equatable {
     package mutating func clearTransactions() {
         retiredIDs.formUnion(purchases.map(\.id))
         purchases.removeAll()
+        if !balanceAdjustments.isEmpty {
+            var deltaByAccount: [UUID: Int128] = [:]
+            for adjustment in balanceAdjustments {
+                deltaByAccount[adjustment.accountID, default: 0] += Int128(adjustment.deltaCents)
+            }
+            for index in accounts.indices {
+                guard let delta = deltaByAccount[accounts[index].id], delta != 0 else { continue }
+                let folded = Int128(accounts[index].openingBalance) + delta
+                let clamped = max(Int128(-moneyLimit), min(Int128(moneyLimit), folded))
+                accounts[index].openingBalance = Int64(clamped)
+                accounts[index].revision = UUID()
+            }
+            retiredIDs.formUnion(balanceAdjustments.map(\.id))
+            balanceAdjustments.removeAll()
+        }
         var preservedGoals: [SavingsGoal] = []
         for var goal in savingsGoals {
             retiredIDs.formUnion(goal.events.map(\.id))
@@ -818,13 +901,14 @@ public struct Ledger: Codable, Sendable, Equatable {
         self = next
     }
 
-    package mutating func record(_ payment: Repayment, for id: UUID, settleShare: Bool = false) throws {
+    package mutating func record(_ payment: Repayment, for id: UUID, settleShare: Bool = false, now: Date = .now) throws {
         let index = try index(of: id)
         if let existing = purchases[index].repayments.first(where: { $0.id == payment.id }) {
             guard existing == payment else { throw LedgerError.duplicatePayment }
             if settleShare, let shareIndex = purchases[index].shares.firstIndex(where: { $0.id == payment.shareID }),
                !purchases[index].shares[shareIndex].isSettled {
                 purchases[index].shares[shareIndex].isSettled = true
+                purchases[index].updatedAt = now
                 purchases[index].revision = UUID()
             }
             return
@@ -834,19 +918,21 @@ public struct Ledger: Codable, Sendable, Equatable {
         if settleShare, let shareIndex = purchases[index].shares.firstIndex(where: { $0.id == payment.shareID }) {
             purchases[index].shares[shareIndex].isSettled = true
         }
+        purchases[index].updatedAt = now
         purchases[index].revision = UUID()
     }
 
-    package mutating func setSettled(_ settled: Bool, for shareID: UUID, in purchaseID: UUID) throws {
+    package mutating func setSettled(_ settled: Bool, for shareID: UUID, in purchaseID: UUID, now: Date = .now) throws {
         let index = try index(of: purchaseID)
         guard let shareIndex = purchases[index].shares.firstIndex(where: { $0.id == shareID }) else {
             throw LedgerError.invalid("This friend share no longer exists on the purchase.")
         }
         purchases[index].shares[shareIndex].isSettled = settled
+        purchases[index].updatedAt = now
         purchases[index].revision = UUID()
     }
 
-    package mutating func undo(repaymentID: UUID, for id: UUID) throws {
+    package mutating func undo(repaymentID: UUID, for id: UUID, now: Date = .now) throws {
         var next = self
         let index = try next.index(of: id)
         guard let row = next.purchases[index].repayments.firstIndex(where: { $0.id == repaymentID }) else {
@@ -857,6 +943,7 @@ public struct Ledger: Codable, Sendable, Equatable {
             next.purchases[index].shares[shareIndex].isSettled = false
         }
         next.retiredIDs.insert(repaymentID)
+        next.purchases[index].updatedAt = now
         next.purchases[index].revision = UUID()
         try next.ensureReservesBacked(for: [removed.accountID])
         self = next
@@ -1137,7 +1224,8 @@ extension Ledger {
         var purchase = Purchase(
             kind: schedule.kind, title: schedule.title, category: schedule.category, accountID: schedule.accountID,
             destinationAccountID: schedule.destinationAccountID, total: amount, date: date,
-            exchangeRate: credit.map { Double($0) / Double(amount) }, destinationTotal: credit
+            exchangeRate: credit.map { Double($0) / Double(amount) }, destinationTotal: credit,
+            createdAt: .now, updatedAt: .now
         )
         purchase.scheduledOccurrence = occurrence
         try schedules[index].advance(key: key, posted: true, calendar: calendar)
@@ -1616,7 +1704,9 @@ extension Ledger {
                 accountID: allocation.accountID,
                 destinationAccountID: destinationAccountID,
                 total: allocation.reservedCents,
-                date: date
+                date: date,
+                createdAt: .now,
+                updatedAt: .now
             )
             next.purchases.append(transfer)
             createdTransfers.append(transfer)

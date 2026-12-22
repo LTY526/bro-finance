@@ -22,8 +22,8 @@ public extension LedgerSession {
         try commit { try $0.setAccountTransferAsExpense(enabled, category: category, id: id) }
     }
 
-    func syncLoanBalance(accountID: UUID, targetRemainingPrincipal: Int64, asOf date: Date = .now) throws {
-        try commit { try $0.syncLoanBalance(accountID: accountID, targetRemainingPrincipal: targetRemainingPrincipal, asOf: date) }
+    func syncLoanBalance(accountID: UUID, targetRemainingPrincipal: Int64, asOf date: Date = .now, now: Date = .now) throws {
+        try commit { try $0.syncLoanBalance(accountID: accountID, targetRemainingPrincipal: targetRemainingPrincipal, asOf: date, now: now) }
     }
 
     func updateLoanRate(accountID: UUID, newRate: Double, effectiveDate: Date = .now, note: String? = nil) throws {

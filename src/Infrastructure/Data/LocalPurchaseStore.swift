@@ -18,8 +18,8 @@ public enum LedgerFileError: LocalizedError, Equatable {
 
 public final class LocalPurchaseStore: PurchaseStore {
     private struct Document: Codable {
-        static let currentVersion = 2
-        static let supportedVersions = 1...2
+        static let currentVersion = 3
+        static let supportedVersions = 1...3
 
         let version: Int
         let ledger: Ledger
@@ -41,9 +41,28 @@ public final class LocalPurchaseStore: PurchaseStore {
 
     private let url: URL
     private var lastRead: Data?
+    private var lastReadVersion: Int?
 
     public init(url: URL) {
         self.url = url
+    }
+
+    /// Permanent pre-v3 raw copy sibling URL (e.g. `ledger.pre-v3.json` beside `ledger.json`).
+    public var preV3BackupURL: URL {
+        let stem = url.deletingPathExtension().lastPathComponent
+        return url.deletingLastPathComponent().appendingPathComponent("\(stem).pre-v3.json")
+    }
+
+    public static func decodeDocument(_ data: Data) throws -> (ledger: Ledger, version: Int) {
+        do {
+            let document = try JSONDecoder().decode(Document.self, from: data)
+            try document.ledger.validate()
+            return (document.ledger, document.version)
+        } catch let error as LedgerFileError {
+            throw error
+        } catch is DecodingError {
+            throw LedgerFileError.unreadable
+        }
     }
 
     private func contents() throws -> Data? {
@@ -57,16 +76,13 @@ public final class LocalPurchaseStore: PurchaseStore {
     public func load() throws -> Ledger {
         guard let data = try contents() else {
             lastRead = nil
+            lastReadVersion = nil
             return Ledger()
         }
-        do {
-            let ledger = try JSONDecoder().decode(Document.self, from: data).ledger
-            try ledger.validate()
-            lastRead = data
-            return ledger
-        } catch is DecodingError {
-            throw LedgerFileError.unreadable
-        }
+        let decoded = try Self.decodeDocument(data)
+        lastRead = data
+        lastReadVersion = decoded.version
+        return decoded.ledger
     }
 
     public func save(_ ledger: Ledger) throws {
@@ -78,7 +94,14 @@ public final class LocalPurchaseStore: PurchaseStore {
         #if os(iOS) && !targetEnvironment(simulator)
         options.insert(.completeFileProtection)
         #endif
+        if let sourceVersion = lastReadVersion,
+           sourceVersion <= 2,
+           let previousBytes = lastRead,
+           !FileManager.default.fileExists(atPath: preV3BackupURL.path) {
+            try previousBytes.write(to: preV3BackupURL, options: options)
+        }
         try data.write(to: url, options: options)
         lastRead = data
+        lastReadVersion = Document.currentVersion
     }
 }

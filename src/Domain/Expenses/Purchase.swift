@@ -70,6 +70,8 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
     public var exchangeRate: Double?
     public var destinationTotal: Int64?
     public var receipts: [ReceiptAttachment]
+    public var createdAt: Date?
+    public var updatedAt: Date?
     // Identifies the original due day even after the posted date or amount is edited.
     var scheduledOccurrence: String?
     var revision: UUID?
@@ -78,7 +80,7 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
         case id, kind, title, category, tags, accountID, destinationAccountID
         case total, date, shares, splitMethod, repayments
         case originalCurrency, originalTotal, exchangeRate, destinationTotal
-        case receipts, scheduledOccurrence, revision
+        case receipts, createdAt, updatedAt, scheduledOccurrence, revision
     }
 
     public init(id: UUID = UUID(), kind: Kind = .expense, title: String, category: String,
@@ -86,7 +88,7 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
                 shares: [Share] = [], splitMethod: SplitMethod? = nil, repayments: [Repayment] = [],
                 originalCurrency: String? = nil, originalTotal: Int64? = nil,
                 exchangeRate: Double? = nil, destinationTotal: Int64? = nil, tags: [String] = [],
-                receipts: [ReceiptAttachment] = []) {
+                receipts: [ReceiptAttachment] = [], createdAt: Date? = nil, updatedAt: Date? = nil) {
         self.id = id
         self.kind = kind
         self.title = title
@@ -104,6 +106,8 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
         self.exchangeRate = exchangeRate
         self.destinationTotal = destinationTotal
         self.receipts = receipts
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -125,6 +129,8 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
         exchangeRate = try container.decodeIfPresent(Double.self, forKey: .exchangeRate)
         destinationTotal = try container.decodeIfPresent(Int64.self, forKey: .destinationTotal)
         receipts = try container.decodeIfPresent([ReceiptAttachment].self, forKey: .receipts) ?? []
+        createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
+        updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt)
         scheduledOccurrence = try container.decodeIfPresent(String.self, forKey: .scheduledOccurrence)
         revision = try container.decodeIfPresent(UUID.self, forKey: .revision)
     }
@@ -217,6 +223,12 @@ public struct Purchase: Identifiable, Codable, Sendable, Equatable {
         }
         guard !title.trimmed.isEmpty, !category.trimmed.isEmpty, date.timeIntervalSinceReferenceDate.isFinite else {
             throw LedgerError.invalid("Enter a title, category and valid purchase date.")
+        }
+        if let createdAt, !createdAt.timeIntervalSinceReferenceDate.isFinite {
+            throw LedgerError.invalid("Enter a valid creation timestamp.")
+        }
+        if let updatedAt, !updatedAt.timeIntervalSinceReferenceDate.isFinite {
+            throw LedgerError.invalid("Enter a valid modification timestamp.")
         }
         guard tags == Self.normalizeTags(tags) else {
             throw LedgerError.invalid("Use distinct, nonempty tags of up to 32 characters without a leading #.")

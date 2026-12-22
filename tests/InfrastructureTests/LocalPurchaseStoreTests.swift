@@ -105,42 +105,61 @@ private func withFile(_ test: (URL) throws -> Void) throws {
 
 @Test func futureSchemaDoesNotNeedCurrentFields() throws {
     try withFile { url in
-        let bytes = Data(#"{"version":3,"futureTransactions":[]}"#.utf8)
+        let bytes = Data(#"{"version":4,"futureTransactions":[]}"#.utf8)
         try bytes.write(to: url)
         let store = LocalPurchaseStore(url: url)
-        #expect(throws: LedgerFileError.unsupportedVersion(3)) { try store.load() }
+        #expect(throws: LedgerFileError.unsupportedVersion(4)) { try store.load() }
         #expect(throws: LedgerFileError.changed) { try store.save(Ledger()) }
         #expect(try Data(contentsOf: url) == bytes)
     }
 }
 
-@Test func versionOneLedgerFileUpgradesCleanlyToVersionTwoOnSave() throws {
-    try withFile { url in
-        struct LegacyDocument: Encodable {
-            let version: Int
-            let ledger: Ledger
+@Test func versionOneAndTwoLedgerFilesUpgradeCleanlyToVersionThreeAndPreservePreV3Copy() throws {
+    for legacyVersion in [1, 2] {
+        try withFile { url in
+            struct LegacyDocument: Encodable {
+                let version: Int
+                let ledger: Ledger
+            }
+            let bank = Account(name: "Bank", kind: .bank, openingBalance: 10_000)
+            let seed = Ledger(accounts: [bank])
+            let legacyBytes = try JSONEncoder().encode(LegacyDocument(version: legacyVersion, ledger: seed))
+            try legacyBytes.write(to: url)
+
+            let store = LocalPurchaseStore(url: url)
+            let loaded = try store.load()
+            #expect(loaded == seed)
+            #expect(!FileManager.default.fileExists(atPath: store.preV3BackupURL.path))
+
+            let session = try LedgerSession(store: LocalPurchaseStore(url: url))
+            try session.savePurchase(Purchase(
+                title: "Coffee",
+                category: "Food",
+                accountID: bank.id,
+                total: 450,
+                date: Date(timeIntervalSince1970: 1_765_000_000)
+            ))
+
+            let savedJSON = String(decoding: try Data(contentsOf: url), as: UTF8.self)
+            #expect(savedJSON.contains("\"version\":3"))
+            #expect(try LocalPurchaseStore(url: url).load().purchases.count == 1)
+
+            // Permanent pre-v3 copy holds exact untouched legacy bytes and decodes cleanly.
+            let backupBytes = try Data(contentsOf: store.preV3BackupURL)
+            #expect(backupBytes == legacyBytes)
+            let decodedBackup = try LocalPurchaseStore.decodeDocument(backupBytes)
+            #expect(decodedBackup.version == legacyVersion)
+            #expect(decodedBackup.ledger == seed)
         }
-        let bank = Account(name: "Bank", kind: .bank, openingBalance: 10_000)
-        let seed = Ledger(accounts: [bank])
-        let v1Bytes = try JSONEncoder().encode(LegacyDocument(version: 1, ledger: seed))
-        try v1Bytes.write(to: url)
+    }
+}
 
+@Test func freshInstallDoesNotWritePreV3BackupCopy() throws {
+    try withFile { url in
         let store = LocalPurchaseStore(url: url)
-        let loaded = try store.load()
-        #expect(loaded == seed)
-
-        let session = try LedgerSession(store: LocalPurchaseStore(url: url))
-        try session.savePurchase(Purchase(
-            title: "Coffee",
-            category: "Food",
-            accountID: bank.id,
-            total: 450,
-            date: Date(timeIntervalSince1970: 1_765_000_000)
-        ))
-
-        let savedJSON = String(decoding: try Data(contentsOf: url), as: UTF8.self)
-        #expect(savedJSON.contains("\"version\":2"))
-        #expect(try LocalPurchaseStore(url: url).load().purchases.count == 1)
+        let session = try LedgerSession(store: store, initial: Ledger(accounts: [Account(name: "Cash", kind: .cash)]))
+        try session.saveAccount(Account(name: "Bank", kind: .bank))
+        #expect(!FileManager.default.fileExists(atPath: store.preV3BackupURL.path))
     }
 }
 
