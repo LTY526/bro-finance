@@ -326,3 +326,20 @@ import Testing
     #expect(last?.availableValue == summary.available)
     #expect(last?.secondaryValue == summary.debt)
 }
+
+@Test func loanBalanceAdjustmentsAppearInAccountActivityAndSearch() {
+    let loan = Account(name: "Mortgage", kind: .loan, openingBalance: -10_000_000, currencyCode: "MYR")
+    let syncDate = Date(timeIntervalSince1970: 1_766_000_000)
+    let adj = BalanceAdjustment(accountID: loan.id, date: syncDate, deltaCents: 25_000, reason: .loanSync, note: "Bank statement")
+    let ledger = Ledger(accounts: [loan], currencyCode: "MYR", balanceAdjustments: [adj])
+
+    let entries = AccountActivity.history(for: loan.id, in: ledger)
+    #expect(entries.count == 1)
+    #expect(entries[0].id == .adjustment(adj.id))
+    #expect(entries[0].isAdjustment == true)
+    #expect(entries[0].purchaseID == nil)
+    #expect(entries[0].amount == 25_000)
+    #expect(entries[0].description == "Bank statement")
+    #expect(AccountActivity.history(for: loan.id, in: ledger, search: "adjustment").count == 1)
+    #expect(AccountActivity.history(for: loan.id, in: ledger, search: "sync").count == 1)
+}

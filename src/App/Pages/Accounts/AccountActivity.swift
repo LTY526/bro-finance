@@ -10,11 +10,13 @@ struct AccountActivity: Identifiable {
         case transferIn(UUID)
         case repayment(UUID)
         case goalMovement(UUID)
+        case adjustment(UUID)
     }
 
     let id: ID
-    let purchaseID: UUID
+    let purchaseID: UUID?
     let goalMovement: GoalMovement?
+    let isAdjustment: Bool
     let title: String
     let category: String
     let date: Date
@@ -25,8 +27,9 @@ struct AccountActivity: Identifiable {
 
     init(
         id: ID,
-        purchaseID: UUID,
+        purchaseID: UUID?,
         goalMovement: GoalMovement? = nil,
+        isAdjustment: Bool = false,
         title: String,
         category: String,
         date: Date,
@@ -38,6 +41,7 @@ struct AccountActivity: Identifiable {
         self.id = id
         self.purchaseID = purchaseID
         self.goalMovement = goalMovement
+        self.isAdjustment = isAdjustment
         self.title = title
         self.category = category
         self.date = date
@@ -62,6 +66,7 @@ struct AccountActivity: Identifiable {
         case .transferOut, .transferIn: "transfer"
         case .repayment: "repayment"
         case .goalMovement: "savings goal pot reserve release top up withdraw"
+        case .adjustment: "adjustment balance sync loan"
         }
     }
 
@@ -152,6 +157,21 @@ struct AccountActivity: Identifiable {
                 currencyCode: movement.currencyCode,
                 description: desc,
                 accountNames: [movement.accountName, movement.goalName]
+            ))
+        }
+
+        for adjustment in ledger.balanceAdjustments where adjustment.accountID == accountID {
+            entries.append(Self(
+                id: .adjustment(adjustment.id),
+                purchaseID: nil,
+                isAdjustment: true,
+                title: "Loan balance sync",
+                category: "Adjustment",
+                date: adjustment.date,
+                amount: adjustment.deltaCents,
+                currencyCode: accountCurrency,
+                description: adjustment.note ?? "Synced balance to bank statement",
+                accountNames: [accountName(accountID)]
             ))
         }
 

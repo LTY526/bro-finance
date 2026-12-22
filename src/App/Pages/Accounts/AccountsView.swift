@@ -875,10 +875,20 @@ private struct AccountHistoryView: View {
                     }
                 }
             }
-        } else {
+        } else if entry.isAdjustment {
+            let formattedAmount = MoneyInput.display(entry.amount, currency: entry.currencyCode)
+            TransactionRow(
+                title: Text(entry.title),
+                subtitle: Text(entry.subtitle(showDate: false)),
+                amount: privacy.amountText(entry.amount > 0 ? "+\(formattedAmount)" : formattedAmount),
+                systemImage: "arrow.triangle.2.circlepath"
+            )
+            .registryTone(.neutral)
+            .accessibilityIdentifier("account.entry.\(index)")
+        } else if let purchaseID = entry.purchaseID {
             let formattedAmount = MoneyInput.display(entry.amount, currency: entry.currencyCode)
             NavigationLink {
-                PurchaseDetailView(purchaseID: entry.purchaseID)
+                PurchaseDetailView(purchaseID: purchaseID)
             } label: {
                 TransactionRow(
                     title: Text(entry.title),

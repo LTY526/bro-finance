@@ -44,6 +44,8 @@ struct PurchaseDetailView: View {
 
                     metadataCard(purchase: purchase)
 
+                    historySection(purchase: purchase)
+
                     deleteTransactionCard(purchase: purchase)
                 }
                 .padding(.horizontal, EditorialLayoutMetrics.screenHorizontalPadding)
@@ -268,6 +270,93 @@ struct PurchaseDetailView: View {
                 .background(Color.financeCard, in: Capsule())
                 .overlay(Capsule().stroke(Color.financeAccent.opacity(0.28), lineWidth: 1))
                 .accessibilityLabel("Originally \(privacy.accessibilityAmount(rawOriginal))\(rateSuffix)")
+        } else if currency != model.currencyCode {
+            let historicalBase = model.ledger.convert(
+                purchase.total, from: currency, to: model.currencyCode, on: purchase.date,
+                purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal
+            )
+            let liveBase = model.ledger.convert(purchase.total, from: currency, to: model.currencyCode)
+            let rawHist = model.money(historicalBase)
+            let rawLive = model.money(liveBase)
+            let text: String = {
+                if model.ledger.historicalFXMode == .transactionDate, historicalBase != liveBase {
+                    return "≈ \(privacy.mask(rawHist)) on date · Today \(privacy.mask(rawLive))"
+                }
+                return "≈ \(privacy.mask(rawHist))"
+            }()
+            let a11y: String = {
+                if model.ledger.historicalFXMode == .transactionDate, historicalBase != liveBase {
+                    return "Approximately \(privacy.accessibilityAmount(rawHist)) on date, today \(privacy.accessibilityAmount(rawLive))"
+                }
+                return "Approximately \(privacy.accessibilityAmount(rawHist))"
+            }()
+            Text(text)
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(Color.financeAccent)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 5)
+                .background(Color.financeCard, in: Capsule())
+                .overlay(Capsule().stroke(Color.financeAccent.opacity(0.28), lineWidth: 1))
+                .accessibilityLabel(a11y)
+                .accessibilityIdentifier("detail.fxReference")
+        }
+    }
+
+    @ViewBuilder
+    private func historySection(purchase: Purchase) -> some View {
+        let auditEntries = model.auditLog?.readEntries(limit: 20, entityID: purchase.id) ?? []
+        if !auditEntries.isEmpty || purchase.createdAt != nil || purchase.updatedAt != nil {
+            DisclosureGroup {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let created = purchase.createdAt {
+                        Text("Recorded \(created.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let updated = purchase.updatedAt, updated != purchase.createdAt {
+                        Text("Last edited \(updated.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(auditEntries) { entry in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text(entry.action.displayName)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color.financeAccent)
+                                Spacer(minLength: 8)
+                                Text(entry.timestamp.formatted(date: .abbreviated, time: .shortened))
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                            Text(entry.displayedSummary(hideBalances: privacy.hideBalances))
+                                .font(.caption)
+                                .foregroundStyle(.primary)
+                        }
+                        .padding(.top, 2)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 8)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "clock.arrow.trianglehead.counterclockwise.rotate.90")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text("Change History")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                    if !auditEntries.isEmpty {
+                        Text("\(auditEntries.count)")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .registrySurface()
+            .accessibilityIdentifier("detail.history")
         }
     }
 
@@ -422,6 +511,7 @@ struct PurchaseDetailView: View {
 
     private func hasFXDetails(for purchase: Purchase, currency: String) -> Bool {
         if purchase.originalTotal != nil && purchase.originalCurrency != nil { return true }
+        if currency != model.currencyCode { return true }
         if purchase.kind == .transfer,
            let destination = purchase.destinationAccountID,
            purchase.destinationTotal != nil,

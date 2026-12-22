@@ -591,12 +591,12 @@ struct LoanBalanceSyncSheet: View {
                         }
                         .padding(.horizontal, 16)
 
-                        Text("Current tracked balance: \(privacy.mask(formattedTracked)). Syncing adjusts the loan’s opening balance so your tracked principal matches your banking app exactly.")
+                        Text("Current tracked balance: \(privacy.mask(formattedTracked)). Syncing posts a dated balance adjustment so your tracked principal matches your banking app without altering earlier history.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 24)
-                            .accessibilityLabel("Current tracked balance: \(privacy.accessibilityAmount(formattedTracked)). Syncing adjusts the loan’s opening balance so your tracked principal matches your banking app exactly.")
+                            .accessibilityLabel("Current tracked balance: \(privacy.accessibilityAmount(formattedTracked)). Syncing posts a dated balance adjustment so your tracked principal matches your banking app without altering earlier history.")
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.bottom, 16)

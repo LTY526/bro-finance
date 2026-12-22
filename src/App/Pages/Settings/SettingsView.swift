@@ -177,6 +177,7 @@ private struct CurrencySettingsView: View {
     ]
 
     @Environment(AppModel.self) private var model
+    @Environment(FXSyncSettings.self) private var fxSync
     @State private var editingCurrency: EditingCurrency?
     @State private var errorMessage: String?
 
@@ -184,6 +185,7 @@ private struct CurrencySettingsView: View {
         let foreignInUse = foreignAccountCurrencies
         let inUseSet = Set(foreignInUse)
         let displayed = orderedForeignCurrencies(inUse: foreignInUse)
+        let hasSyncedHistory = model.ledger.exchangeRateHistory.contains { $0.source == .auto }
 
         List {
             Section {
@@ -199,15 +201,71 @@ private struct CurrencySettingsView: View {
                     }
                 }
                 .accessibilityIdentifier("settings.baseCurrency")
+
+                Picker("Past reports", selection: Binding(
+                    get: { model.ledger.historicalFXMode },
+                    set: { mode in
+                        do { try model.setHistoricalFXMode(mode) }
+                        catch { errorMessage = error.localizedDescription }
+                    }
+                )) {
+                    Text("Transaction date rate").tag(HistoricalFXMode.transactionDate)
+                    Text("Current rate").tag(HistoricalFXMode.currentRate)
+                }
+                .accessibilityIdentifier("settings.fxMode")
             } footer: {
-                Text("Used for Home summaries and Net Worth. Individual accounts can use any currency.")
+                Text(model.ledger.historicalFXMode == .transactionDate
+                    ? "Past Home totals, Insights and Budgets stay frozen at each transaction’s date rate. Live account balances and Net Worth always use today’s rate."
+                    : "Past reports recalculate using today’s live rates. Individual account transactions always keep their original currency.")
+            }
+            .listRowBackground(Color.financeCard)
+
+            Section {
+                Picker("Auto-update rates", selection: Bindable(fxSync).frequency) {
+                    ForEach(FXAutoSyncFrequency.allCases) { option in
+                        Text(option.displayName).tag(option)
+                    }
+                }
+                .accessibilityIdentifier("settings.fxAutoSync")
+
+                Button {
+                    Task { await fxSync.syncNow(into: model) }
+                } label: {
+                    HStack {
+                        Text(fxSync.isSyncing ? "Updating rates…" : "Update now")
+                        Spacer()
+                        if fxSync.isSyncing {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                                .foregroundStyle(Color.financeAccent)
+                        }
+                    }
+                }
+                .disabled(fxSync.isSyncing)
+                .accessibilityIdentifier("settings.fxUpdateNow")
+            } header: {
+                Text("Live Rate Updates")
+            } footer: {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let error = fxSync.lastSyncError {
+                        Text(error)
+                            .foregroundStyle(.red)
+                    }
+                    if let syncedAt = fxSync.lastSyncedAt {
+                        Text("Last updated \(syncedAt.formatted(date: .abbreviated, time: .shortened)) via Frankfurter (free, no API key, currency codes only). Pinned custom rates stay untouched.")
+                    } else {
+                        Text("Fetches public exchange rates from Frankfurter (free, no API key, currency codes only). Manually customized rates stay pinned until you reset them.")
+                    }
+                }
             }
             .listRowBackground(Color.financeCard)
 
             Section {
                 ForEach(displayed, id: \.self) { code in
                     let rate = model.ledger.rate(from: code, to: model.currencyCode)
-                    let isCustom = model.ledger.exchangeRates[code] != nil
+                    let isPinned = model.ledger.pinnedExchangeRateCurrencies.contains(code)
+                    let isLive = !isPinned && hasSyncedHistory && model.ledger.exchangeRates[code] != nil
                     let isInUse = inUseSet.contains(code)
                     Button {
                         editingCurrency = EditingCurrency(id: code)
@@ -217,9 +275,9 @@ private struct CurrencySettingsView: View {
                                 Text(code)
                                     .font(.body.weight(.semibold))
                                     .foregroundStyle(.primary)
-                                Text(statusLabel(inUse: isInUse, custom: isCustom))
+                                Text(statusLabel(inUse: isInUse, pinned: isPinned, live: isLive))
                                     .font(.caption)
-                                    .foregroundStyle(isCustom ? Color.financeAccent : .secondary)
+                                    .foregroundStyle(isPinned ? Color.financeAccent : .secondary)
                             }
                             Spacer(minLength: 8)
                             Text("1 \(code) = \(RateFormat.display(rate)) \(model.currencyCode)")
@@ -235,7 +293,7 @@ private struct CurrencySettingsView: View {
             } header: {
                 Text("Exchange rates")
             } footer: {
-                Text("Tap any currency to set a custom rate relative to \(model.currencyCode).")
+                Text("Tap any currency to pin a custom rate relative to \(model.currencyCode). Pinned rates are preserved during auto-updates.")
             }
             .listRowBackground(Color.financeCard)
         }
@@ -285,12 +343,14 @@ private struct CurrencySettingsView: View {
         return result
     }
 
-    private func statusLabel(inUse: Bool, custom: Bool) -> String {
-        switch (inUse, custom) {
-        case (true, true): "In use · Custom"
-        case (true, false): "In use"
-        case (false, true): "Custom"
-        case (false, false): "Default"
+    private func statusLabel(inUse: Bool, pinned: Bool, live: Bool) -> String {
+        switch (inUse, pinned, live) {
+        case (true, true, _): "In use · Pinned"
+        case (false, true, _): "Pinned"
+        case (true, false, true): "In use · Live"
+        case (false, false, true): "Live"
+        case (true, false, false): "In use"
+        case (false, false, false): "Default"
         }
     }
 }
@@ -307,7 +367,8 @@ private struct ExchangeRateEditorSheet: View {
     private var baseCurrency: String { model.currencyCode }
     private var defaultRate: Double { Ledger.defaultRate(from: currency, to: baseCurrency) }
     private var currentRate: Double { model.ledger.rate(from: currency, to: baseCurrency) }
-    private var isCustom: Bool { model.ledger.exchangeRates[currency] != nil }
+    private var isPinned: Bool { model.ledger.pinnedExchangeRateCurrencies.contains(currency) }
+    private var hasSyncedRate: Bool { model.ledger.exchangeRateHistory.contains { $0.source == .auto } }
     private var parsedRate: Double? { RateFormat.parse(rateText) }
 
     var body: some View {
@@ -342,9 +403,9 @@ private struct ExchangeRateEditorSheet: View {
                 }
                 .listRowBackground(Color.financeCard)
 
-                if isCustom {
+                if isPinned {
                     Section {
-                        Button("Reset to default (\(RateFormat.display(defaultRate)))", role: .destructive) {
+                        Button(hasSyncedRate ? "Unpin & restore live rate" : "Reset to default (\(RateFormat.display(defaultRate)))", role: .destructive) {
                             do {
                                 try model.resetExchangeRate(for: currency)
                                 dismiss()
@@ -692,6 +753,10 @@ private struct BackupSection: View {
 
     var body: some View {
         Section {
+            NavigationLink("Auto Backups") { AutoBackupsView() }
+                .accessibilityIdentifier("settings.autoBackups")
+            NavigationLink("Audit Log") { AuditLogView() }
+                .accessibilityIdentifier("settings.auditLog")
             Button("Export Backup") {
                 let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
                 backup.exportFile(name: LedgerBackup.backupFilename()) { destinationURL in
