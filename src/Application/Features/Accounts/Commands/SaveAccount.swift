@@ -38,11 +38,19 @@ public extension LedgerSession {
         try commit { try $0.changeCurrency(code) }
     }
 
-    func setExchangeRate(_ rate: Double, for currency: String) throws {
-        try commit { try $0.setExchangeRate(rate, for: currency) }
+    func setExchangeRate(_ rate: Double, for currency: String, now: Date = .now, calendar: Calendar = .current) throws {
+        try commit { try $0.setExchangeRate(rate, for: currency, now: now, calendar: calendar) }
     }
 
     func resetExchangeRate(for currency: String) throws {
         try commit { $0.resetExchangeRate(for: currency) }
+    }
+
+    func setHistoricalFXMode(_ mode: HistoricalFXMode) throws {
+        try commit { $0.setHistoricalFXMode(mode) }
+    }
+
+    func applyFXSyncSnapshot(_ snapshot: ExchangeRateSnapshot) throws {
+        try commit { $0.applyFXSyncSnapshot(snapshot) }
     }
 }

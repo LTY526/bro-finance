@@ -184,8 +184,12 @@ public struct LedgerBackup: Codable, Sendable {
         guard let backup = try? decoder.decode(Self.self, from: data) else {
             throw LedgerBackupError.unreadable
         }
-        try validate(backup.ledger)
-        return backup.ledger
+        var ledger = backup.ledger
+        if backup.schemaVersion <= 2 {
+            ledger.migrateFromLegacyV2IfNeeded(sourceVersion: backup.schemaVersion)
+        }
+        try validate(ledger)
+        return ledger
     }
 
     // MARK: - ZIP Bundle Export

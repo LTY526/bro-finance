@@ -53,7 +53,10 @@ public extension Ledger {
                 return false
             }
             if filter.minAmount != nil || filter.maxAmount != nil {
-                let amount = convert(item.total, from: currency(for: item.accountID), to: currencyCode)
+                let amount = convert(
+                    item.total, from: currency(for: item.accountID), to: currencyCode, on: item.date,
+                    purchaseTotal: item.total, originalCurrency: item.originalCurrency, originalTotal: item.originalTotal, calendar: calendar
+                )
                 if let min = filter.minAmount, amount < min { return false }
                 if let max = filter.maxAmount, amount > max { return false }
             }

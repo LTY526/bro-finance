@@ -812,7 +812,7 @@ public enum MoneyManagerImporter {
         }
 
         let accounts = accountOrder.compactMap { accountByUID[$0] }
-        let ledger = Ledger(
+        var ledger = Ledger(
             accounts: accounts,
             purchases: purchases,
             schedules: schedules,
@@ -821,6 +821,9 @@ public enum MoneyManagerImporter {
             categories: categoryGroups,
             monthStartDay: 1
         )
+        if !exchangeRates.isEmpty || accounts.contains(where: { $0.currencyCode != baseCurrency }) {
+            ledger.migrateFromLegacyV2IfNeeded(sourceVersion: 2)
+        }
         do {
             try ledger.validate()
         } catch {

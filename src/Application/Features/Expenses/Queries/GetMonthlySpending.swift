@@ -70,13 +70,25 @@ public extension Ledger {
             let sourceCurrency = currency(for: purchase.accountID)
             switch purchase.kind {
             case .expense:
-                paid += Int128(convert(purchase.total, from: sourceCurrency, to: currencyCode))
-                spent += Int128(convert(purchase.netCost, from: sourceCurrency, to: currencyCode))
+                paid += Int128(convert(
+                    purchase.total, from: sourceCurrency, to: currencyCode, on: purchase.date,
+                    purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal
+                ))
+                spent += Int128(convert(
+                    purchase.netCost, from: sourceCurrency, to: currencyCode, on: purchase.date,
+                    purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal
+                ))
                 if purchase.repaymentSurplus > 0 {
-                    income += Int128(convert(purchase.repaymentSurplus, from: sourceCurrency, to: currencyCode))
+                    income += Int128(convert(
+                        purchase.repaymentSurplus, from: sourceCurrency, to: currencyCode, on: purchase.date,
+                        purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal
+                    ))
                 }
             case .income:
-                income += Int128(convert(purchase.total, from: sourceCurrency, to: currencyCode))
+                income += Int128(convert(
+                    purchase.total, from: sourceCurrency, to: currencyCode, on: purchase.date,
+                    purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal
+                ))
             case .transfer:
                 switch transferAccountingEffect(for: purchase) {
                 case .neutral:

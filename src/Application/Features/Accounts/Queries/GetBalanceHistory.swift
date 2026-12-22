@@ -491,7 +491,10 @@ public extension Ledger {
                 if scopedIDs.contains(purchase.accountID),
                    let idx = intervalIndex(containing: purchase.date, in: intervals) {
                     let amount = isCombined
-                        ? convert(purchase.total, from: currency(for: purchase.accountID), to: seriesCurrency)
+                        ? convert(
+                            purchase.total, from: currency(for: purchase.accountID), to: seriesCurrency, on: purchase.date,
+                            purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal, calendar: calendar
+                        )
                         : purchase.total
                     flowBuckets[idx].outflows += Int128(amount)
                     let parent = parentCategoryName(purchase.category)
@@ -502,7 +505,7 @@ public extension Ledger {
                     if let idx = intervalIndex(containing: payment.date, in: intervals) {
                         let credited = payment.creditedAmount ?? payment.amount
                         let amount = isCombined
-                            ? convert(credited, from: currency(for: payment.accountID), to: seriesCurrency)
+                            ? convert(credited, from: currency(for: payment.accountID), to: seriesCurrency, on: payment.date, calendar: calendar)
                             : credited
                         flowBuckets[idx].inflows += Int128(amount)
                         flowBuckets[idx].appendPurchase(purchase)
@@ -512,7 +515,10 @@ public extension Ledger {
                 if scopedIDs.contains(purchase.accountID),
                    let idx = intervalIndex(containing: purchase.date, in: intervals) {
                     let amount = isCombined
-                        ? convert(purchase.total, from: currency(for: purchase.accountID), to: seriesCurrency)
+                        ? convert(
+                            purchase.total, from: currency(for: purchase.accountID), to: seriesCurrency, on: purchase.date,
+                            purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal, calendar: calendar
+                        )
                         : purchase.total
                     flowBuckets[idx].inflows += Int128(amount)
                     let parent = parentCategoryName(purchase.category)
@@ -528,12 +534,12 @@ public extension Ledger {
                         // Internal transfer between visible accounts nets to 0 in combined cash flow.
                         flowBuckets[idx].appendPurchase(purchase)
                     } else if sourceInScope {
-                        let amount = convert(purchase.total, from: currency(for: purchase.accountID), to: seriesCurrency)
+                        let amount = convert(purchase.total, from: currency(for: purchase.accountID), to: seriesCurrency, on: purchase.date, calendar: calendar)
                         flowBuckets[idx].outflows += Int128(amount)
                         flowBuckets[idx].appendPurchase(purchase)
                     } else if destInScope, let destID = purchase.destinationAccountID {
                         let credited = purchase.destinationTotal ?? purchase.total
-                        let amount = convert(credited, from: currency(for: destID), to: seriesCurrency)
+                        let amount = convert(credited, from: currency(for: destID), to: seriesCurrency, on: purchase.date, calendar: calendar)
                         flowBuckets[idx].inflows += Int128(amount)
                         flowBuckets[idx].appendPurchase(purchase)
                     }
@@ -596,14 +602,22 @@ public extension Ledger {
                 var availSum: Int128 = 0
                 var debtSum: Int128 = 0
 
+                let useLiveRate = index >= currentPeriodIndex
+                let periodValuationDate = min(interval.end.addingTimeInterval(-1), now)
                 for account in scopedAccounts {
                     let bal = Int64(clamping: runningBalance[account.id, default: 0])
                     let res = reservedForAccount(account.id)
-                    let baseBal = convert(bal, from: account.currencyCode, to: seriesCurrency)
-                    let baseRes = convert(res, from: account.currencyCode, to: seriesCurrency)
+                    let baseBal = useLiveRate
+                        ? convert(bal, from: account.currencyCode, to: seriesCurrency)
+                        : convert(bal, from: account.currencyCode, to: seriesCurrency, on: periodValuationDate, calendar: calendar)
+                    let baseRes = useLiveRate
+                        ? convert(res, from: account.currencyCode, to: seriesCurrency)
+                        : convert(res, from: account.currencyCode, to: seriesCurrency, on: periodValuationDate, calendar: calendar)
                     let baseAvail = Int64(clamping: Int128(baseBal) - Int128(baseRes))
                     let owed: Int64 = account.kind.isLiability && bal < 0 ? Int64(clamping: bal.magnitude) : 0
-                    let baseOwed = convert(owed, from: account.currencyCode, to: seriesCurrency)
+                    let baseOwed = useLiveRate
+                        ? convert(owed, from: account.currencyCode, to: seriesCurrency)
+                        : convert(owed, from: account.currencyCode, to: seriesCurrency, on: periodValuationDate, calendar: calendar)
 
                     netSum += Int128(baseBal)
                     if account.kind.isLiquid {

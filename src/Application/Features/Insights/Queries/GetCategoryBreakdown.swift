@@ -61,7 +61,10 @@ extension Ledger {
         guard summary.spent > 0 else { return [] }
         let entries = summary.purchases.compactMap { purchase -> BreakdownEntry? in
             if purchase.kind == .expense {
-                let cost = convert(purchase.netCost, from: currency(for: purchase.accountID), to: currencyCode)
+                let cost = convert(
+                    purchase.netCost, from: currency(for: purchase.accountID), to: currencyCode, on: purchase.date,
+                    purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal
+                )
                 guard cost > 0 else { return nil }
                 let parent = String(purchase.category.prefix { $0 != "/" })
                 return BreakdownEntry(purchase: purchase, parent: parent, fullCategory: purchase.category, amount: cost)
@@ -83,7 +86,10 @@ extension Ledger {
             let sourceCurrency = currency(for: purchase.accountID)
             switch purchase.kind {
             case .income:
-                let base = convert(purchase.total, from: sourceCurrency, to: currencyCode)
+                let base = convert(
+                    purchase.total, from: sourceCurrency, to: currencyCode, on: purchase.date,
+                    purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal
+                )
                 guard base > 0 else { return nil }
                 let parent = String(purchase.category.prefix { $0 != "/" })
                 return BreakdownEntry(purchase: purchase, parent: parent, fullCategory: purchase.category, amount: base)
@@ -97,7 +103,10 @@ extension Ledger {
                 return BreakdownEntry(purchase: purchase, parent: parent, fullCategory: category, amount: baseAmount)
             case .expense:
                 guard purchase.repaymentSurplus > 0 else { return nil }
-                let base = convert(purchase.repaymentSurplus, from: sourceCurrency, to: currencyCode)
+                let base = convert(
+                    purchase.repaymentSurplus, from: sourceCurrency, to: currencyCode, on: purchase.date,
+                    purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal
+                )
                 guard base > 0 else { return nil }
                 return BreakdownEntry(
                     purchase: purchase,

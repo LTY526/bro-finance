@@ -319,7 +319,10 @@ private struct CategoryTransactions: View {
             } else {
                 amount = purchase.kind == .expense ? purchase.netCost : purchase.total
             }
-            let base = model.ledger.convert(amount, from: currency, to: model.currencyCode)
+            let base = model.ledger.convert(
+                amount, from: currency, to: model.currencyCode, on: purchase.date,
+                purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal
+            )
             return partial + Int128(base)
         }
         return Int64(clamping: sum)

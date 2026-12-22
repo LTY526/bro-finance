@@ -53,11 +53,15 @@ public final class LocalPurchaseStore: PurchaseStore {
         return url.deletingLastPathComponent().appendingPathComponent("\(stem).pre-v3.json")
     }
 
-    public static func decodeDocument(_ data: Data) throws -> (ledger: Ledger, version: Int) {
+    public static func decodeDocument(_ data: Data, upgradeDate: Date = .now) throws -> (ledger: Ledger, version: Int) {
         do {
             let document = try JSONDecoder().decode(Document.self, from: data)
-            try document.ledger.validate()
-            return (document.ledger, document.version)
+            var ledger = document.ledger
+            if document.version <= 2 {
+                ledger.migrateFromLegacyV2IfNeeded(sourceVersion: document.version, upgradeDate: upgradeDate)
+            }
+            try ledger.validate()
+            return (ledger, document.version)
         } catch let error as LedgerFileError {
             throw error
         } catch is DecodingError {

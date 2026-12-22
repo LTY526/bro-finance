@@ -35,6 +35,9 @@ public struct Ledger: Codable, Sendable, Equatable {
     public private(set) var purchases: [Purchase]
     public private(set) var schedules: [RecurringSchedule]
     public private(set) var exchangeRates: [String: Double]
+    public private(set) var exchangeRateHistory: [ExchangeRateSnapshot]
+    public private(set) var historicalFXMode: HistoricalFXMode
+    public private(set) var pinnedExchangeRateCurrencies: Set<String>
     public private(set) var categories: [CategoryGroupDefinition]
     public private(set) var monthStartDay: Int
     public private(set) var budgets: [Budget]
@@ -46,7 +49,7 @@ public struct Ledger: Codable, Sendable, Equatable {
     private var retiredIDs: Set<UUID> = []
 
     private enum CodingKeys: String, CodingKey {
-        case currencyCode, accounts, purchases, schedules, exchangeRates, categories, monthStartDay, budgets, savingsGoals, investmentValuations, balanceAdjustments, defaultShortcutAccountID, accountGroupOrder, retiredIDs
+        case currencyCode, accounts, purchases, schedules, exchangeRates, exchangeRateHistory, historicalFXMode, pinnedExchangeRateCurrencies, categories, monthStartDay, budgets, savingsGoals, investmentValuations, balanceAdjustments, defaultShortcutAccountID, accountGroupOrder, retiredIDs
     }
 
     public static func normalizedGroupOrder(_ order: [AccountKind]) -> [AccountKind] {
@@ -67,6 +70,9 @@ public struct Ledger: Codable, Sendable, Equatable {
         schedules: [RecurringSchedule] = [],
         currencyCode: String = "USD",
         exchangeRates: [String: Double] = [:],
+        exchangeRateHistory: [ExchangeRateSnapshot] = [],
+        historicalFXMode: HistoricalFXMode = .transactionDate,
+        pinnedExchangeRateCurrencies: Set<String> = [],
         categories: [CategoryGroupDefinition] = CategoryGroupDefinition.defaultGroups,
         monthStartDay: Int = 1,
         budgets: [Budget] = [],
@@ -81,6 +87,11 @@ public struct Ledger: Codable, Sendable, Equatable {
         self.purchases = purchases
         self.schedules = schedules
         self.exchangeRates = exchangeRates
+        self.exchangeRateHistory = ExchangeRateSnapshot.normalize(exchangeRateHistory, supportedCurrencies: Self.supportedCurrencies)
+        self.historicalFXMode = historicalFXMode
+        self.pinnedExchangeRateCurrencies = pinnedExchangeRateCurrencies.filter {
+            Self.supportedCurrencies.contains($0) && $0 != currencyCode
+        }
         self.categories = categories
         self.monthStartDay = monthStartDay
         self.budgets = budgets
@@ -93,11 +104,19 @@ public struct Ledger: Codable, Sendable, Equatable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        currencyCode = try container.decode(String.self, forKey: .currencyCode)
+        let baseCurrencyCode = try container.decode(String.self, forKey: .currencyCode)
+        currencyCode = baseCurrencyCode
         accounts = try container.decode([Account].self, forKey: .accounts)
         purchases = try container.decode([Purchase].self, forKey: .purchases)
         schedules = try container.decode([RecurringSchedule].self, forKey: .schedules)
         exchangeRates = try container.decode([String: Double].self, forKey: .exchangeRates)
+        let rawHistory = try container.decodeIfPresent([ExchangeRateSnapshot].self, forKey: .exchangeRateHistory) ?? []
+        exchangeRateHistory = ExchangeRateSnapshot.normalize(rawHistory, supportedCurrencies: Self.supportedCurrencies)
+        historicalFXMode = try container.decodeIfPresent(HistoricalFXMode.self, forKey: .historicalFXMode) ?? .transactionDate
+        let rawPinned = try container.decodeIfPresent(Set<String>.self, forKey: .pinnedExchangeRateCurrencies) ?? []
+        pinnedExchangeRateCurrencies = rawPinned.filter {
+            Self.supportedCurrencies.contains($0) && $0 != baseCurrencyCode
+        }
         categories = try container.decode([CategoryGroupDefinition].self, forKey: .categories)
         monthStartDay = try container.decode(Int.self, forKey: .monthStartDay)
         budgets = try container.decode([Budget].self, forKey: .budgets)
@@ -117,6 +136,10 @@ public struct Ledger: Codable, Sendable, Equatable {
         try container.encode(purchases, forKey: .purchases)
         try container.encode(schedules, forKey: .schedules)
         try container.encode(exchangeRates, forKey: .exchangeRates)
+        try container.encode(exchangeRateHistory, forKey: .exchangeRateHistory)
+        try container.encode(historicalFXMode, forKey: .historicalFXMode)
+        // Sort sets deterministically so content-hash deduplication is stable across launches.
+        try container.encode(pinnedExchangeRateCurrencies.sorted(), forKey: .pinnedExchangeRateCurrencies)
         try container.encode(categories, forKey: .categories)
         try container.encode(monthStartDay, forKey: .monthStartDay)
         try container.encode(budgets, forKey: .budgets)
@@ -125,7 +148,6 @@ public struct Ledger: Codable, Sendable, Equatable {
         try container.encode(balanceAdjustments, forKey: .balanceAdjustments)
         try container.encodeIfPresent(defaultShortcutAccountID, forKey: .defaultShortcutAccountID)
         try container.encode(accountGroupOrder, forKey: .accountGroupOrder)
-        // Sort retiredIDs deterministically so content-hash deduplication is stable across launches.
         try container.encode(retiredIDs.sorted { $0.uuidString < $1.uuidString }, forKey: .retiredIDs)
     }
 
@@ -311,9 +333,61 @@ public struct Ledger: Codable, Sendable, Equatable {
         return rateToBase(from: source) / rateToBase(from: target)
     }
 
-    public func convert(_ cents: Int64, from source: String, to target: String) -> Int64 {
-        guard source != target, cents != 0 else { return cents }
-        let fxRate = rate(from: source, to: target)
+    public static func localDayKey(for date: Date, calendar: Calendar = .current) -> String {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        let parts = gregorian.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 1970, parts.month ?? 1, parts.day ?? 1)
+    }
+
+    public func currentUnitsPerUSDTable() -> [String: Double] {
+        var table: [String: Double] = ["USD": 1.0]
+        for code in Self.supportedCurrencies where code != "USD" {
+            let live = rate(from: "USD", to: code)
+            if live.isFinite, live > 0 {
+                table[code] = live
+            } else if let fallback = Self.defaultUnitsPerUSD[code] {
+                table[code] = fallback
+            }
+        }
+        return table
+    }
+
+    private func snapshot(on date: Date, calendar: Calendar = .current) -> ExchangeRateSnapshot? {
+        guard !exchangeRateHistory.isEmpty else { return nil }
+        let targetDay = Self.localDayKey(for: date, calendar: calendar)
+        var low = 0
+        var high = exchangeRateHistory.count - 1
+        var match: Int?
+        while low <= high {
+            let mid = low + (high - low) / 2
+            if exchangeRateHistory[mid].day <= targetDay {
+                match = mid
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        return exchangeRateHistory[match ?? 0]
+    }
+
+    public func rate(from source: String, to target: String, on date: Date, calendar: Calendar = .current) -> Double {
+        guard source != target else { return 1.0 }
+        guard historicalFXMode == .transactionDate,
+              let snap = snapshot(on: date, calendar: calendar) else {
+            return rate(from: source, to: target)
+        }
+        let sourcePerUSD = snap.unitsPerUSD[source] ?? Self.defaultUnitsPerUSD[source]
+        let targetPerUSD = snap.unitsPerUSD[target] ?? Self.defaultUnitsPerUSD[target]
+        guard let sourcePerUSD, let targetPerUSD,
+              sourcePerUSD.isFinite, sourcePerUSD > 0,
+              targetPerUSD.isFinite, targetPerUSD > 0 else {
+            return rate(from: source, to: target)
+        }
+        return targetPerUSD / sourcePerUSD
+    }
+
+    private static func convertCents(_ cents: Int64, rate fxRate: Double) -> Int64 {
         guard fxRate.isFinite, fxRate > 0,
               let decimalRate = Decimal(string: String(fxRate), locale: Locale(identifier: "en_US_POSIX")) else {
             return cents >= 0 ? .max : .min
@@ -327,12 +401,47 @@ public struct Ledger: Codable, Sendable, Equatable {
         return NSDecimalNumber(decimal: rounded).int64Value
     }
 
+    public func convert(_ cents: Int64, from source: String, to target: String) -> Int64 {
+        guard source != target, cents != 0 else { return cents }
+        return Self.convertCents(cents, rate: rate(from: source, to: target))
+    }
+
+    public func convert(
+        _ cents: Int64,
+        from source: String,
+        to target: String,
+        on date: Date,
+        purchaseTotal: Int64? = nil,
+        originalCurrency: String? = nil,
+        originalTotal: Int64? = nil,
+        calendar: Calendar = .current
+    ) -> Int64 {
+        guard source != target, cents != 0 else { return cents }
+        if historicalFXMode == .currentRate {
+            return convert(cents, from: source, to: target)
+        }
+        if originalCurrency == target, let originalTotal, originalTotal > 0 {
+            if let purchaseTotal, purchaseTotal > 0, cents != purchaseTotal {
+                var scaled = (Decimal(originalTotal) * Decimal(cents)) / Decimal(purchaseTotal)
+                guard !scaled.isNaN else { return cents >= 0 ? .max : .min }
+                var rounded = Decimal()
+                NSDecimalRound(&rounded, &scaled, 0, .plain)
+                if rounded >= Decimal(Int64.max) { return .max }
+                if rounded <= Decimal(Int64.min) { return .min }
+                return NSDecimalNumber(decimal: rounded).int64Value
+            }
+            return originalTotal
+        }
+        return Self.convertCents(cents, rate: rate(from: source, to: target, on: date, calendar: calendar))
+    }
+
     package mutating func changeCurrency(_ code: String) throws {
         guard Self.supportedCurrencies.contains(code) else {
             throw LedgerError.invalid("Choose a supported currency.")
         }
         guard code != currencyCode else { return }
         let oldBase = currencyCode
+        let wasNewBasePinned = pinnedExchangeRateCurrencies.contains(code)
         let newBaseInOldBase = rate(from: code, to: oldBase)
         var rebased: [String: Double] = [:]
         if newBaseInOldBase.isFinite, newBaseInOldBase > 0 {
@@ -361,9 +470,15 @@ public struct Ledger: Codable, Sendable, Equatable {
         }
         currencyCode = code
         exchangeRates = rebased
+        pinnedExchangeRateCurrencies.remove(code)
+        if wasNewBasePinned, rebased[oldBase] != nil {
+            pinnedExchangeRateCurrencies.insert(oldBase)
+        } else {
+            pinnedExchangeRateCurrencies.remove(oldBase)
+        }
     }
 
-    package mutating func setExchangeRate(_ rate: Double, for currency: String) throws {
+    package mutating func setExchangeRate(_ rate: Double, for currency: String, now: Date = .now, calendar: Calendar = .current) throws {
         guard Self.supportedCurrencies.contains(currency) else {
             throw LedgerError.invalid("Choose a supported currency.")
         }
@@ -375,13 +490,139 @@ public struct Ledger: Codable, Sendable, Equatable {
                 throw LedgerError.invalid("Base currency exchange rate must be 1.")
             }
             exchangeRates.removeValue(forKey: currency)
+            pinnedExchangeRateCurrencies.remove(currency)
             return
         }
         exchangeRates[currency] = rate
+        pinnedExchangeRateCurrencies.insert(currency)
+        let day = Self.localDayKey(for: now, calendar: calendar)
+        var merged = exchangeRateHistory.last?.unitsPerUSD ?? currentUnitsPerUSDTable()
+        let liveTable = currentUnitsPerUSDTable()
+        merged["USD"] = 1.0
+        if currency == "USD" {
+            // User changed 1 USD = X baseCurrency: rebase base & pinned currencies while keeping unpinned USD anchors.
+            merged[currencyCode] = rate
+            for pinned in pinnedExchangeRateCurrencies where pinned != "USD" {
+                if let pinnedUSD = liveTable[pinned], pinnedUSD.isFinite, pinnedUSD > 0 {
+                    merged[pinned] = pinnedUSD
+                }
+            }
+        } else if let updated = liveTable[currency], updated.isFinite, updated > 0 {
+            merged[currency] = updated
+        }
+        upsertExchangeRateSnapshot(ExchangeRateSnapshot(day: day, unitsPerUSD: merged, source: .manual))
     }
 
     package mutating func resetExchangeRate(for currency: String) {
-        exchangeRates.removeValue(forKey: currency)
+        pinnedExchangeRateCurrencies.remove(currency)
+        guard currency != currencyCode else {
+            exchangeRates.removeValue(forKey: currency)
+            return
+        }
+        if let latestAuto = exchangeRateHistory.last(where: { $0.source == .auto }),
+           let basePerUSD = latestAuto.marketUnitsPerUSD?[currencyCode] ?? latestAuto.unitsPerUSD[currencyCode],
+           let codePerUSD = latestAuto.marketUnitsPerUSD?[currency] ?? latestAuto.unitsPerUSD[currency],
+           basePerUSD.isFinite, basePerUSD > 0, codePerUSD.isFinite, codePerUSD > 0 {
+            exchangeRates[currency] = basePerUSD / codePerUSD
+        } else {
+            exchangeRates.removeValue(forKey: currency)
+        }
+    }
+
+    package mutating func setHistoricalFXMode(_ mode: HistoricalFXMode) {
+        historicalFXMode = mode
+    }
+
+    package mutating func applyFXSyncSnapshot(_ incoming: ExchangeRateSnapshot) {
+        guard let clean = incoming.sanitized(supportedCurrencies: Self.supportedCurrencies) else { return }
+        let priorTable = exchangeRateHistory.last?.unitsPerUSD ?? currentUnitsPerUSDTable()
+        var merged: [String: Double] = ["USD": 1.0]
+        for code in Self.supportedCurrencies where code != "USD" {
+            if let synced = clean.unitsPerUSD[code], synced.isFinite, synced > 0 {
+                merged[code] = synced
+            } else if let prev = priorTable[code], prev.isFinite, prev > 0 {
+                merged[code] = prev
+            } else if let fallback = Self.defaultUnitsPerUSD[code] {
+                merged[code] = fallback
+            }
+        }
+        let basePerUSD = merged[currencyCode] ?? Self.defaultUnitsPerUSD[currencyCode] ?? 1.0
+        // Update live exchangeRates for every non-pinned currency.
+        for code in Self.supportedCurrencies where code != currencyCode {
+            guard !pinnedExchangeRateCurrencies.contains(code) else { continue }
+            if let codePerUSD = merged[code], codePerUSD.isFinite, codePerUSD > 0 {
+                exchangeRates[code] = basePerUSD / codePerUSD
+            }
+        }
+        // Keep pinned currencies consistent across both live rates and the recorded snapshot,
+        // while preserving raw market rates for pinned currencies so Reset restores live market rates.
+        var marketOverrides: [String: Double] = [:]
+        if !pinnedExchangeRateCurrencies.isEmpty {
+            let liveTable = currentUnitsPerUSDTable()
+            for pinned in pinnedExchangeRateCurrencies {
+                if pinned == "USD", let pinnedBase = exchangeRates["USD"], pinnedBase.isFinite, pinnedBase > 0 {
+                    if let rawBase = merged[currencyCode] { marketOverrides[currencyCode] = rawBase }
+                    merged[currencyCode] = pinnedBase
+                } else if let pinnedPerUSD = liveTable[pinned], pinnedPerUSD.isFinite, pinnedPerUSD > 0 {
+                    if let rawPinned = merged[pinned] { marketOverrides[pinned] = rawPinned }
+                    merged[pinned] = pinnedPerUSD
+                }
+            }
+        }
+        upsertExchangeRateSnapshot(ExchangeRateSnapshot(
+            day: clean.day,
+            unitsPerUSD: merged,
+            marketUnitsPerUSD: marketOverrides.isEmpty ? nil : marketOverrides,
+            source: clean.source
+        ))
+    }
+
+    private mutating func upsertExchangeRateSnapshot(_ snapshot: ExchangeRateSnapshot) {
+        guard let clean = snapshot.sanitized(supportedCurrencies: Self.supportedCurrencies) else { return }
+        if let idx = exchangeRateHistory.firstIndex(where: { $0.day == clean.day }) {
+            exchangeRateHistory[idx] = clean
+            return
+        }
+        // Skip appending a duplicate day snapshot if the preceding snapshot already has identical rates.
+        let insertIndex = exchangeRateHistory.firstIndex(where: { $0.day > clean.day }) ?? exchangeRateHistory.endIndex
+        if insertIndex > 0 {
+            let prev = exchangeRateHistory[insertIndex - 1]
+            let same = Self.supportedCurrencies.allSatisfy { code in
+                let a = prev.unitsPerUSD[code]
+                let b = clean.unitsPerUSD[code]
+                switch (a, b) {
+                case (nil, nil): return true
+                case (let x?, let y?): return abs(x - y) <= max(1e-9, abs(x) * 1e-9)
+                default: return false
+                }
+            }
+            if same { return }
+        }
+        exchangeRateHistory.insert(clean, at: insertIndex)
+    }
+
+    /// Pure one-time migration from v1/v2 ledgers (and .mmbak imports with exchangeRates):
+    /// pins existing custom rates and seeds a baseline snapshot dated `upgradeDate - 1 day`
+    /// so pre-upgrade foreign-account reports stay frozen when live FX sync later runs.
+    public mutating func migrateFromLegacyV2IfNeeded(
+        sourceVersion: Int,
+        upgradeDate: Date = .now,
+        calendar: Calendar = .current
+    ) {
+        guard sourceVersion <= 2 else { return }
+        for code in exchangeRates.keys where Self.supportedCurrencies.contains(code) && code != currencyCode {
+            pinnedExchangeRateCurrencies.insert(code)
+        }
+        guard exchangeRateHistory.isEmpty else { return }
+        let hasForeignAccounts = accounts.contains { $0.currencyCode != currencyCode }
+        guard hasForeignAccounts || !exchangeRates.isEmpty else { return }
+        let baselineDate = calendar.date(byAdding: .day, value: -1, to: upgradeDate) ?? upgradeDate
+        let day = Self.localDayKey(for: baselineDate, calendar: calendar)
+        upsertExchangeRateSnapshot(ExchangeRateSnapshot(
+            day: day,
+            unitsPerUSD: currentUnitsPerUSDTable(),
+            source: .seeded
+        ))
     }
 
     private static func validateMonthStartDay(_ day: Int) throws {
@@ -1825,12 +2066,12 @@ public extension Ledger {
         let sourceFlag = source.kind.supportsTransferAsExpense && source.countTransfersAsExpense
         let destFlag = destination.kind.supportsTransferAsExpense && destination.countTransfersAsExpense
         if !sourceFlag && destFlag {
-            let baseAmount = convert(purchase.total, from: source.currencyCode, to: currencyCode)
+            let baseAmount = convert(purchase.total, from: source.currencyCode, to: currencyCode, on: purchase.date)
             return .expense(category: destination.effectiveTransferExpenseCategory, baseAmount: baseAmount)
         }
         if sourceFlag && !destFlag {
             let credited = purchase.destinationTotal ?? purchase.total
-            let baseAmount = convert(credited, from: destination.currencyCode, to: currencyCode)
+            let baseAmount = convert(credited, from: destination.currencyCode, to: currencyCode, on: purchase.date)
             return .income(baseAmount: baseAmount)
         }
         return .neutral
