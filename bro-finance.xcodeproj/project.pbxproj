@@ -40,6 +40,7 @@
 		3EAF5C538D5C41AC22587CDF /* GoalMovementFeedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D064427457DD474039FBCC2D /* GoalMovementFeedTests.swift */; };
 		41DE1AEB9F02DF0259ED32CF /* OverspendPotReleaseSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4A69DB02AA675D942C67E10 /* OverspendPotReleaseSheet.swift */; };
 		4A2F58620DA4EE19E483EF99 /* BalanceHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F77E605F6C056D56084494F /* BalanceHistoryView.swift */; };
+		4A79EC4D0784C0FDFA41C18E /* FXSyncSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = F071892D8BF7112CF182F07C /* FXSyncSettings.swift */; };
 		4B8B4EFAA110460638DB3859 /* AccountDetailCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9DAF45031242D54744A7717 /* AccountDetailCards.swift */; };
 		4DAD9CC54DC360800DCAAF05 /* SpendingBreakdownCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E028ADD4D2105CA226A4AA6 /* SpendingBreakdownCard.swift */; };
 		536AA1AFB179BB2138EDDA8D /* PurchaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B7900D950107DBECFC3E21F /* PurchaseTests.swift */; };
@@ -84,6 +85,7 @@
 		9F4DCC12B3382EDE0FA9DECF /* AccountsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F7F09571BB108EF4AE52A4E /* AccountsView.swift */; };
 		9FF32C5352B825B62DD4E969 /* ReceiptFileStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59810AED3A5062A33C28865A /* ReceiptFileStoreTests.swift */; };
 		A008CD6425BB11C7C5F53785 /* AccountPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A372CEB665219E1C75CCD28 /* AccountPicker.swift */; };
+		A135061F092A224E01486100 /* FXRateSyncServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69D64CCCFA108EB5561056CF /* FXRateSyncServiceTests.swift */; };
 		A242FEAA7B5898EE0DA4466A /* FXConversion.swift in Sources */ = {isa = PBXBuildFile; fileRef = C622192FDD9B583393407327 /* FXConversion.swift */; };
 		A33C094045C437BEFA10CBAC /* InvestmentValuationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0510CEB3737872A5619B669 /* InvestmentValuationView.swift */; };
 		A45979F0A397F851C94F8927 /* TransactionDateSectionHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 156154EDDEABAEBB885B5A61 /* TransactionDateSectionHeader.swift */; };
@@ -181,6 +183,7 @@
 		5B24051C644A0DB4DAD5ABA0 /* ScheduleEditorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleEditorSheet.swift; sourceTree = "<group>"; };
 		62AF62D0B60413EE21942BE4 /* ShortcutsCatalogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutsCatalogView.swift; sourceTree = "<group>"; };
 		639D170FA3654A9D49653D57 /* MoneyInputTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyInputTests.swift; sourceTree = "<group>"; };
+		69D64CCCFA108EB5561056CF /* FXRateSyncServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FXRateSyncServiceTests.swift; sourceTree = "<group>"; };
 		6D0452446FE08E076EA2E44E /* AppearanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceView.swift; sourceTree = "<group>"; };
 		6E028ADD4D2105CA226A4AA6 /* SpendingBreakdownCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpendingBreakdownCard.swift; sourceTree = "<group>"; };
 		6F7F09571BB108EF4AE52A4E /* AccountsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountsView.swift; sourceTree = "<group>"; };
@@ -234,6 +237,7 @@
 		E48A9805FDDA4DC6254C1259 /* BudgetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetTests.swift; sourceTree = "<group>"; };
 		E720BFB343A9BDCE39A2F5FC /* InvestmentValuationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvestmentValuationTests.swift; sourceTree = "<group>"; };
 		E7DAB47929EDF9CA3CB17161 /* BroFinanceUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = BroFinanceUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		F071892D8BF7112CF182F07C /* FXSyncSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FXSyncSettings.swift; sourceTree = "<group>"; };
 		F232AA40D790BA6DA9AF7A3C /* SpendingCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpendingCard.swift; sourceTree = "<group>"; };
 		F260AE4D5AEC982FB8847B4C /* ScheduleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleTests.swift; sourceTree = "<group>"; };
 		F29AAE093F323E81A1FB2267 /* DueQueueBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DueQueueBanner.swift; sourceTree = "<group>"; };
@@ -496,6 +500,7 @@
 				2C5A3666AE25DEA9FDF96407 /* CalendarDatePicker.swift */,
 				462C188860A8BD9E0467EBBD /* EditorialComponents.swift */,
 				A3CFF5077C278DC799263BB0 /* FloatingAddButton.swift */,
+				F071892D8BF7112CF182F07C /* FXSyncSettings.swift */,
 				C7EA0A56AF3CBBE926D09825 /* GoalMovementRow.swift */,
 				F6C96379E92B6B73424D486F /* KeyboardDismissButton.swift */,
 				126EBCEE3F97DAED610C401A /* PrivacyLock.swift */,
@@ -591,6 +596,7 @@
 			isa = PBXGroup;
 			children = (
 				C8F3BAD8C561E3EF66BB6328 /* AuditLogStoreTests.swift */,
+				69D64CCCFA108EB5561056CF /* FXRateSyncServiceTests.swift */,
 				070E0AD93A7083F4763D956F /* LedgerBackupTests.swift */,
 				AFE032981652A21ACC0D9301 /* LedgerBackupV2Tests.swift */,
 				C84D993594CA69F93AC4A022 /* LocalPurchaseStoreTests.swift */,
@@ -746,6 +752,7 @@
 				028EF23B439543C650F8666E /* EditorialComponents.swift in Sources */,
 				C4962DD6C5748E41A07DE259 /* ExpenseView.swift in Sources */,
 				A242FEAA7B5898EE0DA4466A /* FXConversion.swift in Sources */,
+				4A79EC4D0784C0FDFA41C18E /* FXSyncSettings.swift in Sources */,
 				65A300D8AAFFFF02A8432A8F /* FinanceApp.swift in Sources */,
 				9DD90320AD0BEAA434B36960 /* FloatingAddButton.swift in Sources */,
 				05A54E30A785E52DE1F9D48F /* GoalMovementRow.swift in Sources */,
@@ -806,6 +813,7 @@
 				64FC58493310A55BDE2AA6E6 /* CategoryCatalogTests.swift in Sources */,
 				541DE95628CD51DB6B10ADC3 /* CategoryTests.swift in Sources */,
 				5AB981F9A885853AE41A9E86 /* EditorialFormattingTests.swift in Sources */,
+				A135061F092A224E01486100 /* FXRateSyncServiceTests.swift in Sources */,
 				3EAF5C538D5C41AC22587CDF /* GoalMovementFeedTests.swift in Sources */,
 				0CA711A4CF6B97F6434B6053 /* HistoricalFXTests.swift in Sources */,
 				6E089B5A21783FE0F46C814B /* InvestmentReturnsTests.swift in Sources */,
