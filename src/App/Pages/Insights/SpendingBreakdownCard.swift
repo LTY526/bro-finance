@@ -5,8 +5,8 @@ import SwiftUI
 
 struct SpendingBreakdownCard: View {
     private enum Mode: String, CaseIterable, Identifiable {
-        case spending
         case income
+        case spending
 
         var id: String { rawValue }
 
