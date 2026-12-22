@@ -539,13 +539,21 @@ private final class BackupController {
         }
     }
 
-    func commitRestore(_ prepared: PreparedLedgerRestore, into model: AppModel) {
+    func commitRestore(
+        _ prepared: PreparedLedgerRestore,
+        into model: AppModel,
+        autoBackup: AutoBackupSettings
+    ) {
         do {
-            try LedgerBackup.applyRestore(
-                prepared,
-                into: model,
-                receiptsRootDirectory: ReceiptFileStore.shared.rootDirectory
-            )
+            let auditStore = model.auditLog as? AuditLogStore
+            try autoBackup.performDestructive(trigger: .beforeRestore, model: model) {
+                try LedgerBackup.applyRestore(
+                    prepared,
+                    into: model,
+                    receiptsRootDirectory: ReceiptFileStore.shared.rootDirectory,
+                    auditLogStore: auditStore
+                )
+            }
             stagedRestoreDirectory = nil
             presentDeferred(.restored(prepared.restoredSummaryMessage()), delayMilliseconds: 250)
         } catch {
@@ -691,6 +699,7 @@ private struct BackupSection: View {
                         model.ledger,
                         receiptsRootDirectory: ReceiptFileStore.shared.rootDirectory,
                         to: destinationURL,
+                        auditLogData: model.auditLog?.snapshotBytes(),
                         appVersion: version
                     )
                 }
@@ -718,6 +727,7 @@ private struct BackupSection: View {
 
 private struct BackupPresentations: ViewModifier {
     @Environment(AppModel.self) private var model
+    @Environment(AutoBackupSettings.self) private var autoBackup
     @Bindable var backup: BackupController
 
     func body(content: Content) -> some View {
@@ -754,7 +764,7 @@ private struct BackupPresentations: ViewModifier {
                 switch current {
                 case .confirmRestore(let prepared):
                     Button("Restore", role: .destructive) {
-                        backup.commitRestore(prepared, into: model)
+                        backup.commitRestore(prepared, into: model, autoBackup: autoBackup)
                     }
                     Button("Cancel", role: .cancel) {
                         backup.cancelRestore(prepared)
@@ -764,8 +774,10 @@ private struct BackupPresentations: ViewModifier {
                 case .confirmClear:
                     Button("Clear transactions", role: .destructive) {
                         backup.perform {
-                            try model.clearTransactions()
-                            ReceiptFileStore.shared.deleteAllReceipts()
+                            try autoBackup.performDestructive(trigger: .beforeClear, model: model) {
+                                try model.clearTransactions()
+                                ReceiptFileStore.shared.deleteAllReceipts()
+                            }
                         }
                     }
                     .accessibilityIdentifier("settings.clearTransactionsConfirm")
@@ -778,8 +790,17 @@ private struct BackupPresentations: ViewModifier {
                 case .confirmResetStep2:
                     Button("Reset all data", role: .destructive) {
                         backup.perform {
-                            try model.replaceLedger(AppModel.freshLedger(currency: model.currencyCode))
+                            try autoBackup.performDestructive(trigger: .beforeReset, model: model) {
+                                try model.resetLedger(AppModel.freshLedger(currency: model.currencyCode))
+                                ReceiptFileStore.shared.deleteAllReceipts()
+                            }
+                        }
+                    }
+                    Button("Reset & delete auto-backups", role: .destructive) {
+                        backup.perform {
+                            try model.resetLedger(AppModel.freshLedger(currency: model.currencyCode))
                             ReceiptFileStore.shared.deleteAllReceipts()
+                            try autoBackup.makeStore().deleteAllSnapshots(includePinnedMigration: false)
                         }
                     }
                     Button("Cancel", role: .cancel) {}
@@ -789,15 +810,15 @@ private struct BackupPresentations: ViewModifier {
             } message: { current in
                 switch current {
                 case .confirmRestore(let prepared):
-                    Text(prepared.confirmationMessage())
+                    Text("\(prepared.confirmationMessage()) A safety snapshot of your current ledger (excluding receipt photos) will be saved to Auto Backups first.")
                 case .restored(let summary):
                     Text(summary)
                 case .confirmClear:
-                    Text("Delete all transactions, receipts, splits, repayments, savings goal allocations and movements, and investment valuations. Active savings goals, accounts, opening balances, schedules, categories and settings will stay.")
+                    Text("Delete all transactions, receipts, splits, repayments, savings goal allocations and movements, and investment valuations. Active savings goals, accounts, opening balances, schedules, categories and settings will stay. A safety snapshot (excluding receipt photos) will be saved to Auto Backups first.")
                 case .confirmResetStep1:
-                    Text("This will delete all accounts, transactions, schedules, categories and exchange rates. Export a backup first if you want to keep them.")
+                    Text("This will delete all accounts, transactions, schedules, categories and exchange rates. Export a backup first if you want to keep receipt photos.")
                 case .confirmResetStep2:
-                    Text("Start over with four default accounts in \(model.currencyCode), default categories and month start day 1. This cannot be undone.")
+                    Text("Start over with four default accounts in \(model.currencyCode), default categories and month start day 1. Choosing “Reset all data” saves a safety snapshot (excluding receipt photos) first; choose “Reset & delete auto-backups” to wipe local snapshots too.")
                 case .error(let message):
                     Text(message)
                 }

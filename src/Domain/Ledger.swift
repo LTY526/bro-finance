@@ -636,6 +636,14 @@ public struct Ledger: Codable, Sendable, Equatable {
         monthStartDay = day
     }
 
+    /// Returns a copy with `exchangeRateHistory` cleared so auto-backup content hashing
+    /// ignores FX-only refreshes while preserving all user-authored ledger state.
+    public func strippingExchangeRateHistory() -> Ledger {
+        var copy = self
+        copy.exchangeRateHistory = []
+        return copy
+    }
+
     public func validate() throws {
         try Self.validateMonthStartDay(monthStartDay)
         try CategoryGroupDefinition.validate(categories)

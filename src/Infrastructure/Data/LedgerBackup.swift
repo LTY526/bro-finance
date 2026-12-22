@@ -137,10 +137,15 @@ public struct LedgerBackup: Codable, Sendable {
 
     // MARK: - JSON Export & Parse
 
-    public static func exportJSON(_ ledger: Ledger, appVersion: String? = nil, exportedAt: Date = .now) throws -> Data {
+    public static func exportJSON(
+        _ ledger: Ledger,
+        appVersion: String? = nil,
+        exportedAt: Date = .now,
+        prettyPrinted: Bool = true
+    ) throws -> Data {
         try validate(ledger)
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.outputFormatting = prettyPrinted ? [.prettyPrinted, .sortedKeys] : [.sortedKeys]
         // Foundation's .iso8601 strategy discards subsecond transaction timestamps.
         encoder.dateEncodingStrategy = .custom { date, encoder in
             let seconds = date.timeIntervalSinceReferenceDate.rounded(.down)

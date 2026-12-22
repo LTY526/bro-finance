@@ -9,6 +9,7 @@ struct FinanceApp: App {
     @State private var styleDebug = StyleDebugStore.shared
     @State private var appearance = AppearanceStore.shared
     @State private var fxSync = FXSyncSettings.shared
+    @State private var autoBackup = AutoBackupSettings.shared
 
     init() {
         let lock = PrivacyLock()
@@ -30,14 +31,19 @@ struct FinanceApp: App {
             .environment(privacy)
             .onChange(of: scenePhase, initial: true) { _, phase in
                 if phase == .background {
+                    if case .success(let model) = launch {
+                        autoBackup.runInBackground(ledger: model.ledger)
+                    }
                     privacy.background()
                 } else if phase == .active, case .success(let model) = launch {
+                    autoBackup.runScheduledIfDue(ledger: model.ledger)
                     Task { await fxSync.syncIfDue(into: model) }
                 }
             }
             .environment(styleDebug)
             .environment(appearance)
             .environment(fxSync)
+            .environment(autoBackup)
             .preferredColorScheme(appearance.mode.colorScheme)
             .registryTheme(.finance(appearance: appearance, styleDebug: styleDebug))
             .tint(appearance.resolvedAccent(styleDebug: styleDebug))
