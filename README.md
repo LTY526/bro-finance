@@ -45,14 +45,24 @@
 
 ## Screenshots
 
-<details>
+<details open>
   <summary>Dark Mode</summary>
-  <!-- Screenshots coming soon -->
+  <br>
+  <img src="docs/assets/screenshots/dark/home.png" alt="Home (Dark)" width="200">
+  <img src="docs/assets/screenshots/dark/entry.png" alt="Add Transaction (Dark)" width="200">
+  <img src="docs/assets/screenshots/dark/insights.png" alt="Insights & Budgets (Dark)" width="200">
+  <img src="docs/assets/screenshots/dark/accounts.png" alt="Accounts & Net Worth (Dark)" width="200">
+  <img src="docs/assets/screenshots/dark/split.png" alt="Split & Repayments (Dark)" width="200">
 </details>
 
 <details>
   <summary>Light Mode</summary>
-  <!-- Screenshots coming soon -->
+  <br>
+  <img src="docs/assets/screenshots/light/home.png" alt="Home (Light)" width="200">
+  <img src="docs/assets/screenshots/light/entry.png" alt="Add Transaction (Light)" width="200">
+  <img src="docs/assets/screenshots/light/insights.png" alt="Insights & Budgets (Light)" width="200">
+  <img src="docs/assets/screenshots/light/accounts.png" alt="Accounts & Net Worth (Light)" width="200">
+  <img src="docs/assets/screenshots/light/split.png" alt="Split & Repayments (Light)" width="200">
 </details>
 
 ## Download
