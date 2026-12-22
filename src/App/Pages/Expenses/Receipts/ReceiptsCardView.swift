@@ -22,6 +22,7 @@ struct ReceiptsCardView: View {
     let attachments: [ReceiptAttachment]
     @Binding var isImporting: Bool
     var isCancelled: Bool = false
+    var compactChip: Bool = false
     var store: ReceiptFileStore = .shared
     var onBeginCapture: (() -> Void)?
     var onAdd: (ReceiptAttachment) -> Void
@@ -36,32 +37,38 @@ struct ReceiptsCardView: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            headerRow
-
-            if attachments.isEmpty {
-                Text("Attach photos, PDFs, or scanned receipts. Saved in Files.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 4)
+        Group {
+            if compactChip {
+                compactChipMenu
             } else {
-                Divider()
-                ScrollView(.horizontal) {
-                    HStack(spacing: 12) {
-                        ForEach(attachments) { attachment in
-                            attachmentTile(attachment)
+                VStack(alignment: .leading, spacing: 10) {
+                    headerRow
+
+                    if attachments.isEmpty {
+                        Text("Attach photos, PDFs, or scanned receipts. Saved in Files.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .padding(.bottom, 4)
+                    } else {
+                        Divider()
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 12) {
+                                ForEach(attachments) { attachment in
+                                    attachmentTile(attachment)
+                                }
+                            }
+                            .padding(.vertical, 4)
                         }
+                        .scrollIndicators(.hidden)
                     }
-                    .padding(.vertical, 4)
                 }
-                .scrollIndicators(.hidden)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .registrySurface()
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("expense.receipts.card")
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .registrySurface()
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("expense.receipts.card")
         .photosPicker(
             isPresented: $showingPhotosPicker,
             selection: $selectedPhotoItems,
@@ -168,7 +175,40 @@ struct ReceiptsCardView: View {
         .frame(minHeight: 36)
     }
 
-    private var addMenu: some View {
+    private var compactChipMenu: some View {
+        let filled = !attachments.isEmpty
+        let title = attachments.isEmpty
+            ? "Receipt"
+            : (attachments.count == 1 ? "1 receipt" : "\(attachments.count) receipts")
+        return captureMenu {
+            HStack(spacing: 5) {
+                if isImporting {
+                    ProgressView()
+                        .controlSize(.mini)
+                } else {
+                    Image(systemName: "doc.text")
+                        .font(.caption.weight(.semibold))
+                }
+                Text(title)
+                    .font(.caption.weight(.semibold))
+            }
+            .foregroundStyle(filled ? Color.financeAccent : .secondary)
+            .padding(.horizontal, 11)
+            .frame(height: 32)
+            .background(
+                Capsule()
+                    .fill(filled ? Color.financeAccent.opacity(0.14) : Color.financeCard)
+            )
+            .overlay(
+                Capsule()
+                    .stroke(filled ? Color.financeAccent.opacity(0.32) : Color.primary.opacity(0.08), lineWidth: 1)
+            )
+        }
+        .accessibilityLabel("Add receipt")
+        .accessibilityIdentifier("expense.receipts.add")
+    }
+
+    private func captureMenu<LabelContent: View>(@ViewBuilder label: () -> LabelContent) -> some View {
         let cameraAvailable = ReceiptCaptureCapability.isCameraAvailable
         let scannerSupported = ReceiptCaptureCapability.isDocumentScannerSupported
 
@@ -209,6 +249,13 @@ struct ReceiptsCardView: View {
             .disabled(!scannerSupported)
             .accessibilityIdentifier("receipt.source.scan")
         } label: {
+            label()
+        }
+        .disabled(isImporting)
+    }
+
+    private var addMenu: some View {
+        captureMenu {
             HStack(spacing: 4) {
                 Image(systemName: "plus")
                     .font(.caption.weight(.bold))
@@ -222,7 +269,6 @@ struct ReceiptsCardView: View {
             .frame(minHeight: 36)
             .contentShape(Rectangle())
         }
-        .disabled(isImporting)
         .accessibilityLabel("Add receipt")
         .accessibilityIdentifier("expense.receipts.add")
     }

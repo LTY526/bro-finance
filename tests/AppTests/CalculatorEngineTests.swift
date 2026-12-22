@@ -522,3 +522,60 @@ import Testing
     #expect(positive.evaluatedCents == 12_345)
     #expect(positive.evaluatedCentsAllowingZero == 12_345)
 }
+
+@Test func calculatorContextualScalarDecimalAndTrailingOperator() {
+    var calc = CalculatorEngine()
+    #expect(!calc.expectsScalarDecimal)
+    #expect(calc.trailingOperator == nil)
+
+    calc.press(.digit(1))
+    calc.press(.digit(0))
+    calc.press(.doubleZero)
+    #expect(!calc.expectsScalarDecimal)
+    #expect(calc.trailingOperator == nil)
+
+    calc.press(.op(.add))
+    #expect(!calc.expectsScalarDecimal)
+    #expect(calc.trailingOperator == .add)
+
+    calc.press(.op(.multiply))
+    #expect(calc.expectsScalarDecimal)
+    #expect(calc.trailingOperator == .multiply)
+
+    calc.press(.digit(1))
+    #expect(calc.expectsScalarDecimal)
+    #expect(calc.trailingOperator == nil)
+
+    calc.press(.decimal)
+    calc.press(.digit(0))
+    calc.press(.digit(6))
+    #expect(calc.displayText == "10.00 × 1.06")
+    #expect(calc.evaluatedCents == 1_060)
+    #expect(calc.expectsScalarDecimal)
+
+    calc.press(.equals)
+    #expect(!calc.expectsScalarDecimal)
+    #expect(calc.trailingOperator == nil)
+
+    calc.press(.op(.divide))
+    #expect(calc.expectsScalarDecimal)
+    calc.press(.backspace)
+    #expect(!calc.expectsScalarDecimal)
+}
+
+@Test func transactionTrayNativeSequenceOrdering() {
+    #expect(
+        TransactionTrayField.nativeSequence(for: .expense, locked: false)
+            == [.date, .amount, .account, .category, .note]
+    )
+    #expect(
+        TransactionTrayField.nativeSequence(for: .income, locked: false)
+            == [.date, .amount, .account, .category, .note]
+    )
+    #expect(
+        TransactionTrayField.nativeSequence(for: .transfer, locked: false)
+            == [.date, .amount, .from, .to, .note]
+    )
+    #expect(TransactionTrayField.nativeSequence(for: .expense, locked: true) == [.category, .note])
+    #expect(TransactionTrayField.nativeSequence(for: .transfer, locked: true) == [.note])
+}

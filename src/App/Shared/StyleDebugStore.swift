@@ -57,6 +57,20 @@ final class StyleDebugStore {
         }
     }
 
+    enum TransactionUIStyle: String, CaseIterable, Identifiable, Codable, Sendable {
+        case current
+        case nativeProto
+
+        var id: String { rawValue }
+
+        var displayName: String {
+            switch self {
+            case .current: "Current"
+            case .nativeProto: "Prototype"
+            }
+        }
+    }
+
     enum Defaults {
         static let fieldLabelSize: Double = 14.5
         static let fieldValueSize: Double = 14.5
@@ -67,6 +81,7 @@ final class StyleDebugStore {
         static let keyboardBarGap: Double = 10
         static let cardCornerRadius: Double = 24
         static let accentPreset: AccentPreset = .evergreen
+        static let transactionUIStyle: TransactionUIStyle = .current
     }
 
     enum Ranges {
@@ -90,6 +105,7 @@ final class StyleDebugStore {
         var keyboardBarGap: Double
         var cardCornerRadius: Double
         var accentPreset: String
+        var transactionUIStyle: String = Defaults.transactionUIStyle.rawValue
     }
 
     // Resetting style values should leave the overlay and its panel available.
@@ -105,6 +121,7 @@ final class StyleDebugStore {
         case keyboardBarGap = "styleDebug.keyboardBarGap"
         case cardCornerRadius = "styleDebug.cardCornerRadius"
         case accentPreset = "styleDebug.accentPreset"
+        case transactionUIStyle = "styleDebug.transactionUIStyle"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -214,6 +231,17 @@ final class StyleDebugStore {
         }
     }
 
+    var transactionUIStyle: TransactionUIStyle {
+        didSet {
+            guard isPersisting else { return }
+            defaults.set(transactionUIStyle.rawValue, forKey: StorageKey.transactionUIStyle.rawValue)
+        }
+    }
+
+    var isNativeTransactionUI: Bool {
+        Self.isEnabled && transactionUIStyle == .nativeProto
+    }
+
     var accentColor: Color { accentPreset.color }
     var onAccentColor: Color { accentPreset.onAccentColor }
 
@@ -282,6 +310,12 @@ final class StyleDebugStore {
         } else {
             self.accentPreset = Defaults.accentPreset
         }
+        if let raw = defaults.string(forKey: StorageKey.transactionUIStyle.rawValue),
+           let style = TransactionUIStyle(rawValue: raw) {
+            self.transactionUIStyle = style
+        } else {
+            self.transactionUIStyle = Defaults.transactionUIStyle
+        }
     }
 
     func resetDefaults() {
@@ -295,6 +329,7 @@ final class StyleDebugStore {
         keyboardBarGap = Defaults.keyboardBarGap
         cardCornerRadius = Defaults.cardCornerRadius
         accentPreset = Defaults.accentPreset
+        transactionUIStyle = Defaults.transactionUIStyle
         isPersisting = true
         for key in StorageKey.allCases {
             defaults.removeObject(forKey: key.rawValue)
@@ -311,7 +346,8 @@ final class StyleDebugStore {
             trayBottomPadding: Self.rounded(trayBottomPadding),
             keyboardBarGap: Self.rounded(keyboardBarGap),
             cardCornerRadius: Self.rounded(cardCornerRadius),
-            accentPreset: accentPreset.rawValue
+            accentPreset: accentPreset.rawValue,
+            transactionUIStyle: transactionUIStyle.rawValue
         )
     }
 

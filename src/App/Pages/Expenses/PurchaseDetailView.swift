@@ -7,6 +7,7 @@ struct PurchaseDetailView: View {
 
     @Environment(PrivacyLock.self) private var privacy
     @Environment(AppModel.self) private var model
+    @Environment(StyleDebugStore.self) private var styleDebug
     @Environment(\.registryTheme) private var theme
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
@@ -31,7 +32,7 @@ struct PurchaseDetailView: View {
                         uncategorizedCallout
                     }
 
-                    if hasFXDetails(for: purchase, currency: currency) {
+                    if hasFXDetails(for: purchase, currency: currency) && !styleDebug.isNativeTransactionUI {
                         fxSummaryCard(purchase: purchase, currency: currency)
                     }
 
@@ -162,12 +163,34 @@ struct PurchaseDetailView: View {
 
             heroAmountView(purchase: purchase, currency: currency)
 
+            if styleDebug.isNativeTransactionUI && hasFXDetails(for: purchase, currency: currency) {
+                nativeDetailFXPill(purchase: purchase, currency: currency)
+            }
+
             if !purchase.tags.isEmpty {
-                Text(purchase.tags.map { "#\($0)" }.joined(separator: "  "))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
-                    .multilineTextAlignment(.center)
+                if styleDebug.isNativeTransactionUI {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(purchase.tags, id: \.self) { tag in
+                                Text("#\(tag)")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color.financeAccent)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(Color.financeAccent.opacity(0.14), in: Capsule())
+                            }
+                        }
+                        .padding(.horizontal, 4)
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
                     .accessibilityIdentifier("detail.tags")
+                } else {
+                    Text(purchase.tags.map { "#\($0)" }.joined(separator: "  "))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.financeAccent)
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("detail.tags")
+                }
             }
 
             if purchase.kind == .expense && !purchase.shares.isEmpty {
@@ -192,52 +215,111 @@ struct PurchaseDetailView: View {
 
     @ViewBuilder
     private func heroAmountView(purchase: Purchase, currency: String) -> some View {
-        let formatted = MoneyInput.symbolDisplay(purchase.total, currency: currency)
-        switch purchase.kind {
-        case .expense:
-            privacy.amountText("-\(formatted)")
-                .font(.system(size: 42, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-        case .income:
-            privacy.amountText("+\(formatted)")
-                .font(.system(size: 42, weight: .bold, design: .rounded).monospacedDigit())
+        if styleDebug.isNativeTransactionUI {
+            let editDigits = MoneyInput.edit(purchase.total)
+            let prefix: String = {
+                switch purchase.kind {
+                case .expense: "-"
+                case .income: "+"
+                case .transfer: ""
+                }
+            }()
+            HStack(alignment: .center, spacing: 8) {
+                Text(currency)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Color.financeAccent)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(Color.financeAccent.opacity(0.14), in: Capsule())
+
+                privacy.amountText("\(prefix)\(editDigits)")
+                    .font(.system(size: 40, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(purchase.kind == .income ? Color.financeAccent : .primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.55)
+            }
+        } else {
+            let formatted = MoneyInput.symbolDisplay(purchase.total, currency: currency)
+            switch purchase.kind {
+            case .expense:
+                privacy.amountText("-\(formatted)")
+                    .font(.system(size: 42, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            case .income:
+                privacy.amountText("+\(formatted)")
+                    .font(.system(size: 42, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(Color.financeAccent)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            case .transfer:
+                privacy.amountText(formatted)
+                    .font(.system(size: 42, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func nativeDetailFXPill(purchase: Purchase, currency: String) -> some View {
+        let rateSuffix = purchase.exchangeRate.map { " · Rate \(RateFormat.edit($0))" } ?? ""
+        if purchase.kind == .transfer,
+           let destination = purchase.destinationAccountID,
+           let received = purchase.destinationTotal,
+           model.accountCurrency(destination) != currency {
+            let destCurrency = model.accountCurrency(destination)
+            let receivedDisplay = privacy.mask(model.money(received, currency: destCurrency))
+            Text("≈ \(receivedDisplay)\(rateSuffix)")
+                .font(.caption.weight(.semibold).monospacedDigit())
                 .foregroundStyle(Color.financeAccent)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-        case .transfer:
-            privacy.amountText(formatted)
-                .font(.system(size: 42, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 5)
+                .background(Color.financeCard, in: Capsule())
+                .overlay(Capsule().stroke(Color.financeAccent.opacity(0.28), lineWidth: 1))
+        } else if let original = purchase.originalTotal, let code = purchase.originalCurrency {
+            let origDisplay = privacy.mask(model.money(original, currency: code))
+            Text("Originally \(origDisplay)\(rateSuffix)")
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(Color.financeAccent)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 5)
+                .background(Color.financeCard, in: Capsule())
+                .overlay(Capsule().stroke(Color.financeAccent.opacity(0.28), lineWidth: 1))
         }
     }
 
     private func metadataCard(purchase: Purchase) -> some View {
+        let isNative = styleDebug.isNativeTransactionUI
+        let dividerLeading: CGFloat = isNative ? 52 : 44
         let categoryDisplay = purchase.category.replacingOccurrences(of: "/", with: " · ")
         let transferEffect = model.ledger.transferAccountingEffect(for: purchase)
         let dateText = formattedDate(purchase.date)
         let timeText = purchase.date.formatted(
             Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: timeZone)
         )
+        let accountIcon = model.ledger.accounts.first(where: { $0.id == purchase.accountID })?.kind.icon ?? "creditcard"
+        let destIcon = purchase.destinationAccountID
+            .flatMap { id in model.ledger.accounts.first(where: { $0.id == id })?.kind.icon }
+            ?? "arrow.down.left.circle"
 
         return VStack(spacing: 0) {
             if purchase.kind == .transfer {
                 metadataRow(
                     label: "From",
                     value: model.accountName(purchase.accountID),
-                    icon: "arrow.up.right.circle"
+                    icon: isNative ? accountIcon : "arrow.up.right.circle"
                 )
-                Divider().padding(.leading, 44)
+                Divider().padding(.leading, dividerLeading)
                 metadataRow(
                     label: "To",
                     value: purchase.destinationAccountID.map(model.accountName) ?? "Unknown",
-                    icon: "arrow.down.left.circle"
+                    icon: isNative ? destIcon : "arrow.down.left.circle"
                 )
                 if case .expense(let expCategory, _) = transferEffect {
-                    Divider().padding(.leading, 44)
+                    Divider().padding(.leading, dividerLeading)
                     metadataRow(
                         label: "Counted as",
                         value: "Expense · \(expCategory.replacingOccurrences(of: "/", with: " · "))",
@@ -245,13 +327,26 @@ struct PurchaseDetailView: View {
                         accessibilityValue: "Expense · \(expCategory)"
                     )
                 } else if case .income = transferEffect {
-                    Divider().padding(.leading, 44)
+                    Divider().padding(.leading, dividerLeading)
                     metadataRow(
                         label: "Counted as",
                         value: "Income",
                         icon: "arrow.down.left"
                     )
                 }
+            } else if isNative {
+                metadataRow(
+                    label: purchase.kind == .income ? "Deposit to" : "Account",
+                    value: model.accountName(purchase.accountID),
+                    icon: accountIcon
+                )
+                Divider().padding(.leading, dividerLeading)
+                metadataRow(
+                    label: "Category",
+                    value: categoryDisplay,
+                    icon: CategoryCatalog.icon(for: purchase.category, in: model.ledger, kind: purchase.kind),
+                    accessibilityValue: purchase.category
+                )
             } else {
                 metadataRow(
                     label: "Category",
@@ -259,7 +354,7 @@ struct PurchaseDetailView: View {
                     icon: CategoryCatalog.icon(for: purchase.category, in: model.ledger, kind: purchase.kind),
                     accessibilityValue: purchase.category
                 )
-                Divider().padding(.leading, 44)
+                Divider().padding(.leading, dividerLeading)
                 metadataRow(
                     label: purchase.kind == .income ? "Received in" : "Account",
                     value: model.accountName(purchase.accountID),
@@ -267,13 +362,14 @@ struct PurchaseDetailView: View {
                 )
             }
 
-            Divider().padding(.leading, 44)
+            Divider().padding(.leading, dividerLeading)
             metadataRow(
                 label: "Date",
                 value: "\(dateText) · \(timeText)",
                 icon: "calendar"
             )
         }
+        .padding(.vertical, isNative ? 4 : 0)
         .registrySurface()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("detail.metadataCard")
@@ -285,38 +381,31 @@ struct PurchaseDetailView: View {
         icon: String,
         accessibilityValue: String? = nil
     ) -> some View {
-        Group {
+        let isNative = styleDebug.isNativeTransactionUI
+        return Group {
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 10) {
-                        Image(systemName: icon)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 20, alignment: .center)
-                            .accessibilityHidden(true)
+                        metadataIcon(icon, isNative: isNative)
                         Text(label)
-                            .font(.subheadline)
+                            .font(.subheadline.weight(isNative ? .medium : .regular))
                             .foregroundStyle(.secondary)
                     }
                     Text(value)
-                        .font(.subheadline.weight(.medium))
+                        .font(.subheadline.weight(isNative ? .semibold : .medium))
                         .foregroundStyle(.primary)
-                        .padding(.leading, 30)
+                        .padding(.leading, isNative ? 38 : 30)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                HStack(spacing: 12) {
-                    Image(systemName: icon)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 20, alignment: .center)
-                        .accessibilityHidden(true)
+                HStack(spacing: isNative ? 10 : 12) {
+                    metadataIcon(icon, isNative: isNative)
                     Text(label)
-                        .font(.subheadline)
+                        .font(.subheadline.weight(isNative ? .medium : .regular))
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 12)
                     Text(value)
-                        .font(.subheadline.weight(.medium))
+                        .font(.subheadline.weight(isNative ? .semibold : .medium))
                         .foregroundStyle(.primary)
                         .multilineTextAlignment(.trailing)
                         .lineLimit(2)
@@ -324,9 +413,30 @@ struct PurchaseDetailView: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 11)
+        .padding(.vertical, isNative ? 9 : 11)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(label), \(accessibilityValue ?? value)")
+    }
+
+    @ViewBuilder
+    private func metadataIcon(_ icon: String, isNative: Bool) -> some View {
+        if isNative {
+            ZStack {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.financePaper)
+                    .frame(width: 28, height: 28)
+                Image(systemName: icon)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityHidden(true)
+        } else {
+            Image(systemName: icon)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 20, alignment: .center)
+                .accessibilityHidden(true)
+        }
     }
 
     private var uncategorizedCallout: some View {

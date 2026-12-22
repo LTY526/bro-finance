@@ -73,6 +73,8 @@ private struct StyleDebugPanel: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    transactionUISection
+                    Divider()
                     accentSection
                     Divider()
                     typographySection
@@ -172,6 +174,28 @@ private struct StyleDebugPanel: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
+    }
+
+    private var transactionUISection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Transaction UI")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text(store.transactionUIStyle.displayName)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(store.accentColor)
+            }
+
+            Picker("Transaction UI", selection: $store.transactionUIStyle) {
+                ForEach(StyleDebugStore.TransactionUIStyle.allCases) { style in
+                    Text(style.displayName).tag(style)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("styleDebug.transactionUI")
+        }
     }
 
     private var accentSection: some View {

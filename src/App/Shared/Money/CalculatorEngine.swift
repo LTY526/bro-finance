@@ -58,6 +58,22 @@ struct CalculatorEngine: Sendable, Equatable {
         }
     }
 
+    var trailingOperator: Operator? {
+        if case .op(let op) = tokens.last { return op }
+        return nil
+    }
+
+    var expectsScalarDecimal: Bool {
+        switch tokens.last {
+        case .scalar:
+            return true
+        case .op(let op) where op.expectsScalarRHS:
+            return true
+        default:
+            return false
+        }
+    }
+
     var displayText: String {
         guard !tokens.isEmpty else { return "0.00" }
         return tokens.map { token in

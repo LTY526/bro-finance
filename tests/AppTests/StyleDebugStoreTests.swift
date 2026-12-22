@@ -26,6 +26,7 @@ private func makeIsolatedDefaults() -> (UserDefaults, String) {
     #expect(store.keyboardBarGap == 10)
     #expect(store.cardCornerRadius == 24)
     #expect(store.accentPreset == .evergreen)
+    #expect(store.transactionUIStyle == .current)
 }
 
 @Test @MainActor func styleDebugStorePersistsAcrossInstances() {
@@ -44,6 +45,7 @@ private func makeIsolatedDefaults() -> (UserDefaults, String) {
     first.keyboardBarGap = 0
     first.cardCornerRadius = 18
     first.accentPreset = .indigo
+    first.transactionUIStyle = .nativeProto
 
     let reloaded = StyleDebugStore(defaults: defaults)
     #expect(reloaded.showOverlay)
@@ -57,6 +59,7 @@ private func makeIsolatedDefaults() -> (UserDefaults, String) {
     #expect(reloaded.keyboardBarGap == 0)
     #expect(reloaded.cardCornerRadius == 18)
     #expect(reloaded.accentPreset == .indigo)
+    #expect(reloaded.transactionUIStyle == .nativeProto)
 }
 
 @Test @MainActor func hidingStyleDebugOverlayClosesPanelAndPersists() {
@@ -112,6 +115,7 @@ private func makeIsolatedDefaults() -> (UserDefaults, String) {
     store.keyboardBarGap = 20
     store.cardCornerRadius = 16
     store.accentPreset = .rose
+    store.transactionUIStyle = .nativeProto
 
     store.resetDefaults()
 
@@ -126,6 +130,7 @@ private func makeIsolatedDefaults() -> (UserDefaults, String) {
     #expect(store.keyboardBarGap == 10)
     #expect(store.cardCornerRadius == 24)
     #expect(store.accentPreset == .evergreen)
+    #expect(store.transactionUIStyle == .current)
 
     for key in StyleDebugStore.StorageKey.allCases {
         #expect(defaults.object(forKey: key.rawValue) == nil)
@@ -150,10 +155,12 @@ private func makeIsolatedDefaults() -> (UserDefaults, String) {
     store.keyboardBarGap = 12
     store.cardCornerRadius = 20
     store.accentPreset = .teal
+    store.transactionUIStyle = .nativeProto
 
     let json = store.exportedJSON
     #expect(json.contains("\n"))
     #expect(json.contains("\"accentPreset\" : \"teal\""))
+    #expect(json.contains("\"transactionUIStyle\" : \"nativeProto\""))
 
     let data = try #require(json.data(using: .utf8))
     let decoded = try JSONDecoder().decode(StyleDebugStore.Snapshot.self, from: data)
@@ -166,7 +173,8 @@ private func makeIsolatedDefaults() -> (UserDefaults, String) {
         trayBottomPadding: 16,
         keyboardBarGap: 12,
         cardCornerRadius: 20,
-        accentPreset: "teal"
+        accentPreset: "teal",
+        transactionUIStyle: "nativeProto"
     ))
     #expect(decoded == store.snapshot)
 }

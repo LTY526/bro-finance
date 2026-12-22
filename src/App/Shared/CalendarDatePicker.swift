@@ -23,6 +23,7 @@ struct MoneyManagerCalendarView: View {
     @State private var pickerYear: Int
 
     private static let weekdayLabels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    private static let compactWeekdayLabels = ["S", "M", "T", "W", "T", "F", "S"]
     private static let shortMonthLabels = [
         "Jan", "Feb", "Mar", "Apr",
         "May", "Jun", "Jul", "Aug",
@@ -75,6 +76,32 @@ struct MoneyManagerCalendarView: View {
     }
 
     var body: some View {
+        Group {
+            if styleDebug.isNativeTransactionUI {
+                nativeCalendarBody
+            } else {
+                legacyCalendarBody
+            }
+        }
+        .background(Color.financeCard)
+        .onAppear {
+            let comps = calendar.dateComponents([.year, .month], from: selection)
+            if let monthStart = calendar.date(from: comps) {
+                displayedMonth = monthStart
+                pickerYear = comps.year ?? pickerYear
+            }
+        }
+        .onChange(of: selection) { _, newDate in
+            showingMonthPicker = false
+            let comps = calendar.dateComponents([.year, .month], from: newDate)
+            if let monthStart = calendar.date(from: comps),
+               !calendar.isDate(monthStart, equalTo: displayedMonth, toGranularity: .month) {
+                displayedMonth = monthStart
+            }
+        }
+    }
+
+    private var legacyCalendarBody: some View {
         ZStack {
             VStack(spacing: 0) {
                 if showsHeader {
@@ -94,21 +121,294 @@ struct MoneyManagerCalendarView: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
-        .background(Color.financeCard)
-        .onAppear {
-            let comps = calendar.dateComponents([.year, .month], from: selection)
-            if let monthStart = calendar.date(from: comps) {
-                displayedMonth = monthStart
-                pickerYear = comps.year ?? pickerYear
+    }
+
+    // MARK: - Native Apple Calendar Style
+
+    private var nativeCalendarBody: some View {
+        VStack(spacing: 4) {
+            if showsHeader {
+                standaloneHeader
+                Divider().opacity(0.5)
+            }
+            if showingMonthPicker {
+                nativeInlineMonthPicker
+                    .transition(.opacity)
+            } else {
+                nativeMonthHeader
+                nativeWeekdayRow
+                nativeCalendarGrid
             }
         }
-        .onChange(of: selection) { _, newDate in
-            showingMonthPicker = false
-            let comps = calendar.dateComponents([.year, .month], from: newDate)
-            if let monthStart = calendar.date(from: comps),
-               !calendar.isDate(monthStart, equalTo: displayedMonth, toGranularity: .month) {
-                displayedMonth = monthStart
+        .padding(.horizontal, 12)
+        .padding(.top, showsHeader ? 0 : 4)
+        .padding(.bottom, showsHeader ? 10 : max(6, styleDebug.trayBottomPadding - 8))
+    }
+
+    private var nativeMonthHeader: some View {
+        HStack(spacing: 8) {
+            Button {
+                TrayHaptics.shared.selection()
+                pickerYear = calendar.component(.year, from: displayedMonth)
+                withAnimation(.snappy(duration: 0.18)) {
+                    showingMonthPicker = true
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Text(displayedMonth.formatted(.dateTime.month(.wide).year()))
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.primary)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Color.financeAccent)
+                }
+                .padding(.horizontal, 6)
+                .frame(height: 32)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Choose month and year, \(monthYearLabel(displayedMonth))")
+            .accessibilityIdentifier("calendarPicker.monthYear")
+
+            Spacer()
+
+            HStack(spacing: 6) {
+                Button {
+                    TrayHaptics.shared.selection()
+                    shiftMonth(by: -1)
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(canGoPreviousMonth ? Color.financeAccent : Color.secondary.opacity(0.3))
+                        .frame(width: 30, height: 30)
+                        .background(Color.financePaper, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!canGoPreviousMonth)
+                .accessibilityLabel("Previous month")
+                .accessibilityIdentifier("calendarPicker.prevMonth")
+
+                Button {
+                    TrayHaptics.shared.selection()
+                    shiftMonth(by: 1)
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(canGoNextMonth ? Color.financeAccent : Color.secondary.opacity(0.3))
+                        .frame(width: 30, height: 30)
+                        .background(Color.financePaper, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!canGoNextMonth)
+                .accessibilityLabel("Next month")
+                .accessibilityIdentifier("calendarPicker.nextMonth")
+            }
+        }
+        .padding(.horizontal, 2)
+        .frame(height: 34)
+    }
+
+    private var nativeWeekdayRow: some View {
+        HStack(spacing: 0) {
+            ForEach(0..<7, id: \.self) { index in
+                Text(Self.compactWeekdayLabels[index])
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary.opacity(0.7))
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .frame(height: 20)
+    }
+
+    private var nativeCalendarGrid: some View {
+        let days = gridDays(for: displayedMonth)
+        return VStack(spacing: 2) {
+            ForEach(0..<6, id: \.self) { row in
+                HStack(spacing: 0) {
+                    ForEach(0..<7, id: \.self) { col in
+                        let index = row * 7 + col
+                        if index < days.count {
+                            nativeDayCell(days[index])
+                        } else {
+                            Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                    }
+                }
+                .frame(maxHeight: .infinity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func nativeDayCell(_ cell: DayCell) -> some View {
+        let selected = calendar.isDate(cell.date, inSameDayAs: selection)
+        let isToday = calendar.isDateInToday(cell.date)
+        let selectable = isSelectable(cell.date)
+
+        let textColor: Color = {
+            if selected { return theme.onAccent }
+            if !selectable { return Color.secondary.opacity(0.22) }
+            if !cell.isInDisplayedMonth { return Color.secondary.opacity(0.35) }
+            if isToday { return Color.financeAccent }
+            return .primary
+        }()
+
+        return Button {
+            guard selectable else { return }
+            TrayHaptics.shared.selection()
+            selectDate(cell.date)
+        } label: {
+            ZStack {
+                if selected {
+                    Circle()
+                        .fill(Color.financeAccent)
+                        .frame(width: 32, height: 32)
+                } else if isToday {
+                    Circle()
+                        .strokeBorder(Color.financeAccent.opacity(0.55), lineWidth: 1.5)
+                        .background(Circle().fill(Color.financeAccent.opacity(0.08)))
+                        .frame(width: 32, height: 32)
+                }
+
+                Text("\(cell.dayNumber)")
+                    .font(.subheadline.weight(selected || isToday ? .bold : .medium).monospacedDigit())
+                    .foregroundStyle(textColor)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!selectable)
+        .accessibilityLabel(cell.date.formatted(date: .complete, time: .omitted))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(
+            cell.isInDisplayedMonth
+                ? "calendarPicker.day.\(cell.dayNumber)"
+                : "calendarPicker.overflow.\(cell.dayNumber)"
+        )
+    }
+
+    private var nativeInlineMonthPicker: some View {
+        let displayedComps = calendar.dateComponents([.year, .month], from: displayedMonth)
+        let currentComps = calendar.dateComponents([.year, .month], from: .now)
+        let currentMonthDate = calendar.date(from: currentComps)
+        let canJumpThisMonth = currentMonthDate.map(isMonthAllowed) ?? false
+        let minYear = max(1900, minDate.map { calendar.component(.year, from: $0) } ?? 1900)
+        let maxYear = min(2100, maxDate.map { calendar.component(.year, from: $0) } ?? 2100)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
+
+        return VStack(spacing: 12) {
+            HStack(spacing: 8) {
+                Button {
+                    TrayHaptics.shared.selection()
+                    withAnimation(.snappy(duration: 0.18)) {
+                        showingMonthPicker = false
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(String(pickerYear))
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                            .foregroundStyle(.primary)
+                        Image(systemName: "chevron.up")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Color.financeAccent)
+                    }
+                    .padding(.horizontal, 6)
+                    .frame(height: 32)
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                Button {
+                    TrayHaptics.shared.selection()
+                    if let thisMonth = currentMonthDate, isMonthAllowed(thisMonth) {
+                        displayedMonth = thisMonth
+                        pickerYear = currentComps.year ?? pickerYear
+                    }
+                    withAnimation(.snappy(duration: 0.18)) {
+                        showingMonthPicker = false
+                    }
+                } label: {
+                    Text("This month")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(canJumpThisMonth ? Color.financeAccent : Color.secondary.opacity(0.35))
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(Color.financeAccent.opacity(0.12), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(!canJumpThisMonth)
+                .accessibilityIdentifier("calendarPicker.thisMonth")
+
+                HStack(spacing: 6) {
+                    Button {
+                        TrayHaptics.shared.selection()
+                        pickerYear = max(minYear, pickerYear - 1)
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(pickerYear > minYear ? Color.financeAccent : Color.secondary.opacity(0.3))
+                            .frame(width: 30, height: 30)
+                            .background(Color.financePaper, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(pickerYear <= minYear)
+                    .accessibilityLabel("Previous year")
+                    .accessibilityIdentifier("calendarPicker.prevYear")
+
+                    Button {
+                        TrayHaptics.shared.selection()
+                        pickerYear = min(maxYear, pickerYear + 1)
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(pickerYear < maxYear ? Color.financeAccent : Color.secondary.opacity(0.3))
+                            .frame(width: 30, height: 30)
+                            .background(Color.financePaper, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(pickerYear >= maxYear)
+                    .accessibilityLabel("Next year")
+                    .accessibilityIdentifier("calendarPicker.nextYear")
+                }
+            }
+            .padding(.horizontal, 2)
+
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(1...12, id: \.self) { month in
+                    let targetDate = calendar.date(from: DateComponents(year: pickerYear, month: month, day: 1))
+                    let allowed = targetDate.map(isMonthAllowed) ?? false
+                    let isSelectedMonth = displayedComps.year == pickerYear && displayedComps.month == month
+                    Button {
+                        TrayHaptics.shared.selection()
+                        if let targetDate, allowed {
+                            displayedMonth = targetDate
+                        }
+                        withAnimation(.snappy(duration: 0.18)) {
+                            showingMonthPicker = false
+                        }
+                    } label: {
+                        Text(Self.shortMonthLabels[month - 1])
+                            .font(.subheadline.weight(isSelectedMonth ? .bold : .semibold))
+                            .foregroundStyle(
+                                !allowed
+                                    ? Color.secondary.opacity(0.28)
+                                    : (isSelectedMonth ? theme.onAccent : Color.primary)
+                            )
+                            .frame(maxWidth: .infinity, minHeight: 46)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(isSelectedMonth ? Color.financeAccent : Color.financePaper)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!allowed)
+                    .accessibilityIdentifier("calendarPicker.month.\(month)")
+                }
+            }
+
+            Spacer(minLength: 0)
         }
     }
 

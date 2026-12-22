@@ -98,6 +98,8 @@ private struct ExpenseForm: View {
     @State private var didInitializeFocus = false
     @State private var titleTracksCategory: Bool
     @State private var tagInput = ""
+    @State private var showingTagsEditor = false
+    @State private var previewingReceipt: ReceiptAttachment?
     @FocusState private var tagsFocused: Bool
     @FocusState private var noteFocused: Bool
 
@@ -153,11 +155,15 @@ private struct ExpenseForm: View {
     private var locked: Bool { !purchase.repayments.isEmpty }
 
     private var traySequence: [TransactionTrayField] {
-        TransactionTrayField.sequence(for: purchase.kind, locked: locked)
+        if styleDebug.isNativeTransactionUI {
+            return TransactionTrayField.nativeSequence(for: purchase.kind, locked: locked)
+        }
+        return TransactionTrayField.sequence(for: purchase.kind, locked: locked)
     }
 
     private var initialTrayField: TransactionTrayField {
         if let initialFieldOverride { return initialFieldOverride }
+        if styleDebug.isNativeTransactionUI { return .amount }
         return purchase.kind == .transfer ? .from : .account
     }
 
@@ -226,7 +232,11 @@ private struct ExpenseForm: View {
                     .padding(.bottom, 6)
                     .background(Color.financePaper)
 
-                trayForm(candidate: candidate, preview: preview)
+                if styleDebug.isNativeTransactionUI {
+                    nativeProtoForm(candidate: candidate, preview: preview)
+                } else {
+                    trayForm(candidate: candidate, preview: preview)
+                }
             }
             .background(Color.financePaper)
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -304,6 +314,15 @@ private struct ExpenseForm: View {
             .sheet(isPresented: $showingAddAccount, onDismiss: selectNewlyAddedAccountIfNeeded) {
                 AccountEditor(account: nil)
             }
+            .sheet(item: $previewingReceipt) { attachment in
+                ReceiptPreviewSheet(
+                    attachment: attachment,
+                    onUnlinkMissing: {
+                        receiptTracker.remove(id: attachment.id)
+                        purchase.receipts = receiptTracker.attachments
+                    }
+                )
+            }
             .sheet(item: $scheduling, onDismiss: {
                 if createdSchedule && !editing {
                     cancelled = true
@@ -364,36 +383,54 @@ private struct ExpenseForm: View {
 
     // MARK: - Shared Controls
 
+    @ViewBuilder
     private var kindSwitcher: some View {
-        HStack(spacing: 0) {
-            ForEach([Purchase.Kind.income, .expense, .transfer], id: \.self) { kind in
-                let selected = purchase.kind == kind
-                Button {
+        if styleDebug.isNativeTransactionUI {
+            Picker("Transaction type", selection: Binding(
+                get: { purchase.kind },
+                set: { newKind in
                     TrayHaptics.shared.selection()
-                    withAnimation(.snappy(duration: 0.25)) { switchKind(to: kind) }
-                } label: {
-                    Text(kind.rawValue.capitalized)
-                        .font(.subheadline.bold())
-                        .foregroundStyle(selected ? theme.onAccent : Color.primary)
-                        .frame(maxWidth: .infinity, minHeight: 36)
-                        .background {
-                            if selected {
-                                Capsule().fill(Color.financeAccent)
-                                    .matchedGeometryEffect(id: "kind", in: kindAnimation)
-                            }
-                        }
-                        .contentShape(Capsule())
+                    withAnimation(.snappy(duration: 0.22)) { switchKind(to: newKind) }
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
+            )) {
+                ForEach([Purchase.Kind.income, .expense, .transfer], id: \.self) { kind in
+                    Text(kind.rawValue.capitalized).tag(kind)
+                }
             }
+            .pickerStyle(.segmented)
+            .disabled(locked)
+            .accessibilityIdentifier("expense.kind")
+        } else {
+            HStack(spacing: 0) {
+                ForEach([Purchase.Kind.income, .expense, .transfer], id: \.self) { kind in
+                    let selected = purchase.kind == kind
+                    Button {
+                        TrayHaptics.shared.selection()
+                        withAnimation(.snappy(duration: 0.25)) { switchKind(to: kind) }
+                    } label: {
+                        Text(kind.rawValue.capitalized)
+                            .font(.subheadline.bold())
+                            .foregroundStyle(selected ? theme.onAccent : Color.primary)
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                            .background {
+                                if selected {
+                                    Capsule().fill(Color.financeAccent)
+                                        .matchedGeometryEffect(id: "kind", in: kindAnimation)
+                                }
+                            }
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(4)
+            .background(Color.financeCard, in: Capsule())
+            .overlay(Capsule().stroke(Color.primary.opacity(0.08)))
+            .accessibilityElement(children: .contain)
+            .disabled(locked)
+            .accessibilityIdentifier("expense.kind")
         }
-        .padding(4)
-        .background(Color.financeCard, in: Capsule())
-        .overlay(Capsule().stroke(Color.primary.opacity(0.08)))
-        .accessibilityElement(children: .contain)
-        .disabled(locked)
-        .accessibilityIdentifier("expense.kind")
     }
 
     private var floatingKeyboardBar: some View {
@@ -457,6 +494,749 @@ private struct ExpenseForm: View {
         .padding(.horizontal, 16)
         .padding(.top, 6)
         .padding(.bottom, styleDebug.keyboardBarGap)
+    }
+
+    // MARK: - Native Prototype Form (Variant A: Hero Amount + Inset Rows + Optional Chips)
+
+    private func nativeProtoForm(candidate: Purchase?, preview: Result<Purchase, any Error>?) -> some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 10) {
+                        nativeHeroAmountBlock
+                            .id(TransactionTrayField.amount)
+
+                        nativeInsetFieldsCard
+
+                        nativeOptionalChipStrip(candidate: candidate, preview: preview)
+
+                        if showingTagsEditor || tagsFocused || !purchase.tags.isEmpty {
+                            nativeTagsCard
+                                .id("native.tags")
+                        }
+
+                        if locked {
+                            Text(lockedFooterText)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 4)
+                        } else if purchase.kind == .transfer && purchase.destinationAccountID == nil && model.ledger.activeAccounts.count < 2 {
+                            Text("Add a second account to record a transfer.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 4)
+                        }
+
+                        if purchase.kind == .expense && !split.friends.isEmpty {
+                            nativeSplitSummaryCard(candidate: candidate, preview: preview)
+                        }
+
+                        if !receiptTracker.attachments.isEmpty {
+                            nativeReceiptsThumbnailsCard
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                    .padding(.bottom, 14)
+                }
+                .scrollIndicators(.hidden)
+                .background(Color.financePaper)
+                .onChange(of: activeTrayField) { _, field in
+                    guard let field else { return }
+                    let target = field == .conversion ? .amount : field
+                    withAnimation(.snappy(duration: 0.22)) {
+                        proxy.scrollTo(target, anchor: .center)
+                    }
+                }
+                .onChange(of: tagsFocused) { _, focused in
+                    guard focused else { return }
+                    withAnimation(.snappy(duration: 0.22)) {
+                        proxy.scrollTo("native.tags", anchor: .center)
+                    }
+                }
+            }
+
+            if let field = activeTrayField, field != .note {
+                TransactionInputTray(
+                    activeField: field,
+                    purchase: $purchase,
+                    calculator: $calculator,
+                    conversion: $conversion,
+                    selectedCurrency: selectedCurrency,
+                    targetCurrency: targetCurrency,
+                    defaultRate: defaultRate,
+                    onCurrency: selectCurrency,
+                    canStepPrevious: canStepTray(-1),
+                    canStepNext: canStepTray(1),
+                    onPrevious: { stepTray(-1) },
+                    onNext: { stepTray(1) },
+                    onClose: {
+                        activeTrayField = nil
+                        noteFocused = false
+                    },
+                    onSelectAccount: handleTrayAccountSelection,
+                    onAddAccount: {
+                        knownAccountIDsBeforeAdd = Set(model.ledger.activeAccounts.map(\.id))
+                        showingAddAccount = true
+                    },
+                    onCategoryCommitted: { stepTray(1) },
+                    onAmountConfirmed: {
+                        if canStepTray(1) {
+                            stepTray(1)
+                        } else {
+                            activeTrayField = nil
+                        }
+                    }
+                )
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .background(Color.financePaper)
+    }
+
+    private var nativeHeroAmountBlock: some View {
+        let isActive = activeTrayField == .amount || activeTrayField == .conversion
+        let prefix: String = {
+            if calculator.isEmpty { return "" }
+            switch purchase.kind {
+            case .expense: return "-"
+            case .income: return "+"
+            case .transfer: return ""
+            }
+        }()
+        let digitsColor: Color = {
+            if locked { return .secondary }
+            if calculator.isEmpty { return .secondary.opacity(0.6) }
+            if calculator.evaluatedCents == nil { return .red }
+            return purchase.kind == .income ? Color.financeAccent : .primary
+        }()
+
+        return VStack(spacing: 6) {
+            Button {
+                guard !locked else { return }
+                TrayHaptics.shared.selection()
+                noteFocused = false
+                tagsFocused = false
+                withAnimation(.snappy(duration: 0.2)) {
+                    activeTrayField = .amount
+                }
+            } label: {
+                HStack(alignment: .center, spacing: 8) {
+                    Text(selectedCurrency)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(locked ? .secondary : Color.financeAccent)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule()
+                                .fill(locked ? Color.primary.opacity(0.08) : Color.financeAccent.opacity(0.14))
+                        )
+
+                    HStack(spacing: 2) {
+                        Text("\(prefix)\(calculator.displayText)")
+                            .font(.system(size: 38, weight: .bold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(digitsColor)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.55)
+
+                        if isActive && !locked {
+                            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                                .fill(Color.financeAccent)
+                                .frame(width: 2.5, height: 30)
+                        }
+                    }
+
+                    if locked {
+                        Image(systemName: "lock.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(isActive && !locked ? Color.financeAccent.opacity(0.12) : Color.clear)
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(locked)
+            .accessibilityIdentifier("tray.field.amount")
+
+            if hasFX {
+                Button {
+                    guard !locked else { return }
+                    TrayHaptics.shared.selection()
+                    noteFocused = false
+                    tagsFocused = false
+                    calculator.press(.equals)
+                    withAnimation(.snappy(duration: 0.2)) {
+                        activeTrayField = .conversion
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("≈ \(targetCurrency) \(MoneyInput.edit(conversion.converted(calculator.evaluatedCents ?? 0) ?? 0))")
+                            .font(.caption.weight(.bold).monospacedDigit())
+                        Text("· Rate \(RateFormat.edit(conversion.rate))")
+                            .font(.caption.weight(.medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    .foregroundStyle(Color.financeAccent)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 5)
+                    .background(Color.financeCard, in: Capsule())
+                    .overlay(Capsule().stroke(Color.financeAccent.opacity(0.28), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .disabled(locked)
+                .accessibilityIdentifier("fx.converted.button")
+            }
+        }
+    }
+
+    private var nativeInsetFieldsCard: some View {
+        let account = model.ledger.accounts.first(where: { $0.id == purchase.accountID })
+        let destAccount = purchase.destinationAccountID.flatMap { id in
+            model.ledger.accounts.first(where: { $0.id == id })
+        }
+        let categoryIcon = CategoryCatalog.icon(for: purchase.category, in: model.ledger, kind: purchase.kind)
+        let categoryDisplay = purchase.category.replacingOccurrences(of: "/", with: " · ")
+
+        return VStack(spacing: 0) {
+            if purchase.kind == .transfer {
+                nativeFieldRow(
+                    icon: account?.kind.icon ?? "arrow.up.right.circle",
+                    label: "From",
+                    field: .from,
+                    identifier: "tray.field.from",
+                    disabled: locked
+                ) {
+                    Text(account?.name ?? "Unknown account")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(locked ? .secondary : .primary)
+                        .lineLimit(1)
+                }
+                .id(TransactionTrayField.from)
+
+                Divider().padding(.leading, 52)
+
+                HStack(spacing: 4) {
+                    nativeFieldRow(
+                        icon: destAccount?.kind.icon ?? "arrow.down.left.circle",
+                        label: "To",
+                        field: .to,
+                        identifier: "tray.field.to",
+                        disabled: locked
+                    ) {
+                        Text(destAccount?.name ?? "Select account")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(destAccount == nil || locked ? .secondary : .primary)
+                            .lineLimit(1)
+                    }
+                    if !locked, let dest = purchase.destinationAccountID, dest != purchase.accountID {
+                        Button {
+                            TrayHaptics.shared.selection()
+                            let oldFrom = purchase.accountID
+                            purchase.accountID = dest
+                            purchase.destinationAccountID = oldFrom
+                            conversion.setRate(defaultRate)
+                        } label: {
+                            Image(systemName: "arrow.up.arrow.down")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(Color.financeAccent)
+                                .frame(width: 30, height: 30)
+                                .background(Color.financeAccent.opacity(0.12), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.trailing, 10)
+                        .accessibilityLabel("Swap accounts")
+                        .accessibilityIdentifier("expense.transfer.swap")
+                    }
+                }
+                .id(TransactionTrayField.to)
+            } else {
+                nativeFieldRow(
+                    icon: account?.kind.icon ?? "creditcard",
+                    label: purchase.kind == .income ? "Deposit to" : "Account",
+                    field: .account,
+                    identifier: "tray.field.account",
+                    disabled: locked
+                ) {
+                    Text(account?.name ?? "Unknown account")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(locked ? .secondary : .primary)
+                        .lineLimit(1)
+                }
+                .id(TransactionTrayField.account)
+
+                Divider().padding(.leading, 52)
+
+                nativeFieldRow(
+                    icon: categoryIcon,
+                    label: "Category",
+                    field: .category,
+                    identifier: "tray.field.category",
+                    disabled: false
+                ) {
+                    Text(categoryDisplay)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(purchase.isUncategorized ? .secondary : .primary)
+                        .lineLimit(1)
+                        .accessibilityLabel(purchase.category)
+                }
+                .id(TransactionTrayField.category)
+            }
+
+            Divider().padding(.leading, 52)
+
+            nativeFieldRow(
+                icon: "calendar",
+                label: "Date",
+                field: .date,
+                identifier: "tray.field.date",
+                disabled: locked
+            ) {
+                Text(nativeFormattedDate(purchase.date))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(locked ? .secondary : .primary)
+                    .lineLimit(1)
+            }
+            .id(TransactionTrayField.date)
+
+            Divider().padding(.leading, 52)
+
+            nativeNoteRow
+                .id(TransactionTrayField.note)
+        }
+        .padding(.vertical, 4)
+        .registrySurface()
+    }
+
+    private func nativeFieldRow<ValueContent: View>(
+        icon: String,
+        label: String,
+        field: TransactionTrayField,
+        identifier: String,
+        disabled: Bool,
+        @ViewBuilder value: () -> ValueContent
+    ) -> some View {
+        let isActive = activeTrayField == field
+        return Button {
+            guard !disabled else { return }
+            TrayHaptics.shared.selection()
+            noteFocused = false
+            tagsFocused = false
+            withAnimation(.snappy(duration: 0.2)) {
+                activeTrayField = field
+            }
+        } label: {
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(isActive ? Color.financeAccent : Color.financePaper)
+                        .frame(width: 28, height: 28)
+                    Image(systemName: icon)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(isActive ? theme.onAccent : Color.secondary)
+                }
+
+                Text(label)
+                    .font(.subheadline.weight(isActive ? .semibold : .medium))
+                    .foregroundStyle(isActive ? Color.financeAccent : .secondary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 10)
+
+                value()
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: max(40, styleDebug.formRowHeight - 2))
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(isActive ? Color.financeAccent.opacity(0.12) : Color.clear)
+            )
+            .padding(.horizontal, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .accessibilityIdentifier(identifier)
+    }
+
+    private var nativeNoteRow: some View {
+        let isActive = activeTrayField == .note || noteFocused
+        return HStack(spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isActive ? Color.financeAccent : Color.financePaper)
+                    .frame(width: 28, height: 28)
+                Image(systemName: "text.alignleft")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(isActive ? theme.onAccent : Color.secondary)
+            }
+
+            Text("Note")
+                .font(.subheadline.weight(isActive ? .semibold : .medium))
+                .foregroundStyle(isActive ? Color.financeAccent : .secondary)
+                .lineLimit(1)
+
+            TextField("Add a note", text: $purchase.title)
+                .font(.subheadline.weight(.medium))
+                .multilineTextAlignment(.trailing)
+                .submitLabel(.done)
+                .onSubmit {
+                    noteFocused = false
+                    activeTrayField = nil
+                }
+                .focused($noteFocused)
+                .accessibilityIdentifier("tray.field.note")
+        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: max(40, styleDebug.formRowHeight - 2))
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(isActive ? Color.financeAccent.opacity(0.12) : Color.clear)
+        )
+        .padding(.horizontal, 4)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            noteFocused = true
+        }
+    }
+
+    private func nativeOptionalChipStrip(candidate: Purchase?, preview: Result<Purchase, any Error>?) -> some View {
+        let tagCount = purchase.tags.count
+        let tagLabel: String = {
+            if tagCount == 0 { return "Tags" }
+            if tagCount == 1, let first = purchase.tags.first { return "#\(first)" }
+            return "\(tagCount) tags"
+        }()
+
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Button {
+                    TrayHaptics.shared.selection()
+                    noteFocused = false
+                    tagsFocused = false
+                    activeTrayField = nil
+                    scheduling = (try? preview?.get()) ?? candidate ?? purchase
+                } label: {
+                    nativeOptionChipLabel(icon: "repeat", title: "Repeat", filled: false)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Repeat or installment")
+                .accessibilityIdentifier("expense.repInst")
+
+                if purchase.kind == .expense {
+                    let hasSplit = !split.friends.isEmpty
+                    Button {
+                        TrayHaptics.shared.selection()
+                        noteFocused = false
+                        tagsFocused = false
+                        activeTrayField = nil
+                        showingSplit = true
+                    } label: {
+                        nativeOptionChipLabel(
+                            icon: "person.2",
+                            title: hasSplit ? "Split · \(split.friends.count + 1)" : "Split",
+                            filled: hasSplit,
+                            disabled: candidate == nil
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(candidate == nil)
+                    .accessibilityIdentifier("expense.split")
+                }
+
+                Button {
+                    TrayHaptics.shared.selection()
+                    noteFocused = false
+                    activeTrayField = nil
+                    withAnimation(.snappy(duration: 0.2)) {
+                        showingTagsEditor = true
+                    }
+                    tagsFocused = true
+                } label: {
+                    nativeOptionChipLabel(
+                        icon: "number",
+                        title: tagLabel,
+                        filled: tagCount > 0 || showingTagsEditor || tagsFocused
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("expense.tags.toggle")
+
+                ReceiptsCardView(
+                    attachments: receiptTracker.attachments,
+                    isImporting: $isImportingReceipts,
+                    isCancelled: cancelled,
+                    compactChip: true,
+                    onBeginCapture: {
+                        noteFocused = false
+                        tagsFocused = false
+                        activeTrayField = nil
+                    },
+                    onAdd: { attachment in
+                        guard !cancelled && !saved else {
+                            ReceiptFileStore.shared.delete(attachment)
+                            return
+                        }
+                        receiptTracker.append(attachment)
+                        purchase.receipts = receiptTracker.attachments
+                    },
+                    onRemove: { id in
+                        receiptTracker.remove(id: id)
+                        purchase.receipts = receiptTracker.attachments
+                    }
+                )
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    private func nativeOptionChipLabel(
+        icon: String,
+        title: String,
+        filled: Bool,
+        disabled: Bool = false
+    ) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.caption.weight(.semibold))
+            Text(title)
+                .font(.caption.weight(.semibold))
+        }
+        .foregroundStyle(disabled ? Color.secondary.opacity(0.4) : (filled ? Color.financeAccent : .secondary))
+        .padding(.horizontal, 11)
+        .frame(height: 32)
+        .background(
+            Capsule()
+                .fill(filled ? Color.financeAccent.opacity(0.14) : Color.financeCard)
+        )
+        .overlay(
+            Capsule()
+                .stroke(filled ? Color.financeAccent.opacity(0.32) : Color.primary.opacity(0.08), lineWidth: 1)
+        )
+    }
+
+    private var nativeTagsCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "number")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.financeAccent)
+                TextField("Add tags (comma or space)", text: $tagInput)
+                    .font(.subheadline.weight(.medium))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($tagsFocused)
+                    .accessibilityIdentifier("expense.tags.input")
+                    .onChange(of: tagsFocused) { _, focused in
+                        if focused {
+                            activeTrayField = nil
+                        } else {
+                            commitTags()
+                            if purchase.tags.isEmpty { showingTagsEditor = false }
+                        }
+                    }
+                    .onChange(of: tagInput) { _, input in
+                        guard let separator = input.lastIndex(where: { $0 == "," || $0.isWhitespace }) else { return }
+                        let tokens = input[...separator].split { $0 == "," || $0.isWhitespace }.map(String.init)
+                        purchase.tags = Purchase.normalizeTags(purchase.tags + tokens)
+                        tagInput = String(input[input.index(after: separator)...])
+                    }
+                    .onSubmit { commitTags() }
+
+                if tagsFocused {
+                    Button("Done") { tagsFocused = false }
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Color.financeAccent)
+                }
+            }
+
+            if tagsFocused || !purchase.tags.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(purchase.tags, id: \.self) { tag in
+                            Button {
+                                purchase.tags.removeAll { $0 == tag }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text("#\(tag)")
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 9, weight: .bold))
+                                }
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.financeAccent)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(Color.financeAccent.opacity(0.14), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Remove tag \(tag)")
+                        }
+                        if tagsFocused {
+                            ForEach(model.ledger.allTags, id: \.self) { tag in
+                                if !purchase.tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) {
+                                    Button {
+                                        purchase.tags.append(tag)
+                                    } label: {
+                                        HStack(spacing: 3) {
+                                            Image(systemName: "plus")
+                                                .font(.system(size: 9, weight: .bold))
+                                            Text(tag)
+                                        }
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 5)
+                                        .background(Color.financePaper, in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .registrySurface()
+        .onChange(of: activeTrayField) { _, field in
+            if field != nil { tagsFocused = false }
+        }
+    }
+
+    private func nativeSplitSummaryCard(candidate: Purchase?, preview: Result<Purchase, any Error>?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                noteFocused = false
+                tagsFocused = false
+                activeTrayField = nil
+                showingSplit = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "person.2")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.financeAccent)
+                    Text("Split summary")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text(split.people)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.financeAccent)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(candidate == nil)
+
+            switch preview {
+            case .success(let bill):
+                SplitTotals(purchase: bill, prefix: "expense")
+                    .font(.subheadline)
+            case .failure(let error):
+                Text(error.localizedDescription)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            case nil:
+                EmptyView()
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .registrySurface()
+    }
+
+    private var nativeReceiptsThumbnailsCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: "paperclip")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.financeAccent)
+                Text("Receipts")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text("\(receiptTracker.attachments.count)")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(Color.financeAccent)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Color.financeAccent.opacity(0.14), in: Capsule())
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(receiptTracker.attachments) { attachment in
+                        VStack(alignment: .leading, spacing: 4) {
+                            ZStack(alignment: .topTrailing) {
+                                Button {
+                                    noteFocused = false
+                                    tagsFocused = false
+                                    activeTrayField = nil
+                                    previewingReceipt = attachment
+                                } label: {
+                                    ReceiptThumbnailView(attachment: attachment, store: .shared, size: 68)
+                                }
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    receiptTracker.remove(id: attachment.id)
+                                    purchase.receipts = receiptTracker.attachments
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 18))
+                                        .symbolRenderingMode(.palette)
+                                        .foregroundStyle(.white, Color.black.opacity(0.72))
+                                }
+                                .buttonStyle(.plain)
+                                .offset(x: 5, y: -5)
+                            }
+                            .padding(.top, 5)
+                            .padding(.trailing, 5)
+
+                            Text(attachment.fileName)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .frame(width: 68, alignment: .leading)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .registrySurface()
+    }
+
+    private func nativeFormattedDate(_ date: Date) -> String {
+        let dayMonth = EditorialDateFormat.dayMonth(date, calendar: calendar, locale: locale, timeZone: timeZone)
+        if calendar.isDateInToday(date) {
+            return "Today, \(dayMonth)"
+        }
+        if calendar.isDateInYesterday(date) {
+            return "Yesterday, \(dayMonth)"
+        }
+        let weekday = date.formatted(
+            Date.VerbatimFormatStyle(
+                format: "\(weekday: .abbreviated)",
+                locale: locale,
+                timeZone: timeZone,
+                calendar: calendar
+            )
+        )
+        let full = EditorialDateFormat.dayMonthYear(date, calendar: calendar, locale: locale, timeZone: timeZone)
+        return "\(weekday), \(full)"
     }
 
     private func trayForm(candidate: Purchase?, preview: Result<Purchase, any Error>?) -> some View {
@@ -917,7 +1697,9 @@ private struct ExpenseForm: View {
 
         // Remap active tray field if it doesn't apply to the new kind
         if let current = activeTrayField, current != .conversion {
-            let valid = TransactionTrayField.sequence(for: newKind, locked: locked)
+            let valid = styleDebug.isNativeTransactionUI
+                ? TransactionTrayField.nativeSequence(for: newKind, locked: locked)
+                : TransactionTrayField.sequence(for: newKind, locked: locked)
             if !valid.contains(current) {
                 switch (current, newKind) {
                 case (.account, .transfer): activeTrayField = .from
