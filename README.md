@@ -53,7 +53,8 @@
   <img src="docs/assets/screenshots/dark/entry.png" alt="Add Transaction (Dark)" width="200">
   <img src="docs/assets/screenshots/dark/insights.png" alt="Insights & Budgets (Dark)" width="200">
   <img src="docs/assets/screenshots/dark/accounts.png" alt="Accounts & Net Worth (Dark)" width="200">
-  <img src="docs/assets/screenshots/dark/split.png" alt="Split & Repayments (Dark)" width="200">
+  <img src="docs/assets/screenshots/dark/split.png" alt="Repayment Sheet (Dark)" width="200">
+  <img src="docs/assets/screenshots/dark/fx.png" alt="Historical FX & Live Rates (Dark)" width="200">
 </details>
 
 <details>
@@ -63,7 +64,8 @@
   <img src="docs/assets/screenshots/light/entry.png" alt="Add Transaction (Light)" width="200">
   <img src="docs/assets/screenshots/light/insights.png" alt="Insights & Budgets (Light)" width="200">
   <img src="docs/assets/screenshots/light/accounts.png" alt="Accounts & Net Worth (Light)" width="200">
-  <img src="docs/assets/screenshots/light/split.png" alt="Split & Repayments (Light)" width="200">
+  <img src="docs/assets/screenshots/light/split.png" alt="Repayment Sheet (Light)" width="200">
+  <img src="docs/assets/screenshots/light/fx.png" alt="Historical FX & Live Rates (Light)" width="200">
 </details>
 
 ## Download
