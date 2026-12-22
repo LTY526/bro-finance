@@ -116,11 +116,23 @@ public extension Ledger {
 
 public extension LedgerSession {
     func saveSavingsGoal(_ goal: SavingsGoal) throws {
-        try commit { try $0.saveSavingsGoal(goal) }
+        try commit(audit: { _, _, _ in
+            AuditEntry(
+                action: .goalSaved,
+                entityKind: "goal",
+                entityID: goal.id,
+                summary: "Saved savings goal \(goal.name) (\(AuditEntry.formatCents(goal.targetCents, currency: goal.currencyCode)))",
+                redactedSummary: "Saved savings goal \(goal.name)",
+                changedFields: ["savingsGoals"]
+            )
+        }) { try $0.saveSavingsGoal(goal) }
     }
 
     func deleteSavingsGoal(id: UUID) throws {
-        try commit { try $0.deleteSavingsGoal(id: id) }
+        try commit(audit: { before, _, _ in
+            let name = before.savingsGoals.first(where: { $0.id == id })?.name ?? "Savings goal"
+            return AuditEntry(action: .goalDeleted, entityKind: "goal", entityID: id, summary: "Deleted savings goal \(name)", changedFields: ["savingsGoals"])
+        }) { try $0.deleteSavingsGoal(id: id) }
     }
 
     @discardableResult
@@ -131,7 +143,19 @@ public extension LedgerSession {
         date: Date = .now,
         note: String = ""
     ) throws -> GoalEvent {
-        try commit {
+        try commit(audit: { _, after, _ in
+            let goal = after.savingsGoals.first(where: { $0.id == goalID })
+            let name = goal?.name ?? "Savings goal"
+            let currency = goal?.currencyCode ?? after.currencyCode
+            return AuditEntry(
+                action: .goalMoved,
+                entityKind: "goal",
+                entityID: goalID,
+                summary: "Topped up \(name) (\(AuditEntry.formatCents(amount, currency: currency)))",
+                redactedSummary: "Topped up \(name)",
+                changedFields: ["savingsGoals"]
+            )
+        }) {
             try $0.topUpSavingsGoal(goalID: goalID, accountID: accountID, amount: amount, date: date, note: note)
         }
     }
@@ -144,13 +168,28 @@ public extension LedgerSession {
         date: Date = .now,
         note: String = ""
     ) throws -> GoalEvent {
-        try commit {
+        try commit(audit: { _, after, _ in
+            let goal = after.savingsGoals.first(where: { $0.id == goalID })
+            let name = goal?.name ?? "Savings goal"
+            let currency = goal?.currencyCode ?? after.currencyCode
+            return AuditEntry(
+                action: .goalMoved,
+                entityKind: "goal",
+                entityID: goalID,
+                summary: "Withdrew from \(name) (\(AuditEntry.formatCents(amount, currency: currency)))",
+                redactedSummary: "Withdrew from \(name)",
+                changedFields: ["savingsGoals"]
+            )
+        }) {
             try $0.withdrawFromSavingsGoal(goalID: goalID, accountID: accountID, amount: amount, date: date, note: note)
         }
     }
 
     func deleteGoalMovement(goalID: UUID, eventID: UUID) throws {
-        try commit { try $0.deleteGoalMovement(goalID: goalID, eventID: eventID) }
+        try commit(audit: { _, after, _ in
+            let name = after.savingsGoals.first(where: { $0.id == goalID })?.name ?? "Savings goal"
+            return AuditEntry(action: .goalMoved, entityKind: "goal", entityID: goalID, summary: "Deleted movement on \(name)", changedFields: ["savingsGoals"])
+        }) { try $0.deleteGoalMovement(goalID: goalID, eventID: eventID) }
     }
 
     func closeSavingsGoalToRespectiveAccounts(
@@ -158,7 +197,10 @@ public extension LedgerSession {
         status: GoalStatus? = nil,
         date: Date = .now
     ) throws {
-        try commit {
+        try commit(audit: { _, after, _ in
+            let name = after.savingsGoals.first(where: { $0.id == id })?.name ?? "Savings goal"
+            return AuditEntry(action: .goalMoved, entityKind: "goal", entityID: id, summary: "Closed savings goal \(name)", changedFields: ["savingsGoals"])
+        }) {
             try $0.closeSavingsGoalToRespectiveAccounts(id: id, status: status, date: date)
         }
     }
@@ -170,7 +212,10 @@ public extension LedgerSession {
         status: GoalStatus? = nil,
         date: Date = .now
     ) throws -> [Purchase] {
-        try commit {
+        try commit(audit: { _, after, _ in
+            let name = after.savingsGoals.first(where: { $0.id == id })?.name ?? "Savings goal"
+            return AuditEntry(action: .goalMoved, entityKind: "goal", entityID: id, summary: "Closed and consolidated savings goal \(name)", changedFields: ["savingsGoals", "purchases"])
+        }) {
             try $0.closeSavingsGoalToSingleAccount(
                 id: id,
                 destinationAccountID: destinationAccountID,
@@ -186,7 +231,17 @@ public extension LedgerSession {
         releases: [(goalID: UUID, amount: Int64)],
         date: Date = .now
     ) throws {
-        try commit {
+        try commit(audit: { _, after, _ in
+            let currency = after.currency(for: purchase.accountID)
+            return AuditEntry(
+                action: .purchaseCreated,
+                entityKind: "purchase",
+                entityID: purchase.id,
+                summary: "Saved \(purchase.title) with pot release (\(AuditEntry.formatCents(purchase.total, currency: currency)))",
+                redactedSummary: "Saved \(purchase.title) with pot release",
+                changedFields: ["purchases", "savingsGoals"]
+            )
+        }) {
             try $0.releaseReservesAndSavePurchase(purchase, accountID: accountID, releases: releases, date: date)
         }
     }
@@ -196,7 +251,17 @@ public extension LedgerSession {
         releases: [(goalID: UUID, accountID: UUID, amount: Int64)],
         date: Date = .now
     ) throws {
-        try commit {
+        try commit(audit: { _, after, _ in
+            let currency = after.currency(for: purchase.accountID)
+            return AuditEntry(
+                action: .purchaseCreated,
+                entityKind: "purchase",
+                entityID: purchase.id,
+                summary: "Saved \(purchase.title) with pot release (\(AuditEntry.formatCents(purchase.total, currency: currency)))",
+                redactedSummary: "Saved \(purchase.title) with pot release",
+                changedFields: ["purchases", "savingsGoals"]
+            )
+        }) {
             try $0.releaseReservesAndSavePurchase(purchase, releases: releases, date: date)
         }
     }
@@ -212,7 +277,17 @@ public extension LedgerSession {
         date: Date = .now,
         calendar: Calendar = .current
     ) throws -> Purchase {
-        try commit {
+        try commit(audit: { _, after, purchase in
+            let currency = after.currency(for: purchase.accountID)
+            return AuditEntry(
+                action: .schedulePosted,
+                entityKind: "purchase",
+                entityID: purchase.id,
+                summary: "Posted scheduled \(purchase.title) with pot release (\(AuditEntry.formatCents(purchase.total, currency: currency)))",
+                redactedSummary: "Posted scheduled \(purchase.title) with pot release",
+                changedFields: ["purchases", "schedules", "savingsGoals"]
+            )
+        }) {
             try $0.releaseReservesAndPostDueOccurrence(
                 scheduleID: scheduleID,
                 occurrenceDate: occurrenceDate,

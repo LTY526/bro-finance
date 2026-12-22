@@ -198,6 +198,7 @@ public struct LedgerBackup: Codable, Sendable {
         _ ledger: Ledger,
         receiptsRootDirectory: URL,
         to destinationURL: URL,
+        auditLogData: Data? = nil,
         appVersion: String? = nil,
         exportedAt: Date = .now
     ) throws {
@@ -210,6 +211,14 @@ public struct LedgerBackup: Codable, Sendable {
                 modifiedAt: exportedAt
             )
         ]
+        if let auditLogData, !auditLogData.isEmpty {
+            entries.append(ZipWriteEntry(
+                path: "audit-log.jsonl",
+                source: .data(auditLogData),
+                compression: .deflate,
+                modifiedAt: exportedAt
+            ))
+        }
 
         let resolvedRoot = receiptsRootDirectory.standardizedFileURL
         let rootPrefix = resolvedRoot.path.hasSuffix("/") ? resolvedRoot.path : resolvedRoot.path + "/"
@@ -375,7 +384,7 @@ public struct LedgerBackup: Codable, Sendable {
             return .skip
         }
 
-        if path == "ledger.json" {
+        if path == "ledger.json" || path == "audit-log.jsonl" {
             return isDirectory ? .reject(path) : .extract
         }
 
@@ -395,23 +404,35 @@ public struct LedgerBackup: Codable, Sendable {
     public static func applyRestore(
         _ prepared: PreparedLedgerRestore,
         into session: LedgerSession,
-        receiptsRootDirectory: URL
+        receiptsRootDirectory: URL,
+        auditLogStore: AuditLogStore? = nil
     ) throws {
         try validate(prepared.ledger)
 
         switch prepared.format {
         case .json, .mmbak:
-            try session.replaceLedger(prepared.ledger)
+            let restoreEntry = AuditEntry(
+                action: .backupRestored,
+                entityKind: "ledger",
+                summary: "Restored \(prepared.format.rawValue.uppercased()) backup (\(prepared.ledger.accounts.count) accounts, \(prepared.ledger.purchases.count) transactions)"
+            )
+            try session.replaceLedger(prepared.ledger, auditEntry: restoreEntry)
             prepared.cleanup()
         case .zip:
-            try applyZIPRestore(prepared, into: session, receiptsRootDirectory: receiptsRootDirectory)
+            try applyZIPRestore(
+                prepared,
+                into: session,
+                receiptsRootDirectory: receiptsRootDirectory,
+                auditLogStore: auditLogStore
+            )
         }
     }
 
     private static func applyZIPRestore(
         _ prepared: PreparedLedgerRestore,
         into session: LedgerSession,
-        receiptsRootDirectory: URL
+        receiptsRootDirectory: URL,
+        auditLogStore: AuditLogStore? = nil
     ) throws {
         guard let stagingDir = prepared.stagingDirectory else {
             throw LedgerBackupError.invalidArchive("Restore staging directory is missing.")
@@ -427,13 +448,17 @@ public struct LedgerBackup: Codable, Sendable {
 
         let liveReceiptsDir = resolvedRoot.appendingPathComponent("Receipts", isDirectory: true)
         let stagedReceiptsDir = stagingDir.appendingPathComponent("Receipts", isDirectory: true)
+        let stagedAuditURL = stagingDir.appendingPathComponent("audit-log.jsonl", isDirectory: false)
         let token = UUID().uuidString
         let incomingReceiptsDir = resolvedRoot.appendingPathComponent(".Receipts-incoming-\(token)", isDirectory: true)
         let backupReceiptsDir = resolvedRoot.appendingPathComponent(".Receipts-backup-\(token)", isDirectory: true)
 
         let hasStagedReceipts = fm.fileExists(atPath: stagedReceiptsDir.path)
+        let stagedAuditData: Data? = fm.fileExists(atPath: stagedAuditURL.path) ? (try? Data(contentsOf: stagedAuditURL)) : nil
+        let previousAuditData = auditLogStore?.snapshotBytes()
         var movedLiveToBackup = false
         var installedIncoming = false
+        var swappedAuditLog = false
 
         do {
             if hasStagedReceipts {
@@ -450,7 +475,18 @@ public struct LedgerBackup: Codable, Sendable {
                 installedIncoming = true
             }
 
-            try session.replaceLedger(prepared.ledger)
+            if let auditLogStore {
+                try? auditLogStore.rotateBackup(tag: "before-zip-restore")
+                try auditLogStore.replaceContents(with: stagedAuditData)
+                swappedAuditLog = true
+            }
+
+            let restoreEntry = AuditEntry(
+                action: .backupRestored,
+                entityKind: "ledger",
+                summary: "Restored ZIP backup (\(prepared.ledger.accounts.count) accounts, \(prepared.ledger.purchases.count) transactions)"
+            )
+            try session.replaceLedger(prepared.ledger, auditEntry: restoreEntry)
 
             // Commit succeeded: remove rollback backup and staging directory.
             if movedLiveToBackup {
@@ -458,8 +494,10 @@ public struct LedgerBackup: Codable, Sendable {
             }
             prepared.cleanup()
         } catch {
-            // Rollback live Receipts directory to its exact pre-restore state without
-            // ever deleting an untouched live directory if staging/backup failed before swap.
+            // Rollback live Receipts directory and audit log to their exact pre-restore state.
+            if swappedAuditLog, let auditLogStore {
+                try? auditLogStore.replaceContents(with: previousAuditData)
+            }
             if installedIncoming, fm.fileExists(atPath: liveReceiptsDir.path) {
                 try? fm.removeItem(at: liveReceiptsDir)
             }

@@ -2,6 +2,7 @@ import Application
 import Domain
 import Foundation
 import Infrastructure
+import UIKit
 
 typealias AppModel = LedgerSession
 
@@ -19,6 +20,12 @@ enum AppSessionRegistry {
     static weak var liveModel: AppModel?
     static weak var livePrivacy: PrivacyLock?
     static var ledgerURL: URL = defaultLedgerURL()
+    static var auditLogURL: URL = defaultAuditLogURL()
+
+    static var isRunningTests: Bool {
+        let env = ProcessInfo.processInfo.environment
+        return env["BRO_FINANCE_TEST_LEDGER"] != nil || env["XCTestConfigurationFilePath"] != nil
+    }
 
     static func defaultLedgerURL() -> URL {
         if let runID = ProcessInfo.processInfo.environment["BRO_FINANCE_TEST_LEDGER"] {
@@ -26,6 +33,28 @@ enum AppSessionRegistry {
             return URL.temporaryDirectory.appending(path: "\(id).json")
         }
         return URL.applicationSupportDirectory.appending(path: "ledger.json")
+    }
+
+    static func defaultAuditLogURL() -> URL {
+        if let runID = ProcessInfo.processInfo.environment["BRO_FINANCE_TEST_LEDGER"] {
+            let id = UUID(uuidString: runID) ?? UUID()
+            return URL.temporaryDirectory.appending(path: "\(id)-audit-log.jsonl")
+        }
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            return URL.temporaryDirectory.appending(path: "xctest-audit-log.jsonl")
+        }
+        return URL.applicationSupportDirectory.appending(path: "audit-log.jsonl")
+    }
+
+    static func makeAuditLogStore(url: URL = defaultAuditLogURL()) -> AuditLogStore {
+        AuditLogStore(url: url, canAccessProtectedData: {
+            if Thread.isMainThread {
+                return MainActor.assumeIsolated { UIApplication.shared.isProtectedDataAvailable }
+            }
+            return DispatchQueue.main.sync {
+                MainActor.assumeIsolated { UIApplication.shared.isProtectedDataAvailable }
+            }
+        })
     }
 
     static func defaultLocale() -> Locale {
@@ -48,7 +77,8 @@ enum AppSessionRegistry {
         if let liveModel {
             return (liveModel, true)
         }
-        let session = try AppModel(store: LocalPurchaseStore(url: ledgerURL), locale: defaultLocale())
+        let auditStore = makeAuditLogStore(url: auditLogURL)
+        let session = try AppModel(store: LocalPurchaseStore(url: ledgerURL), locale: defaultLocale(), auditLog: auditStore)
         return (session, false)
     }
 
@@ -74,10 +104,10 @@ extension LedgerSession {
     var currencyCode: String { ledger.currencyCode }
     var canChangeCurrency: Bool { ledger.canChangeCurrency }
 
-    convenience init(store: any PurchaseStore, locale: Locale) throws {
+    convenience init(store: any PurchaseStore, locale: Locale, auditLog: (any AuditLogStoreProtocol)? = nil) throws {
         let local = locale.currency?.identifier ?? "USD"
         let code = Ledger.supportedCurrencies.contains(local) ? local : "USD"
-        try self.init(store: store, initial: Self.freshLedger(currency: code))
+        try self.init(store: store, initial: Self.freshLedger(currency: code), auditLog: auditLog)
     }
 
     static func freshLedger(currency code: String) -> Ledger {
@@ -93,8 +123,11 @@ extension LedgerSession {
     @MainActor
     static func open() throws -> AppModel {
         let url = AppSessionRegistry.defaultLedgerURL()
+        let auditURL = AppSessionRegistry.defaultAuditLogURL()
         let locale = AppSessionRegistry.defaultLocale()
-        let model = try AppModel(store: LocalPurchaseStore(url: url), locale: locale)
+        let auditStore = AppSessionRegistry.makeAuditLogStore(url: auditURL)
+        let model = try AppModel(store: LocalPurchaseStore(url: url), locale: locale, auditLog: auditStore)
+        AppSessionRegistry.auditLogURL = auditURL
         AppSessionRegistry.register(model: model, url: url)
         return model
     }
