@@ -321,7 +321,8 @@ private struct CategoryTransactions: View {
             }
             let base = model.ledger.convert(
                 amount, from: currency, to: model.currencyCode, on: purchase.date,
-                purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal
+                purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal,
+                calendar: calendar
             )
             return partial + Int128(base)
         }

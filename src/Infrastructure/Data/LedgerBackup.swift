@@ -68,7 +68,7 @@ public struct PreparedLedgerRestore: Sendable, Equatable {
         )
         switch format {
         case .zip:
-            return "The ZIP backup contains \(counts). It will replace all current ledger data and receipt files."
+            return "The ZIP backup contains \(counts). It will replace all current ledger data, audit log history and receipt files."
         case .json:
             return "The JSON backup contains \(counts). It will replace all current ledger data without changing existing receipt files."
         case .mmbak:
@@ -534,7 +534,12 @@ public struct LedgerBackup: Codable, Sendable {
     ) throws -> PreparedLedgerRestore {
         let prepared = try prepareRestore(from: fileURL, limits: limits)
         do {
-            try applyRestore(prepared, into: session, receiptsRootDirectory: receiptsRootDirectory)
+            try applyRestore(
+                prepared,
+                into: session,
+                receiptsRootDirectory: receiptsRootDirectory,
+                auditLogStore: session.auditLog as? AuditLogStore
+            )
             return prepared
         } catch {
             prepared.cleanup()

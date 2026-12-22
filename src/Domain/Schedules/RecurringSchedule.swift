@@ -135,6 +135,30 @@ public struct RecurringSchedule: Identifiable, Codable, Sendable, Equatable {
         }
     }
 
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(scheduleType, forKey: .scheduleType)
+        try container.encode(kind, forKey: .kind)
+        try container.encode(title, forKey: .title)
+        try container.encode(category, forKey: .category)
+        try container.encode(accountID, forKey: .accountID)
+        try container.encodeIfPresent(destinationAccountID, forKey: .destinationAccountID)
+        try container.encode(amount, forKey: .amount)
+        try container.encodeIfPresent(destinationAmount, forKey: .destinationAmount)
+        try container.encode(cadence, forKey: .cadence)
+        try container.encode(anchorDay, forKey: .anchorDay)
+        try container.encode(nextDueDate, forKey: .nextDueDate)
+        try container.encodeIfPresent(endDate, forKey: .endDate)
+        try container.encodeIfPresent(totalInstallments, forKey: .totalInstallments)
+        try container.encode(completedInstallments, forKey: .completedInstallments)
+        try container.encode(autoPost, forKey: .autoPost)
+        try container.encodeIfPresent(reminderLeadDays, forKey: .reminderLeadDays)
+        try container.encode(isActive, forKey: .isActive)
+        try container.encode(handledOccurrenceKeys.sorted(), forKey: .handledOccurrenceKeys)
+        try container.encodeIfPresent(revision, forKey: .revision)
+    }
+
     mutating func advance(key: String, posted: Bool, calendar: Calendar) throws {
         let next = Self.nextDate(after: nextDueDate, cadence: cadence, anchorDay: anchorDay, calendar: calendar)
         guard next > nextDueDate else { throw LedgerError.invalid("Choose a valid next due date.") }

@@ -365,23 +365,26 @@ struct HomeView: View {
             case .expense:
                 let cost = model.ledger.convert(
                     item.netCost, from: currency, to: model.currencyCode, on: item.date,
-                    purchaseTotal: item.total, originalCurrency: item.originalCurrency, originalTotal: item.originalTotal
+                    purchaseTotal: item.total, originalCurrency: item.originalCurrency, originalTotal: item.originalTotal,
+                    calendar: calendar
                 )
                 let surplus = model.ledger.convert(
                     item.repaymentSurplus, from: currency, to: model.currencyCode, on: item.date,
-                    purchaseTotal: item.total, originalCurrency: item.originalCurrency, originalTotal: item.originalTotal
+                    purchaseTotal: item.total, originalCurrency: item.originalCurrency, originalTotal: item.originalTotal,
+                    calendar: calendar
                 )
                 net += Int128(surplus) - Int128(cost)
                 hasCounted = true
             case .income:
                 let base = model.ledger.convert(
                     item.total, from: currency, to: model.currencyCode, on: item.date,
-                    purchaseTotal: item.total, originalCurrency: item.originalCurrency, originalTotal: item.originalTotal
+                    purchaseTotal: item.total, originalCurrency: item.originalCurrency, originalTotal: item.originalTotal,
+                    calendar: calendar
                 )
                 net += Int128(base)
                 hasCounted = true
             case .transfer:
-                switch model.ledger.transferAccountingEffect(for: item) {
+                switch model.ledger.transferAccountingEffect(for: item, calendar: calendar) {
                 case .expense(_, let baseAmount):
                     net -= Int128(baseAmount)
                     hasCounted = true

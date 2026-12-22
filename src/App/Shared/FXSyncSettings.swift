@@ -33,22 +33,22 @@ enum FXAutoSyncFrequency: String, CaseIterable, Identifiable, Sendable {
 final class FXSyncSettings {
     static let shared = FXSyncSettings()
 
-    private let defaults: UserDefaults
+    private let defaults: UserDefaults?
     private let frequencyKey = "fxAutoSyncFrequency"
     private let lastSyncedAtKey = "fxLastSyncedAt"
 
     var frequency: FXAutoSyncFrequency {
         didSet {
-            defaults.set(frequency.rawValue, forKey: frequencyKey)
+            defaults?.set(frequency.rawValue, forKey: frequencyKey)
         }
     }
 
     var lastSyncedAt: Date? {
         didSet {
             if let lastSyncedAt {
-                defaults.set(lastSyncedAt.timeIntervalSince1970, forKey: lastSyncedAtKey)
+                defaults?.set(lastSyncedAt.timeIntervalSince1970, forKey: lastSyncedAtKey)
             } else {
-                defaults.removeObject(forKey: lastSyncedAtKey)
+                defaults?.removeObject(forKey: lastSyncedAtKey)
             }
         }
     }
@@ -56,12 +56,12 @@ final class FXSyncSettings {
     var isSyncing = false
     var lastSyncError: String?
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults? = AppSessionRegistry.isRunningTests ? nil : .standard) {
         self.defaults = defaults
-        let raw = defaults.string(forKey: frequencyKey)
+        let raw = defaults?.string(forKey: frequencyKey)
         // V6-D07: default to Off so zero outbound network requests occur until enabled.
         self.frequency = raw.flatMap(FXAutoSyncFrequency.init(rawValue:)) ?? .off
-        if defaults.object(forKey: lastSyncedAtKey) != nil {
+        if let defaults, defaults.object(forKey: lastSyncedAtKey) != nil {
             self.lastSyncedAt = Date(timeIntervalSince1970: defaults.double(forKey: lastSyncedAtKey))
         } else {
             self.lastSyncedAt = nil
@@ -76,7 +76,7 @@ final class FXSyncSettings {
 
     func syncNow(
         into model: AppModel,
-        urlSession: URLSession = FXRateSyncService.makeEphemeralSession(),
+        urlSession: URLSession? = nil,
         now: Date = .now
     ) async {
         guard !isSyncing else { return }
@@ -84,7 +84,7 @@ final class FXSyncSettings {
         lastSyncError = nil
         defer { isSyncing = false }
         do {
-            _ = try await FXRateSyncService.sync(into: model, urlSession: urlSession)
+            _ = try await FXRateSyncService.sync(into: model, urlSession: urlSession, now: now)
             lastSyncedAt = now
         } catch {
             lastSyncError = error.localizedDescription
@@ -93,7 +93,7 @@ final class FXSyncSettings {
 
     func syncIfDue(
         into model: AppModel,
-        urlSession: URLSession = FXRateSyncService.makeEphemeralSession(),
+        urlSession: URLSession? = nil,
         now: Date = .now,
         isRunningTests: Bool = AppSessionRegistry.isRunningTests
     ) async {
@@ -101,7 +101,7 @@ final class FXSyncSettings {
         isSyncing = true
         defer { isSyncing = false }
         do {
-            _ = try await FXRateSyncService.sync(into: model, urlSession: urlSession)
+            _ = try await FXRateSyncService.sync(into: model, urlSession: urlSession, now: now)
             lastSyncedAt = now
             lastSyncError = nil
         } catch {

@@ -41,7 +41,7 @@ public extension Ledger {
     func monthlyInsights(in month: Date, asOf today: Date = .now, calendar: Calendar = .current)
         -> (summary: MonthSummary, categories: [CategorySpend], budgets: [BudgetProgress]) {
         let summary = summary(in: month, calendar: calendar)
-        let categories = categoryBreakdown(for: summary)
+        let categories = categoryBreakdown(for: summary, calendar: calendar)
         let interval = monthInterval(containing: month, calendar: calendar)
         let start = max(interval.start, calendar.startOfDay(for: today))
         let days = max(0, calendar.dateComponents([.day], from: start, to: interval.end).day ?? 0)

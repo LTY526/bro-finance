@@ -95,6 +95,7 @@ public final class AutoBackupStore: @unchecked Sendable {
     private let mirrorDirectoryURL: URL?
     private let preV3BackupURL: URL?
     private let canAccessProtectedData: @Sendable () -> Bool
+    private var cachedPreV3: (size: Int, modifiedAt: Date, snapshot: AutoBackupSnapshot)?
 
     private var manifestURL: URL {
         directoryURL.appendingPathComponent("manifest.json", isDirectory: false)
@@ -380,15 +381,24 @@ public final class AutoBackupStore: @unchecked Sendable {
 
     private func makePreV3SyntheticSnapshotLocked() -> AutoBackupSnapshot? {
         guard let preV3BackupURL,
-              FileManager.default.fileExists(atPath: preV3BackupURL.path),
-              let data = try? Data(contentsOf: preV3BackupURL),
-              let decoded = try? LocalPurchaseStore.decodeDocument(data) else {
+              FileManager.default.fileExists(atPath: preV3BackupURL.path) else {
+            cachedPreV3 = nil
             return nil
         }
-        let modified = (try? preV3BackupURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .now
-        return AutoBackupSnapshot(
+        let values = try? preV3BackupURL.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        let size = values?.fileSize ?? -1
+        let modified = values?.contentModificationDate ?? .distantPast
+        if let cached = cachedPreV3, cached.size == size, cached.modifiedAt == modified {
+            return cached.snapshot
+        }
+        guard let data = try? Data(contentsOf: preV3BackupURL),
+              let decoded = try? LocalPurchaseStore.decodeDocument(data) else {
+            cachedPreV3 = nil
+            return nil
+        }
+        let snapshot = AutoBackupSnapshot(
             id: Self.preV3SyntheticID,
-            createdAt: modified,
+            createdAt: modified == .distantPast ? .now : modified,
             trigger: .beforeMigration,
             format: .rawDocument,
             pinned: true,
@@ -398,6 +408,8 @@ public final class AutoBackupStore: @unchecked Sendable {
             byteSize: Int64(data.count),
             filename: preV3BackupURL.lastPathComponent
         )
+        cachedPreV3 = (size: data.count, modifiedAt: modified, snapshot: snapshot)
+        return snapshot
     }
 
     private static func filenameStamp(_ date: Date) -> String {

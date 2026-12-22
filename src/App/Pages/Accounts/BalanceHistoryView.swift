@@ -234,7 +234,9 @@ struct BalanceHistoryView: View {
             Image(systemName: "info.circle")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text("Historical combined values calculated at current exchange rates.")
+            Text(model.ledger.historicalFXMode == .transactionDate
+                 ? "Historical combined values use each period’s recorded exchange rates."
+                 : "Historical combined values calculated at current exchange rates.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

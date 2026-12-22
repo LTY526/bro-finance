@@ -29,7 +29,7 @@ struct CalendarMonthView: View {
                 ForEach(0..<count, id: \.self) { index in
                     if let date = calendar.date(byAdding: .day, value: index, to: cycle.start) {
                         let day = calendar.startOfDay(for: date)
-                        cell(day, summary: days[day].map(model.ledger.transactionSummary))
+                        cell(day, summary: days[day].map { model.ledger.transactionSummary($0, calendar: calendar) })
                     }
                 }
             }

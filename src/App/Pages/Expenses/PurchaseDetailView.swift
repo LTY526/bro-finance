@@ -19,6 +19,7 @@ struct PurchaseDetailView: View {
     @State private var confirmingDelete = false
     @State private var pendingUndo: Repayment?
     @State private var previewingReceipt: ReceiptAttachment?
+    @State private var auditEntries: [AuditEntry] = []
     @State private var errorMessage: String?
 
     var body: some View {
@@ -57,6 +58,16 @@ struct PurchaseDetailView: View {
             .background(Color.financePaper)
             .navigationTitle(formattedDate(purchase.date))
             .navigationBarTitleDisplayMode(.inline)
+            .task(id: purchase) {
+                let store = model.auditLog
+                let id = purchase.id
+                let loaded = await Task.detached(priority: .userInitiated) {
+                    store?.readEntries(limit: 20, entityID: id) ?? []
+                }.value
+                if !Task.isCancelled {
+                    auditEntries = loaded
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Edit") { editing = true }
@@ -273,7 +284,8 @@ struct PurchaseDetailView: View {
         } else if currency != model.currencyCode {
             let historicalBase = model.ledger.convert(
                 purchase.total, from: currency, to: model.currencyCode, on: purchase.date,
-                purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal
+                purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal,
+                calendar: calendar
             )
             let liveBase = model.ledger.convert(purchase.total, from: currency, to: model.currencyCode)
             let rawHist = model.money(historicalBase)
@@ -304,7 +316,6 @@ struct PurchaseDetailView: View {
 
     @ViewBuilder
     private func historySection(purchase: Purchase) -> some View {
-        let auditEntries = model.auditLog?.readEntries(limit: 20, entityID: purchase.id) ?? []
         if !auditEntries.isEmpty || purchase.createdAt != nil || purchase.updatedAt != nil {
             DisclosureGroup {
                 VStack(alignment: .leading, spacing: 10) {

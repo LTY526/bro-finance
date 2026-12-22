@@ -141,21 +141,23 @@ struct HistoricalFXTests {
         #expect(abs(session.ledger.rate(from: "SGD", to: "MYR") - 3.38) < 1e-9)
 
         // Frankfurter sync arrives on 2026-12-21 with SGD=1.30, EUR=0.92, MYR=4.20 (market SGD->MYR = 3.2307).
+        let day2 = Self.utcDate(2026, 12, 21)
         try session.applyFXSyncSnapshot(ExchangeRateSnapshot(
             day: "2026-12-21",
             unitsPerUSD: ["USD": 1.0, "MYR": 4.20, "SGD": 1.30, "EUR": 0.92],
             source: .auto
-        ))
+        ), now: day2, calendar: cal)
 
         // Pinned SGD stays 3.38 in BOTH live rate AND the 2026-12-21 snapshot; unpinned EUR updates to 4.20/0.92.
         #expect(abs(session.ledger.rate(from: "SGD", to: "MYR") - 3.38) < 1e-6)
-        #expect(abs(session.ledger.rate(from: "SGD", to: "MYR", on: Self.utcDate(2026, 12, 21), calendar: cal) - 3.38) < 1e-6)
+        #expect(abs(session.ledger.rate(from: "SGD", to: "MYR", on: day2, calendar: cal) - 3.38) < 1e-6)
         #expect(abs(session.ledger.rate(from: "EUR", to: "MYR") - (4.20 / 0.92)) < 1e-6)
 
-        // Resetting SGD unpins it and restores the latest synced market rate (4.20/1.30).
-        try session.resetExchangeRate(for: "SGD")
+        // Resetting SGD unpins it and restores the latest synced market rate (4.20/1.30) in both live & today's snapshot.
+        try session.resetExchangeRate(for: "SGD", now: day2, calendar: cal)
         #expect(!session.ledger.pinnedExchangeRateCurrencies.contains("SGD"))
         #expect(abs(session.ledger.rate(from: "SGD", to: "MYR") - (4.20 / 1.30)) < 1e-6)
+        #expect(abs(session.ledger.rate(from: "SGD", to: "MYR", on: day2, calendar: cal) - (4.20 / 1.30)) < 1e-6)
     }
 
     @Test("v2 migration pins existing custom rates and seeds upgradeDay-1 snapshot preserving pre-upgrade totals")
@@ -182,12 +184,12 @@ struct HistoricalFXTests {
 
         // Even after unpinning SGD and syncing a new rate on Dec 22, Nov 10 stays locked at RM 33.00.
         let session = try LedgerSession(store: FXMemoryStore(decoded.ledger))
-        try session.resetExchangeRate(for: "SGD")
+        try session.resetExchangeRate(for: "SGD", now: upgradeDay, calendar: cal)
         try session.applyFXSyncSnapshot(ExchangeRateSnapshot(
             day: "2026-12-22",
             unitsPerUSD: ["USD": 1.0, "MYR": 4.50, "SGD": 1.25], // 3.60 MYR/SGD
             source: .auto
-        ))
+        ), now: upgradeDay, calendar: cal)
         #expect(session.ledger.summary(in: Self.utcDate(2026, 11, 10), calendar: cal).spent == 3_300)
     }
 
@@ -224,5 +226,102 @@ struct HistoricalFXTests {
             #expect(search.purchases.count == 1)
             #expect(search.totalSpent == expected)
         }
+    }
+
+    @Test("P0-1: Weekend Frankfurter sync clamps to today and never overwrites pre-upgrade seeded baseline")
+    func weekendSyncClampsToTodayAndPreservesSeededBaseline() throws {
+        let cal = Self.utcCalendar()
+        let sunday = Self.utcDate(2026, 12, 20)
+        let nov10 = Self.utcDate(2026, 11, 10)
+        let sgdAcc = Account(name: "SGD", kind: .bank, openingBalance: 10_000, currencyCode: "SGD")
+        let oldSpend = Purchase(title: "Old", category: "Food", accountID: sgdAcc.id, total: 1_000, date: nov10)
+        let todaySpend = Purchase(title: "Today", category: "Food", accountID: sgdAcc.id, total: 1_000, date: sunday)
+        let legacy = Ledger(accounts: [sgdAcc], purchases: [oldSpend, todaySpend], currencyCode: "MYR", exchangeRates: ["SGD": 3.30])
+        struct V2Doc: Encodable { let version: Int; let ledger: Ledger }
+        let decoded = try LocalPurchaseStore.decodeDocument(JSONEncoder().encode(V2Doc(version: 2, ledger: legacy)), upgradeDate: sunday)
+
+        let session = try LedgerSession(store: FXMemoryStore(decoded.ledger))
+        try session.resetExchangeRate(for: "SGD", now: sunday, calendar: cal)
+        // Frankfurter returns Friday 2026-12-18 while user upgrades & syncs on Sunday 2026-12-20 (seeded is Sat 2026-12-19).
+        try session.applyFXSyncSnapshot(ExchangeRateSnapshot(
+            day: "2026-12-18",
+            unitsPerUSD: ["USD": 1.0, "MYR": 4.50, "SGD": 1.25], // 3.60 MYR/SGD
+            source: .auto
+        ), now: sunday, calendar: cal)
+
+        // Pre-upgrade Nov 10 remains on Saturday's .seeded baseline (3.30 -> RM 33.00).
+        #expect(session.ledger.summary(in: nov10, calendar: cal).spent == 3_300)
+        // Sunday transaction uses Sunday's clamped .auto sync (3.60 -> RM 36.00).
+        #expect(session.ledger.summary(in: sunday, calendar: cal).spent == 3_600)
+        #expect(session.ledger.exchangeRateHistory.last?.day == "2026-12-20")
+    }
+
+    @Test("P0-2 & P0-3: Pinning USD on MYR base preserves unpinned cross-rates; same-day manual edit & reset keep market rates intact")
+    func pinningUSDOnNonUSDBaseAndSameDayResetPreservesAccuracy() throws {
+        let cal = Self.utcCalendar()
+        let day = Self.utcDate(2026, 12, 21)
+        let bank = Account(name: "MYR", kind: .bank, currencyCode: "MYR")
+        let session = try LedgerSession(store: FXMemoryStore(Ledger(accounts: [bank], currencyCode: "MYR")))
+
+        // Auto sync arrives: 1 USD = 4.20 MYR, 1.30 SGD (3.23077 MYR), 0.92 EUR (4.56522 MYR).
+        try session.applyFXSyncSnapshot(ExchangeRateSnapshot(
+            day: "2026-12-21",
+            unitsPerUSD: ["USD": 1.0, "MYR": 4.20, "SGD": 1.30, "EUR": 0.92],
+            source: .auto
+        ), now: day, calendar: cal)
+
+        // User pins USD = 5.00 MYR on the same day.
+        try session.setExchangeRate(5.00, for: "USD", now: day, calendar: cal)
+        #expect(abs(session.ledger.rate(from: "USD", to: "MYR", on: day, calendar: cal) - 5.00) < 1e-6)
+        // Unpinned SGD -> MYR and EUR -> MYR in today's snapshot MUST match live market rates (not inflate by 5.0/4.2)!
+        #expect(abs(session.ledger.rate(from: "SGD", to: "MYR", on: day, calendar: cal) - (4.20 / 1.30)) < 1e-6)
+        #expect(abs(session.ledger.rate(from: "EUR", to: "MYR", on: day, calendar: cal) - (4.20 / 0.92)) < 1e-6)
+
+        // Resetting USD on the same day restores live market 4.20 in BOTH live rates and today's snapshot!
+        try session.resetExchangeRate(for: "USD", now: day, calendar: cal)
+        #expect(!session.ledger.pinnedExchangeRateCurrencies.contains("USD"))
+        #expect(abs(session.ledger.rate(from: "USD", to: "MYR") - 4.20) < 1e-6)
+        #expect(abs(session.ledger.rate(from: "USD", to: "MYR", on: day, calendar: cal) - 4.20) < 1e-6)
+
+        // Mistyped SGD = 35.0 then immediately reset -> today's snapshot clears 35.0 back to 4.20/1.30.
+        try session.setExchangeRate(35.0, for: "SGD", now: day, calendar: cal)
+        #expect(abs(session.ledger.rate(from: "SGD", to: "MYR", on: day, calendar: cal) - 35.0) < 1e-6)
+        try session.resetExchangeRate(for: "SGD", now: day, calendar: cal)
+        #expect(abs(session.ledger.rate(from: "SGD", to: "MYR", on: day, calendar: cal) - (4.20 / 1.30)) < 1e-6)
+    }
+
+    @Test("P2-2: Cross-currency transferAccountingEffect uses exact base destinationTotal and convert preserves negative sign")
+    func crossCurrencyTransferEffectAndNegativeConvertSign() throws {
+        let cal = Self.utcCalendar()
+        let dec1 = Self.utcDate(2026, 12, 1)
+        let usdBank = Account(name: "USD Bank", kind: .bank, openingBalance: 100_000, currencyCode: "USD")
+        let myrSavings = Account(
+            name: "MYR Goal",
+            kind: .savings,
+            currencyCode: "MYR",
+            countTransfersAsExpense: true,
+            transferExpenseCategory: "Bills"
+        )
+        let transfer = Purchase(
+            kind: .transfer,
+            title: "Save MYR",
+            category: "Transfer",
+            accountID: usdBank.id,
+            destinationAccountID: myrSavings.id,
+            total: 10_000, // $100 USD
+            date: dec1,
+            destinationTotal: 45_200 // bank credited RM 452.00
+        )
+        let snap = ExchangeRateSnapshot(day: "2026-12-01", unitsPerUSD: ["USD": 1.0, "MYR": 4.45], source: .auto)
+        let ledger = Ledger(
+            accounts: [usdBank, myrSavings],
+            purchases: [transfer],
+            currencyCode: "MYR",
+            exchangeRateHistory: [snap]
+        )
+        // Uses exact RM 452.00 destinationTotal instead of mid-market RM 445.00 in transactionDate mode.
+        #expect(ledger.summary(in: dec1, calendar: cal).spent == 45_200)
+        // Negative cents with originalCurrency == target preserves sign.
+        #expect(ledger.convert(-4_520, from: "MYR", to: "USD", on: dec1, originalCurrency: "USD", originalTotal: 1_000, calendar: cal) == -1_000)
     }
 }

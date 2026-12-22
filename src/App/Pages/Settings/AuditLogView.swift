@@ -42,6 +42,7 @@ struct AuditLogView: View {
     @State private var visibleLimit = 100
     @State private var entries: [AuditEntry] = []
     @State private var exportFile: ExportFile?
+    @State private var lastExportedURL: URL?
     @State private var errorMessage: String?
 
     private var filteredEntries: [AuditEntry] {
@@ -96,7 +97,7 @@ struct AuditLogView: View {
             } header: {
                 Text("Entries (\(filteredEntries.count))")
             } footer: {
-                Text("Audit entries are append-only and bundled inside ZIP backups. Amounts hide automatically when “Hide balances” is enabled.")
+                Text("Audit entries are append-only and bundled inside ZIP backups. Amounts hide automatically when “Hide balances” is enabled; exported files include unmasked amounts.")
             }
         }
         .scrollContentBackground(.hidden)
@@ -120,10 +121,7 @@ struct AuditLogView: View {
         }
         .onAppear { reload() }
         .sheet(item: $exportFile, onDismiss: {
-            if let url = exportFile?.url {
-                try? FileManager.default.removeItem(at: url)
-            }
-            exportFile = nil
+            cleanupExportFile()
         }) { item in
             AuditShareSheet(url: item.url)
         }
@@ -164,13 +162,26 @@ struct AuditLogView: View {
         entries = model.auditLog?.readEntries(limit: nil, entityID: nil) ?? []
     }
 
+    private func cleanupExportFile() {
+        if let url = lastExportedURL {
+            try? FileManager.default.removeItem(at: url)
+            lastExportedURL = nil
+        }
+    }
+
     private func exportAuditLog() {
         guard let data = model.auditLog?.snapshotBytes(), !data.isEmpty else { return }
         do {
+            cleanupExportFile()
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bro-finance-exports", isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let url = dir.appendingPathComponent("bro-finance-audit-log.jsonl")
-            try data.write(to: url, options: .atomic)
+            var options: Data.WritingOptions = .atomic
+            #if os(iOS) && !targetEnvironment(simulator)
+            options.insert(.completeFileProtection)
+            #endif
+            try data.write(to: url, options: options)
+            lastExportedURL = url
             exportFile = ExportFile(url: url)
         } catch {
             errorMessage = error.localizedDescription

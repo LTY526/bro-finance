@@ -49,9 +49,12 @@ public enum FXRateSyncService {
         return URLSession(configuration: config)
     }
 
-    public static func fetchLatestSnapshot(session: URLSession = makeEphemeralSession()) async throws -> ExchangeRateSnapshot {
+    public static func fetchLatestSnapshot(session: URLSession? = nil) async throws -> ExchangeRateSnapshot {
+        let ownedSession = session == nil ? makeEphemeralSession() : nil
+        defer { ownedSession?.finishTasksAndInvalidate() }
+        let activeSession = session ?? ownedSession!
         let request = URLRequest(url: makeRequestURL())
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await activeSession.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw FXRateSyncError.invalidResponse
         }
@@ -86,10 +89,12 @@ public enum FXRateSyncService {
     @discardableResult
     public static func sync(
         into session: LedgerSession,
-        urlSession: URLSession = makeEphemeralSession()
+        urlSession: URLSession? = nil,
+        now: Date = .now,
+        calendar: Calendar = .current
     ) async throws -> ExchangeRateSnapshot {
         let snapshot = try await fetchLatestSnapshot(session: urlSession)
-        try session.applyFXSyncSnapshot(snapshot)
+        try session.applyFXSyncSnapshot(snapshot, now: now, calendar: calendar)
         return snapshot
     }
 }

@@ -46,42 +46,42 @@ enum AutoBackupRetention: Int, CaseIterable, Identifiable, Sendable {
 final class AutoBackupSettings {
     static let shared = AutoBackupSettings()
 
-    private let defaults: UserDefaults
+    private let defaults: UserDefaults?
     private let frequencyKey = "autoBackupFrequency"
     private let retentionKey = "autoBackupRetention"
     private let mirrorToFilesKey = "autoBackupMirrorToFiles"
     private let lastBackupAtKey = "autoBackupLastScheduledAt"
 
     var frequency: AutoBackupFrequency {
-        didSet { defaults.set(frequency.rawValue, forKey: frequencyKey) }
+        didSet { defaults?.set(frequency.rawValue, forKey: frequencyKey) }
     }
 
     var retention: AutoBackupRetention {
-        didSet { defaults.set(retention.rawValue, forKey: retentionKey) }
+        didSet { defaults?.set(retention.rawValue, forKey: retentionKey) }
     }
 
     var mirrorToFiles: Bool {
-        didSet { defaults.set(mirrorToFiles, forKey: mirrorToFilesKey) }
+        didSet { defaults?.set(mirrorToFiles, forKey: mirrorToFilesKey) }
     }
 
     var lastScheduledBackupAt: Date? {
         didSet {
             if let lastScheduledBackupAt {
-                defaults.set(lastScheduledBackupAt.timeIntervalSince1970, forKey: lastBackupAtKey)
+                defaults?.set(lastScheduledBackupAt.timeIntervalSince1970, forKey: lastBackupAtKey)
             } else {
-                defaults.removeObject(forKey: lastBackupAtKey)
+                defaults?.removeObject(forKey: lastBackupAtKey)
             }
         }
     }
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults? = AppSessionRegistry.isRunningTests ? nil : .standard) {
         self.defaults = defaults
-        let rawFreq = defaults.string(forKey: frequencyKey)
+        let rawFreq = defaults?.string(forKey: frequencyKey)
         self.frequency = rawFreq.flatMap(AutoBackupFrequency.init(rawValue:)) ?? .daily
-        let rawRet = defaults.integer(forKey: retentionKey)
+        let rawRet = defaults?.integer(forKey: retentionKey) ?? 0
         self.retention = AutoBackupRetention(rawValue: rawRet) ?? .last14
-        self.mirrorToFiles = defaults.bool(forKey: mirrorToFilesKey)
-        if defaults.object(forKey: lastBackupAtKey) != nil {
+        self.mirrorToFiles = defaults?.bool(forKey: mirrorToFilesKey) ?? false
+        if let defaults, defaults.object(forKey: lastBackupAtKey) != nil {
             self.lastScheduledBackupAt = Date(timeIntervalSince1970: defaults.double(forKey: lastBackupAtKey))
         } else {
             self.lastScheduledBackupAt = nil
@@ -89,9 +89,8 @@ final class AutoBackupSettings {
     }
 
     static func defaultPrivateDirectoryURL() -> URL {
-        if let runID = ProcessInfo.processInfo.environment["BRO_FINANCE_TEST_LEDGER"] {
-            let id = UUID(uuidString: runID) ?? UUID()
-            return URL.temporaryDirectory.appending(path: "\(id)-AutoBackups", directoryHint: .isDirectory)
+        if let safeID = AppSessionRegistry.sanitizedTestRunID() {
+            return URL.temporaryDirectory.appending(path: "\(safeID)-AutoBackups", directoryHint: .isDirectory)
         }
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
             return URL.temporaryDirectory.appending(path: "xctest-AutoBackups", directoryHint: .isDirectory)
@@ -100,9 +99,8 @@ final class AutoBackupSettings {
     }
 
     static func defaultMirrorDirectoryURL() -> URL {
-        if let runID = ProcessInfo.processInfo.environment["BRO_FINANCE_TEST_LEDGER"] {
-            let id = UUID(uuidString: runID) ?? UUID()
-            return URL.temporaryDirectory.appending(path: "\(id)-FilesAutoBackups", directoryHint: .isDirectory)
+        if let safeID = AppSessionRegistry.sanitizedTestRunID() {
+            return URL.temporaryDirectory.appending(path: "\(safeID)-FilesAutoBackups", directoryHint: .isDirectory)
         }
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
             return URL.temporaryDirectory.appending(path: "xctest-FilesAutoBackups", directoryHint: .isDirectory)
@@ -191,7 +189,6 @@ final class AutoBackupSettings {
             mirrorToFiles: mirrorToFiles,
             appVersion: version
         )
-        try? model.auditLog?.rotateBackup(tag: trigger.rawValue)
         try operation()
     }
 }

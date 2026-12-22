@@ -231,10 +231,11 @@ public extension LedgerSession {
         releases: [(goalID: UUID, amount: Int64)],
         date: Date = .now
     ) throws {
-        try commit(audit: { _, after, _ in
+        try commit(audit: { before, after, _ in
             let currency = after.currency(for: purchase.accountID)
+            let isUpdate = before.purchases.contains(where: { $0.id == purchase.id })
             return AuditEntry(
-                action: .purchaseCreated,
+                action: isUpdate ? .purchaseUpdated : .purchaseCreated,
                 entityKind: "purchase",
                 entityID: purchase.id,
                 summary: "Saved \(purchase.title) with pot release (\(AuditEntry.formatCents(purchase.total, currency: currency)))",
@@ -251,10 +252,11 @@ public extension LedgerSession {
         releases: [(goalID: UUID, accountID: UUID, amount: Int64)],
         date: Date = .now
     ) throws {
-        try commit(audit: { _, after, _ in
+        try commit(audit: { before, after, _ in
             let currency = after.currency(for: purchase.accountID)
+            let isUpdate = before.purchases.contains(where: { $0.id == purchase.id })
             return AuditEntry(
-                action: .purchaseCreated,
+                action: isUpdate ? .purchaseUpdated : .purchaseCreated,
                 entityKind: "purchase",
                 entityID: purchase.id,
                 summary: "Saved \(purchase.title) with pot release (\(AuditEntry.formatCents(purchase.total, currency: currency)))",

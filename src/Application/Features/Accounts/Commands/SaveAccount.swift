@@ -141,15 +141,16 @@ public extension LedgerSession {
         }) { try $0.setExchangeRate(rate, for: currency, now: now, calendar: calendar) }
     }
 
-    func resetExchangeRate(for currency: String) throws {
+    func resetExchangeRate(for currency: String, now: Date = .now, calendar: Calendar = .current) throws {
         try commit(audit: { _, _, _ in
             AuditEntry(
+                timestamp: now,
                 action: .exchangeRateUpdated,
                 entityKind: "exchangeRate",
                 summary: "Reset \(currency) exchange rate to live/default",
-                changedFields: ["exchangeRates", "pinnedExchangeRateCurrencies"]
+                changedFields: ["exchangeRates", "pinnedExchangeRateCurrencies", "exchangeRateHistory"]
             )
-        }) { $0.resetExchangeRate(for: currency) }
+        }) { $0.resetExchangeRate(for: currency, now: now, calendar: calendar) }
     }
 
     func setHistoricalFXMode(_ mode: HistoricalFXMode) throws {
@@ -164,14 +165,15 @@ public extension LedgerSession {
         }) { $0.setHistoricalFXMode(mode) }
     }
 
-    func applyFXSyncSnapshot(_ snapshot: ExchangeRateSnapshot) throws {
+    func applyFXSyncSnapshot(_ snapshot: ExchangeRateSnapshot, now: Date = .now, calendar: Calendar = .current) throws {
         try commit(audit: { _, _, _ in
             AuditEntry(
+                timestamp: now,
                 action: .exchangeRatesSynced,
                 entityKind: "exchangeRate",
                 summary: "Synced exchange rates (\(snapshot.day))",
                 changedFields: ["exchangeRates", "exchangeRateHistory"]
             )
-        }) { $0.applyFXSyncSnapshot(snapshot) }
+        }) { $0.applyFXSyncSnapshot(snapshot, now: now, calendar: calendar) }
     }
 }

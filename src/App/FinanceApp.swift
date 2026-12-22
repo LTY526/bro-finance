@@ -29,15 +29,12 @@ struct FinanceApp: App {
                 }
             }
             .environment(privacy)
-            .onChange(of: scenePhase, initial: true) { _, phase in
+            .onChange(of: scenePhase) { _, phase in
                 if phase == .background {
-                    if case .success(let model) = launch {
+                    if !privacy.isLocked, case .success(let model) = launch {
                         autoBackup.runInBackground(ledger: model.ledger)
                     }
                     privacy.background()
-                } else if phase == .active, case .success(let model) = launch {
-                    autoBackup.runScheduledIfDue(ledger: model.ledger)
-                    Task { await fxSync.syncIfDue(into: model) }
                 }
             }
             .environment(styleDebug)
@@ -78,6 +75,8 @@ private struct ScheduleLifecycle: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.calendar) private var calendar
     @Environment(PrivacyLock.self) private var privacy
+    @Environment(AutoBackupSettings.self) private var autoBackup
+    @Environment(FXSyncSettings.self) private var fxSync
     @State private var today = Date.now
     @State private var errorMessage: String?
     let model: AppModel
@@ -126,6 +125,8 @@ private struct ScheduleLifecycle: ViewModifier {
             return
         }
         postDue()
+        autoBackup.runScheduledIfDue(ledger: model.ledger)
+        Task { await fxSync.syncIfDue(into: model) }
     }
 
     private func postDue() {

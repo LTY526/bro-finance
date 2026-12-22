@@ -784,7 +784,7 @@ private struct BackupSection: View {
         } header: {
             Text("Data & Backup")
         } footer: {
-            Text("Exports include unmasked amounts. Keep these files private. Backups export as ZIP bundles with receipts; restore accepts ZIP, JSON, or Money Manager (.mmbak) backups.")
+            Text("Exports include unmasked amounts. Keep these files private. Backups export as ZIP bundles with receipts and audit history; restore accepts ZIP, JSON, or Money Manager (.mmbak) backups.")
         }
         .listRowBackground(Color.financeCard)
     }

@@ -59,10 +59,13 @@ public extension Ledger {
 
     func summary(in month: Date, calendar: Calendar) -> MonthSummary {
         let interval = monthInterval(containing: month, calendar: calendar)
-        return transactionSummary(purchases.reversed().filter { $0.date >= interval.start && $0.date < interval.end })
+        return transactionSummary(
+            purchases.reversed().filter { $0.date >= interval.start && $0.date < interval.end },
+            calendar: calendar
+        )
     }
 
-    func transactionSummary(_ purchases: [Purchase]) -> MonthSummary {
+    func transactionSummary(_ purchases: [Purchase], calendar: Calendar = .current) -> MonthSummary {
         var paid: Int128 = 0
         var spent: Int128 = 0
         var income: Int128 = 0
@@ -72,25 +75,29 @@ public extension Ledger {
             case .expense:
                 paid += Int128(convert(
                     purchase.total, from: sourceCurrency, to: currencyCode, on: purchase.date,
-                    purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal
+                    purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal,
+                    calendar: calendar
                 ))
                 spent += Int128(convert(
                     purchase.netCost, from: sourceCurrency, to: currencyCode, on: purchase.date,
-                    purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal
+                    purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal,
+                    calendar: calendar
                 ))
                 if purchase.repaymentSurplus > 0 {
                     income += Int128(convert(
                         purchase.repaymentSurplus, from: sourceCurrency, to: currencyCode, on: purchase.date,
-                        purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal
+                        purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal,
+                        calendar: calendar
                     ))
                 }
             case .income:
                 income += Int128(convert(
                     purchase.total, from: sourceCurrency, to: currencyCode, on: purchase.date,
-                    purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal
+                    purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal,
+                    calendar: calendar
                 ))
             case .transfer:
-                switch transferAccountingEffect(for: purchase) {
+                switch transferAccountingEffect(for: purchase, calendar: calendar) {
                 case .neutral:
                     break
                 case .expense(_, let baseAmount):

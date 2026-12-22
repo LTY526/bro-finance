@@ -82,9 +82,13 @@ public final class AuditLogStore: AuditLogStoreProtocol, @unchecked Sendable {
         guard let rawData, !rawData.isEmpty else { return [] }
         let decoder = Self.makeDecoder()
         let lines = rawData.split(separator: 0x0A, omittingEmptySubsequences: true)
+        let entityNeedle = entityID.map { Data($0.uuidString.utf8) }
         var results: [AuditEntry] = []
-        // Scan newest-first and skip malformed/truncated lines safely.
+        // Scan newest-first, pre-filtering raw bytes before JSON decoding when scoped to an entity.
         for slice in lines.reversed() {
+            if let entityNeedle, slice.range(of: entityNeedle) == nil {
+                continue
+            }
             guard let entry = try? decoder.decode(AuditEntry.self, from: Data(slice)) else {
                 continue
             }
@@ -111,7 +115,8 @@ public final class AuditLogStore: AuditLogStoreProtocol, @unchecked Sendable {
         guard canAccessProtectedData() else { return nil }
         let safeTag = tag.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
         let stamp = Self.fileStamp()
-        let backupName = "audit-log.\(stamp)-\(safeTag.isEmpty ? "backup" : safeTag).jsonl.bak"
+        let unique = String(UUID().uuidString.prefix(6)).lowercased()
+        let backupName = "audit-log.\(stamp)-\(safeTag.isEmpty ? "backup" : safeTag)-\(unique).jsonl.bak"
         return try Self.processLock.withLock {
             let fm = FileManager.default
             guard fm.fileExists(atPath: url.path),

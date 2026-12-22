@@ -13,6 +13,7 @@ struct AutoBackupsView: View {
     @State private var pendingDeletePinned: AutoBackupSnapshot?
     @State private var confirmingDeleteAll = false
     @State private var exportItem: ExportItem?
+    @State private var lastExportedURL: URL?
     @State private var statusMessage: String?
     @State private var errorMessage: String?
 
@@ -112,10 +113,7 @@ struct AutoBackupsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { reloadSnapshots() }
         .sheet(item: $exportItem, onDismiss: {
-            if let url = exportItem?.url {
-                try? FileManager.default.removeItem(at: url)
-            }
-            exportItem = nil
+            cleanupExportFile()
         }) { item in
             SnapshotShareSheet(url: item.url)
         }
@@ -257,13 +255,26 @@ struct AutoBackupsView: View {
         }
     }
 
+    private func cleanupExportFile() {
+        if let url = lastExportedURL {
+            try? FileManager.default.removeItem(at: url)
+            lastExportedURL = nil
+        }
+    }
+
     private func exportSnapshot(_ snapshot: AutoBackupSnapshot) {
         do {
+            cleanupExportFile()
             let data = try settings.makeStore().exportData(for: snapshot)
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bro-finance-exports", isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let url = dir.appendingPathComponent(snapshot.filename.hasSuffix(".json") ? snapshot.filename : "\(snapshot.filename).json")
-            try data.write(to: url, options: .atomic)
+            var options: Data.WritingOptions = .atomic
+            #if os(iOS) && !targetEnvironment(simulator)
+            options.insert(.completeFileProtection)
+            #endif
+            try data.write(to: url, options: options)
+            lastExportedURL = url
             exportItem = ExportItem(url: url)
         } catch {
             errorMessage = error.localizedDescription

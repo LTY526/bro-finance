@@ -4,6 +4,13 @@ import Foundation
 import Infrastructure
 import Testing
 
+private final class InMemoryBackupStore: PurchaseStore {
+    var ledger: Ledger
+    init(_ ledger: Ledger) { self.ledger = ledger }
+    func load() throws -> Ledger { ledger }
+    func save(_ ledger: Ledger) throws { self.ledger = ledger }
+}
+
 @Suite("V6-T05 — Change-aware auto-backups, deterministic SHA-256 dedup, safety ring & pre-v3 restore")
 struct AutoBackupStoreTests {
     private static func withTempDir(_ body: (URL) throws -> Void) throws {
@@ -31,15 +38,16 @@ struct AutoBackupStoreTests {
             #expect(second == nil)
             #expect(store.listSnapshots().count == 1)
 
-            // FX-only snapshot added to exchangeRateHistory -> still deduplicated so FX sync doesn't burn slots.
-            let withFX = Ledger(
-                accounts: [bank],
-                currencyCode: "MYR",
-                exchangeRateHistory: [
-                    ExchangeRateSnapshot(day: "2026-12-22", unitsPerUSD: ["USD": 1.0, "MYR": 4.20], source: .auto)
-                ]
-            )
-            let third = try store.createScheduledSnapshotIfChanged(ledger: withFX, retentionCount: 7, now: t2.addingTimeInterval(86_400))
+            // FX-only sync (updating BOTH exchangeRateHistory AND unpinned exchangeRates via applyFXSyncSnapshot)
+            // -> still deduplicated so daily Frankfurter sync never burns backup slots (V6-D02).
+            let memStore = InMemoryBackupStore(base)
+            let session = try LedgerSession(store: memStore)
+            try session.applyFXSyncSnapshot(ExchangeRateSnapshot(
+                day: "2026-12-22",
+                unitsPerUSD: ["USD": 1.0, "MYR": 4.20, "SGD": 1.30, "EUR": 0.92],
+                source: .auto
+            ))
+            let third = try store.createScheduledSnapshotIfChanged(ledger: session.ledger, retentionCount: 7, now: t2.addingTimeInterval(86_400))
             #expect(third == nil)
             #expect(store.listSnapshots().count == 1)
 

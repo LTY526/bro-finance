@@ -27,18 +27,26 @@ enum AppSessionRegistry {
         return env["BRO_FINANCE_TEST_LEDGER"] != nil || env["XCTestConfigurationFilePath"] != nil
     }
 
+    static func sanitizedTestRunID(environment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
+        guard let rawRunID = environment["BRO_FINANCE_TEST_LEDGER"] else { return nil }
+        let trimmed = rawRunID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let uuid = UUID(uuidString: trimmed) {
+            return uuid.uuidString
+        }
+        let cleaned = trimmed.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+        return cleaned.isEmpty ? "temporary" : cleaned
+    }
+
     static func defaultLedgerURL() -> URL {
-        if let runID = ProcessInfo.processInfo.environment["BRO_FINANCE_TEST_LEDGER"] {
-            let id = UUID(uuidString: runID) ?? UUID()
-            return URL.temporaryDirectory.appending(path: "\(id).json")
+        if let safeID = sanitizedTestRunID() {
+            return URL.temporaryDirectory.appending(path: "\(safeID).json")
         }
         return URL.applicationSupportDirectory.appending(path: "ledger.json")
     }
 
     static func defaultAuditLogURL() -> URL {
-        if let runID = ProcessInfo.processInfo.environment["BRO_FINANCE_TEST_LEDGER"] {
-            let id = UUID(uuidString: runID) ?? UUID()
-            return URL.temporaryDirectory.appending(path: "\(id)-audit-log.jsonl")
+        if let safeID = sanitizedTestRunID() {
+            return URL.temporaryDirectory.appending(path: "\(safeID)-audit-log.jsonl")
         }
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
             return URL.temporaryDirectory.appending(path: "xctest-audit-log.jsonl")
@@ -64,9 +72,16 @@ enum AppSessionRegistry {
         return Locale.current
     }
 
-    static func register(model: AppModel, url: URL) {
+    static func register(model: AppModel, url: URL, auditLogURL: URL? = nil) {
         liveModel = model
         ledgerURL = url
+        if let auditLogURL {
+            self.auditLogURL = auditLogURL
+        } else if let modelAuditURL = (model.auditLog as? AuditLogStore)?.fileURL {
+            self.auditLogURL = modelAuditURL
+        } else {
+            self.auditLogURL = url.deletingLastPathComponent().appendingPathComponent("audit-log.jsonl", isDirectory: false)
+        }
     }
 
     static func register(privacy: PrivacyLock) {

@@ -307,8 +307,16 @@ struct AccountEditor: View {
         return stored.kind == .investment && model.ledger.hasInvestmentValuations(for: stored.id)
     }
 
+    private var hasBalanceAdjustments: Bool {
+        guard !isNew,
+              let stored = model.ledger.accounts.first(where: { $0.id == draft.account.id }) else {
+            return false
+        }
+        return stored.kind == .loan && model.ledger.hasBalanceAdjustments(for: stored.id)
+    }
+
     private var isKindLocked: Bool {
-        hasInvestmentValuations
+        hasInvestmentValuations || hasBalanceAdjustments
     }
 
     private var selectableKinds: [AccountKind] {
@@ -384,12 +392,16 @@ struct AccountEditor: View {
                             Text("Type and currency are locked while this account has investment valuations.")
                         } else if hasInvestmentValuations {
                             Text("Type is locked while this account has investment valuations.")
+                        } else if hasBalanceAdjustments && isCurrencyLocked {
+                            Text("Type and currency are locked while this loan has balance sync adjustments.")
+                        } else if hasBalanceAdjustments {
+                            Text("Type is locked while this loan has balance sync adjustments.")
                         } else if hasReservedSavings && isCurrencyLocked {
                             Text("Account type is limited to liquid accounts while funds are reserved in savings goals. Currency is locked while this account has activity.")
                         } else if hasReservedSavings {
                             Text("Account type is limited to liquid accounts while funds are reserved in savings goals.")
                         } else if isCurrencyLocked {
-                            Text("Currency is locked while this account has transactions, repayments, schedules, savings goals or investment valuations.")
+                            Text("Currency is locked while this account has transactions, repayments, schedules, savings goals, valuations or balance adjustments.")
                         }
                         if !draft.account.includeInTotals {
                             Text("Excluded from Net worth, Available, and Debt totals on Accounts.")

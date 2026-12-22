@@ -50,27 +50,28 @@ private struct BreakdownEntry {
 
 extension Ledger {
     public func categoryBreakdown(in month: Date, calendar: Calendar = .current) -> [CategorySpend] {
-        categoryBreakdown(for: summary(in: month, calendar: calendar))
+        categoryBreakdown(for: summary(in: month, calendar: calendar), calendar: calendar)
     }
 
     public func incomeCategoryBreakdown(in month: Date, calendar: Calendar = .current) -> [CategorySpend] {
-        incomeCategoryBreakdown(for: summary(in: month, calendar: calendar))
+        incomeCategoryBreakdown(for: summary(in: month, calendar: calendar), calendar: calendar)
     }
 
-    func categoryBreakdown(for summary: MonthSummary) -> [CategorySpend] {
+    func categoryBreakdown(for summary: MonthSummary, calendar: Calendar = .current) -> [CategorySpend] {
         guard summary.spent > 0 else { return [] }
         let entries = summary.purchases.compactMap { purchase -> BreakdownEntry? in
             if purchase.kind == .expense {
                 let cost = convert(
                     purchase.netCost, from: currency(for: purchase.accountID), to: currencyCode, on: purchase.date,
-                    purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal
+                    purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal,
+                    calendar: calendar
                 )
                 guard cost > 0 else { return nil }
                 let parent = String(purchase.category.prefix { $0 != "/" })
                 return BreakdownEntry(purchase: purchase, parent: parent, fullCategory: purchase.category, amount: cost)
             }
             if purchase.kind == .transfer,
-               case .expense(let category, let baseAmount) = transferAccountingEffect(for: purchase),
+               case .expense(let category, let baseAmount) = transferAccountingEffect(for: purchase, calendar: calendar),
                baseAmount > 0 {
                 let parent = String(category.prefix { $0 != "/" })
                 return BreakdownEntry(purchase: purchase, parent: parent, fullCategory: category, amount: baseAmount)
@@ -80,7 +81,7 @@ extension Ledger {
         return Self.groupBreakdown(entries)
     }
 
-    public func incomeCategoryBreakdown(for summary: MonthSummary) -> [CategorySpend] {
+    public func incomeCategoryBreakdown(for summary: MonthSummary, calendar: Calendar = .current) -> [CategorySpend] {
         guard summary.income > 0 else { return [] }
         let entries = summary.purchases.compactMap { purchase -> BreakdownEntry? in
             let sourceCurrency = currency(for: purchase.accountID)
@@ -88,13 +89,14 @@ extension Ledger {
             case .income:
                 let base = convert(
                     purchase.total, from: sourceCurrency, to: currencyCode, on: purchase.date,
-                    purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal
+                    purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal,
+                    calendar: calendar
                 )
                 guard base > 0 else { return nil }
                 let parent = String(purchase.category.prefix { $0 != "/" })
                 return BreakdownEntry(purchase: purchase, parent: parent, fullCategory: purchase.category, amount: base)
             case .transfer:
-                guard case .income(let baseAmount) = transferAccountingEffect(for: purchase),
+                guard case .income(let baseAmount) = transferAccountingEffect(for: purchase, calendar: calendar),
                       baseAmount > 0 else { return nil }
                 let category = purchase.category.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     ? "Transfer"
@@ -105,7 +107,8 @@ extension Ledger {
                 guard purchase.repaymentSurplus > 0 else { return nil }
                 let base = convert(
                     purchase.repaymentSurplus, from: sourceCurrency, to: currencyCode, on: purchase.date,
-                    purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal
+                    purchaseTotal: purchase.total, originalCurrency: purchase.originalCurrency, originalTotal: purchase.originalTotal,
+                    calendar: calendar
                 )
                 guard base > 0 else { return nil }
                 return BreakdownEntry(

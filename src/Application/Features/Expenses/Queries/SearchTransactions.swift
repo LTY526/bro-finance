@@ -72,7 +72,7 @@ public extension Ledger {
             fields.append(contentsOf: item.tags.map { "#" + $0 })
             return fields.contains { $0.localizedCaseInsensitiveContains(query) }
         }
-        let summary = transactionSummary(matches)
+        let summary = transactionSummary(matches, calendar: calendar)
         return TransactionSearchResult(purchases: summary.purchases, totalSpent: summary.spent, totalIncome: summary.income)
     }
 }
