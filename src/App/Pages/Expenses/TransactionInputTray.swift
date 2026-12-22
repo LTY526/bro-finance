@@ -29,7 +29,7 @@ final class TrayHaptics {
 }
 
 enum TrayLayout {
-    static let headerHeight: CGFloat = 44
+    static let headerHeight: CGFloat = 42
 }
 
 enum TransactionTrayField: Hashable, Sendable {
@@ -56,18 +56,6 @@ enum TransactionTrayField: Hashable, Sendable {
     }
 
     static func sequence(for kind: Purchase.Kind, locked: Bool) -> [TransactionTrayField] {
-        if locked {
-            return kind == .transfer ? [.note] : [.category, .note]
-        }
-        switch kind {
-        case .expense, .income:
-            return [.date, .account, .category, .amount, .note]
-        case .transfer:
-            return [.date, .from, .to, .amount, .note]
-        }
-    }
-
-    static func nativeSequence(for kind: Purchase.Kind, locked: Bool) -> [TransactionTrayField] {
         if locked {
             return kind == .transfer ? [.note] : [.category, .note]
         }
@@ -109,7 +97,6 @@ struct TransactionInputTray: View {
     @State private var categoryWasEnabledBeforeManage = false
 
     private var activeBadgeHint: String? {
-        guard styleDebug.isNativeTransactionUI else { return nil }
         if activeField == .amount && calculator.expectsScalarDecimal {
             return "Scalar · ."
         }
@@ -117,17 +104,13 @@ struct TransactionInputTray: View {
     }
 
     var body: some View {
-        let isNative = styleDebug.isNativeTransactionUI
         VStack(spacing: 0) {
-            if isNative {
-                Capsule()
-                    .fill(Color.secondary.opacity(0.32))
-                    .frame(width: 36, height: 4)
-                    .padding(.top, 7)
-                    .padding(.bottom, 2)
-            } else {
-                Divider()
-            }
+            Capsule()
+                .fill(Color.secondary.opacity(0.32))
+                .frame(width: 36, height: 4)
+                .padding(.top, 7)
+                .padding(.bottom, 2)
+
             TrayHeaderBar(
                 title: activeField.title,
                 badgeHint: activeBadgeHint,
@@ -145,39 +128,27 @@ struct TransactionInputTray: View {
                 onToday: activeField == .date ? { purchase.date = .now } : nil,
                 todayIdentifier: activeField == .date ? "tray.date.today" : nil
             )
-            if !isNative {
-                Divider()
-            }
+
             trayBody
                 .frame(height: styleDebug.trayHeight)
         }
         .background {
-            if isNative {
-                UnevenRoundedRectangle(
-                    topLeadingRadius: 24,
-                    bottomLeadingRadius: 0,
-                    bottomTrailingRadius: 0,
-                    topTrailingRadius: 24,
-                    style: .continuous
-                )
+            let sheetShape = UnevenRoundedRectangle(
+                topLeadingRadius: 24,
+                bottomLeadingRadius: 0,
+                bottomTrailingRadius: 0,
+                topTrailingRadius: 24,
+                style: .continuous
+            )
+            sheetShape
                 .fill(Color.financeCard)
                 .shadow(color: .black.opacity(0.14), radius: 18, y: -4)
                 .overlay(alignment: .top) {
-                    UnevenRoundedRectangle(
-                        topLeadingRadius: 24,
-                        bottomLeadingRadius: 0,
-                        bottomTrailingRadius: 0,
-                        topTrailingRadius: 24,
-                        style: .continuous
-                    )
-                    .stroke(Color.primary.opacity(0.08), lineWidth: 0.75)
-                    .ignoresSafeArea(edges: .bottom)
+                    sheetShape
+                        .stroke(Color.primary.opacity(0.08), lineWidth: 0.75)
+                        .ignoresSafeArea(edges: .bottom)
                 }
                 .ignoresSafeArea(edges: .bottom)
-            } else {
-                Color.financeCard
-                    .ignoresSafeArea(edges: .bottom)
-            }
         }
         .sheet(isPresented: $managingCategories, onDismiss: {
             expandedGroup = nil
@@ -236,8 +207,13 @@ struct TransactionInputTray: View {
                 )
             }
         case .conversion:
-            FXEditor(conversion: $conversion, source: calculator.evaluatedCents ?? 0,
-                     currency: targetCurrency, defaultRate: defaultRate, onConfirm: onClose)
+            FXEditor(
+                conversion: $conversion,
+                source: calculator.evaluatedCents ?? 0,
+                currency: targetCurrency,
+                defaultRate: defaultRate,
+                onConfirm: onClose
+            )
         case .note:
             EmptyView()
         }
@@ -285,7 +261,6 @@ struct TransactionInputTray: View {
     // MARK: - Account / From / To Tray
 
     private var accountTray: some View {
-        let isNative = styleDebug.isNativeTransactionUI
         let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
         return ScrollView {
             LazyVGrid(columns: columns, spacing: 8) {
@@ -296,74 +271,46 @@ struct TransactionInputTray: View {
                         TrayHaptics.shared.selection()
                         onSelectAccount(account.id)
                     } label: {
-                        if isNative {
-                            VStack(spacing: 6) {
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .fill(selected ? Color.financeAccent : Color.financeCard)
-                                        .frame(width: 30, height: 30)
-                                    Image(systemName: account.kind.icon)
-                                        .font(.footnote.weight(.semibold))
-                                        .foregroundStyle(selected ? theme.onAccent : Color.secondary)
-                                }
-                                Text(account.name)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 68)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 8)
-                            .background(
-                                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                    .fill(selected ? Color.financeAccent.opacity(0.13) : Color.financePaper)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                    .stroke(selected ? Color.financeAccent : Color.clear, lineWidth: 1.5)
-                            )
-                            .overlay(alignment: .topTrailing) {
-                                if let badge {
-                                    Text(badge)
-                                        .font(.system(size: 9.5, weight: .bold))
-                                        .foregroundStyle(Color.financeAccent)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Color.financeAccent.opacity(0.14), in: Capsule())
-                                        .padding(5)
-                                }
-                            }
-                        } else {
-                            VStack(spacing: 5) {
+                        VStack(spacing: 6) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(selected ? Color.financeAccent : Color.financeCard)
+                                    .frame(width: 30, height: 30)
                                 Image(systemName: account.kind.icon)
-                                    .font(.body.weight(.semibold))
-                                    .foregroundStyle(selected ? Color.financeAccent : Color.secondary)
-                                Text(account.name)
-                                    .font(.footnote.weight(.medium))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
-                                if let badge {
-                                    Text(badge)
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(.secondary)
-                                }
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(selected ? theme.onAccent : Color.secondary)
                             }
-                            .frame(maxWidth: .infinity, minHeight: 62)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 6)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(selected ? Color.financeAccent.opacity(0.14) : Color.financePaper)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(selected ? Color.financeAccent : Color.primary.opacity(0.08), lineWidth: selected ? 1.5 : 1)
-                            )
+                            Text(account.name)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 68)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                .fill(selected ? Color.financeAccent.opacity(0.13) : Color.financePaper)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                .stroke(selected ? Color.financeAccent : Color.clear, lineWidth: 1.5)
+                        )
+                        .overlay(alignment: .topTrailing) {
+                            if let badge {
+                                Text(badge)
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .foregroundStyle(Color.financeAccent)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.financeAccent.opacity(0.14), in: Capsule())
+                                    .padding(5)
+                            }
                         }
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityIdentifier("tray.account.\(account.name)")
                 }
 
@@ -371,58 +318,36 @@ struct TransactionInputTray: View {
                     TrayHaptics.shared.selection()
                     onAddAccount()
                 } label: {
-                    if isNative {
-                        VStack(spacing: 6) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(Color.financeAccent.opacity(0.14))
-                                    .frame(width: 30, height: 30)
-                                Image(systemName: "plus")
-                                    .font(.footnote.weight(.bold))
-                                    .foregroundStyle(Color.financeAccent)
-                            }
-                            Text("Add")
-                                .font(.caption.weight(.semibold))
+                    VStack(spacing: 6) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(Color.financeAccent.opacity(0.14))
+                                .frame(width: 30, height: 30)
+                            Image(systemName: "plus")
+                                .font(.footnote.weight(.bold))
                                 .foregroundStyle(Color.financeAccent)
                         }
-                        .frame(maxWidth: .infinity, minHeight: 68)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                .fill(Color.clear)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                .stroke(Color.financeAccent.opacity(0.32), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                        )
-                    } else {
-                        VStack(spacing: 5) {
-                            Image(systemName: "plus.circle.fill")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(Color.financeAccent)
-                            Text("Add")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(Color.financeAccent)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 62)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 6)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(Color.financeAccent.opacity(0.06))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(Color.financeAccent.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                        )
+                        Text("Add")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.financeAccent)
                     }
+                    .frame(maxWidth: .infinity, minHeight: 68)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 15, style: .continuous)
+                            .fill(Color.clear)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 15, style: .continuous)
+                            .stroke(Color.financeAccent.opacity(0.32), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                    )
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("tray.account.add")
             }
             .padding(.horizontal, 12)
-            .padding(.top, isNative ? 8 : 12)
+            .padding(.top, 8)
             .padding(.bottom, styleDebug.trayBottomPadding)
         }
     }
@@ -480,13 +405,12 @@ struct TransactionInputTray: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.top, 12)
+            .padding(.top, 8)
             .padding(.bottom, styleDebug.trayBottomPadding)
         }
     }
 
     private func categoryParentTile(_ group: CategoryGroupDefinition, parsed: (parent: String, sub: String?)) -> some View {
-        let isNative = styleDebug.isNativeTransactionUI
         let isSelected = parsed.parent.caseInsensitiveCompare(group.name) == .orderedSame
         let isExpanded = expandedGroup == group.name
         let hasSubs = !group.subcategories.isEmpty
@@ -504,77 +428,47 @@ struct TransactionInputTray: View {
                 onCategoryCommitted()
             }
         } label: {
-            if isNative {
-                VStack(spacing: 5) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(isSelected ? Color.financeAccent : Color.financeCard)
-                            .frame(width: 30, height: 30)
-                        Image(systemName: group.icon)
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(isSelected ? theme.onAccent : Color.secondary)
-                    }
-                    HStack(spacing: 2) {
-                        Text(group.name)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                        if hasSubs {
-                            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(isExpanded ? Color.financeAccent : Color.secondary)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, minHeight: 64)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 6)
-                .background(
-                    RoundedRectangle(cornerRadius: 15, style: .continuous)
-                        .fill(isSelected ? Color.financeAccent.opacity(0.13) : Color.financePaper)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 15, style: .continuous)
-                        .stroke(isSelected ? Color.financeAccent : Color.clear, lineWidth: 1.5)
-                )
-            } else {
-                VStack(spacing: 4) {
+            VStack(spacing: 5) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(isSelected ? Color.financeAccent : Color.financeCard)
+                        .frame(width: 30, height: 30)
                     Image(systemName: group.icon)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(isSelected ? Color.financeAccent : Color.secondary)
-                    HStack(spacing: 2) {
-                        Text(group.name)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                        if hasSubs {
-                            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(isExpanded ? Color.financeAccent : Color.secondary)
-                        }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(isSelected ? theme.onAccent : Color.secondary)
+                }
+                HStack(spacing: 2) {
+                    Text(group.name)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    if hasSubs {
+                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(isExpanded ? Color.financeAccent : Color.secondary)
                     }
                 }
-                .frame(maxWidth: .infinity, minHeight: 56)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 6)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(isSelected ? Color.financeAccent.opacity(0.14) : Color.financePaper)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(isSelected ? Color.financeAccent : Color.primary.opacity(0.08), lineWidth: isSelected ? 1.5 : 1)
-                )
             }
+            .frame(maxWidth: .infinity, minHeight: 64)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .fill(isSelected ? Color.financeAccent.opacity(0.13) : Color.financePaper)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .stroke(isSelected ? Color.financeAccent : Color.clear, lineWidth: 1.5)
+            )
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityValue(hasSubs ? (isExpanded ? "Expanded" : "Collapsed") : "")
         .accessibilityIdentifier("tray.category.\(group.name)")
     }
 
     private func subcategoryGrid(for group: CategoryGroupDefinition, parsed: (parent: String, sub: String?)) -> some View {
-        let isNative = styleDebug.isNativeTransactionUI
         let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 3)
         return LazyVGrid(columns: columns, spacing: 6) {
             ForEach(group.subcategories, id: \.self) { sub in
@@ -589,58 +483,35 @@ struct TransactionInputTray: View {
                     }
                     onCategoryCommitted()
                 } label: {
-                    if isNative {
-                        Text(sub)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(isSelected ? Color.financeAccent : Color.primary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .frame(maxWidth: .infinity, minHeight: 38)
-                            .padding(.horizontal, 6)
-                            .background(
-                                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                    .fill(isSelected ? Color.financeAccent.opacity(0.15) : Color.financePaper)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                    .stroke(isSelected ? Color.financeAccent : Color.clear, lineWidth: 1.5)
-                            )
-                    } else {
-                        VStack(spacing: 3) {
-                            Image(systemName: CategoryCatalog.icon(for: fullValue, in: model.ledger, kind: purchase.kind))
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(isSelected ? Color.financeAccent : Color.secondary)
-                            Text(sub)
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 46)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 4)
+                    Text(sub)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(isSelected ? Color.financeAccent : Color.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity, minHeight: 38)
+                        .padding(.horizontal, 6)
                         .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(isSelected ? Color.financeAccent.opacity(0.18) : Color.financeCard)
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .fill(isSelected ? Color.financeAccent.opacity(0.15) : Color.financePaper)
                         )
                         .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .stroke(isSelected ? Color.financeAccent : Color.primary.opacity(0.08), lineWidth: isSelected ? 1.5 : 1)
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .stroke(isSelected ? Color.financeAccent : Color.clear, lineWidth: 1.5)
                         )
-                    }
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
                 .accessibilityIdentifier("tray.subcategory.\(sub)")
             }
         }
         .padding(8)
         .background(
-            RoundedRectangle(cornerRadius: isNative ? 16 : 14, style: .continuous)
-                .fill(isNative ? Color.financeCard : Color.financeAccent.opacity(0.07))
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color.financeCard)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: isNative ? 16 : 14, style: .continuous)
-                .stroke(Color.financeAccent.opacity(isNative ? 0.28 : 0.22), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.financeAccent.opacity(0.28), lineWidth: 1)
         )
     }
 
@@ -657,8 +528,6 @@ struct TransactionInputTray: View {
 }
 
 struct TrayHeaderBar: View {
-    @Environment(StyleDebugStore.self) private var styleDebug
-
     let title: String
     var badgeHint: String? = nil
     let canStepPrevious: Bool
@@ -672,10 +541,9 @@ struct TrayHeaderBar: View {
     var todayIdentifier: String? = nil
 
     var body: some View {
-        let isNative = styleDebug.isNativeTransactionUI
         HStack(spacing: 8) {
             Text(title)
-                .font(isNative ? .subheadline.weight(.bold) : .subheadline.weight(.semibold))
+                .font(.subheadline.weight(.bold))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .padding(.leading, 4)
@@ -686,7 +554,7 @@ struct TrayHeaderBar: View {
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .frame(width: 30, height: 30)
-                        .background(isNative ? Color.financePaper : Color.clear, in: Circle())
+                        .background(Color.financePaper, in: Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Edit categories")
@@ -710,122 +578,72 @@ struct TrayHeaderBar: View {
                     onToday()
                 } label: {
                     Text("Today")
-                        .font(isNative ? .caption.weight(.bold) : .subheadline.weight(.semibold))
+                        .font(.caption.weight(.bold))
                         .foregroundStyle(Color.financeAccent)
-                        .padding(.horizontal, isNative ? 10 : 8)
-                        .frame(minHeight: isNative ? 30 : 34)
-                        .background(
-                            isNative ? Color.financeAccent.opacity(0.14) : Color.clear,
-                            in: Capsule()
-                        )
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 30)
+                        .background(Color.financeAccent.opacity(0.14), in: Capsule())
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(todayIdentifier ?? "\(identifierPrefix).today")
             }
 
-            if isNative {
-                GlassEffectContainer(spacing: 6) {
-                    HStack(spacing: 6) {
-                        HStack(spacing: 2) {
-                            Button {
-                                TrayHaptics.shared.selection()
-                                onPrevious()
-                            } label: {
-                                Image(systemName: "chevron.left")
-                                    .font(.caption.weight(.bold))
-                                    .frame(width: 32, height: 30)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(canStepPrevious ? Color.primary : Color.secondary.opacity(0.35))
-                            .disabled(!canStepPrevious)
-                            .accessibilityLabel("Previous field")
-                            .accessibilityIdentifier("\(identifierPrefix).prev")
-
-                            Button {
-                                TrayHaptics.shared.selection()
-                                onNext()
-                            } label: {
-                                Image(systemName: "chevron.right")
-                                    .font(.caption.weight(.bold))
-                                    .frame(width: 32, height: 30)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(canStepNext ? Color.primary : Color.secondary.opacity(0.35))
-                            .disabled(!canStepNext)
-                            .accessibilityLabel("Next field")
-                            .accessibilityIdentifier("\(identifierPrefix).next")
+            GlassEffectContainer(spacing: 6) {
+                HStack(spacing: 6) {
+                    HStack(spacing: 2) {
+                        Button {
+                            TrayHaptics.shared.selection()
+                            onPrevious()
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.caption.weight(.bold))
+                                .frame(width: 32, height: 30)
+                                .contentShape(Rectangle())
                         }
-                        .padding(.horizontal, 4)
-                        .glassEffect(.regular.interactive(), in: .capsule)
+                        .buttonStyle(.plain)
+                        .foregroundStyle(canStepPrevious ? Color.primary : Color.secondary.opacity(0.35))
+                        .disabled(!canStepPrevious)
+                        .accessibilityLabel("Previous field")
+                        .accessibilityIdentifier("\(identifierPrefix).prev")
 
                         Button {
                             TrayHaptics.shared.selection()
-                            onClose()
+                            onNext()
                         } label: {
-                            Image(systemName: "xmark")
+                            Image(systemName: "chevron.right")
                                 .font(.caption.weight(.bold))
-                                .frame(width: 30, height: 30)
-                                .contentShape(Circle())
+                                .frame(width: 32, height: 30)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                        .glassEffect(.regular.interactive(), in: .circle)
-                        .accessibilityLabel("Close tray")
-                        .accessibilityIdentifier("\(identifierPrefix).close")
+                        .foregroundStyle(canStepNext ? Color.primary : Color.secondary.opacity(0.35))
+                        .disabled(!canStepNext)
+                        .accessibilityLabel("Next field")
+                        .accessibilityIdentifier("\(identifierPrefix).next")
                     }
-                }
-            } else {
-                Button {
-                    TrayHaptics.shared.selection()
-                    onPrevious()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(width: 38, height: 34)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(canStepPrevious ? Color.primary : Color.secondary.opacity(0.35))
-                .disabled(!canStepPrevious)
-                .accessibilityLabel("Previous field")
-                .accessibilityIdentifier("\(identifierPrefix).prev")
+                    .padding(.horizontal, 4)
+                    .glassEffect(.regular.interactive(), in: .capsule)
 
-                Button {
-                    TrayHaptics.shared.selection()
-                    onNext()
-                } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(width: 38, height: 34)
-                        .contentShape(Rectangle())
+                    Button {
+                        TrayHaptics.shared.selection()
+                        onClose()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.bold))
+                            .frame(width: 30, height: 30)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .accessibilityLabel("Close tray")
+                    .accessibilityIdentifier("\(identifierPrefix).close")
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(canStepNext ? Color.primary : Color.secondary.opacity(0.35))
-                .disabled(!canStepNext)
-                .accessibilityLabel("Next field")
-                .accessibilityIdentifier("\(identifierPrefix).next")
-
-                Button {
-                    TrayHaptics.shared.selection()
-                    onClose()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(width: 38, height: 34)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("Close tray")
-                .accessibilityIdentifier("\(identifierPrefix).close")
             }
         }
         .padding(.horizontal, 12)
-        .frame(height: isNative ? 42 : TrayLayout.headerHeight)
-        .background(isNative ? Color.clear : Color.financeCard)
+        .frame(height: TrayLayout.headerHeight)
     }
 }
 
@@ -843,20 +661,16 @@ struct CalculatorTrayView: View {
     let onConfirm: () -> Void
 
     var body: some View {
-        let isNative = styleDebug.isNativeTransactionUI
         VStack(spacing: 0) {
-            if isNative {
-                Capsule()
-                    .fill(Color.secondary.opacity(0.32))
-                    .frame(width: 36, height: 4)
-                    .padding(.top, 7)
-                    .padding(.bottom, 2)
-            } else {
-                Divider()
-            }
+            Capsule()
+                .fill(Color.secondary.opacity(0.32))
+                .frame(width: 36, height: 4)
+                .padding(.top, 7)
+                .padding(.bottom, 2)
+
             TrayHeaderBar(
                 title: title,
-                badgeHint: isNative && calculator.expectsScalarDecimal ? "Scalar · ." : nil,
+                badgeHint: calculator.expectsScalarDecimal ? "Scalar · ." : nil,
                 canStepPrevious: canStepPrevious,
                 canStepNext: canStepNext,
                 identifierPrefix: identifierPrefix,
@@ -864,9 +678,7 @@ struct CalculatorTrayView: View {
                 onNext: onNext,
                 onClose: onClose
             )
-            if !isNative {
-                Divider()
-            }
+
             CalculatorKeypadView(
                 calculator: $calculator,
                 confirmLabel: canStepNext ? "Next" : "OK",
@@ -875,21 +687,16 @@ struct CalculatorTrayView: View {
             .frame(height: styleDebug.trayHeight)
         }
         .background {
-            if isNative {
-                UnevenRoundedRectangle(
-                    topLeadingRadius: 24,
-                    bottomLeadingRadius: 0,
-                    bottomTrailingRadius: 0,
-                    topTrailingRadius: 24,
-                    style: .continuous
-                )
-                .fill(Color.financeCard)
-                .shadow(color: .black.opacity(0.14), radius: 18, y: -4)
-                .ignoresSafeArea(edges: .bottom)
-            } else {
-                Color.financeCard
-                    .ignoresSafeArea(edges: .bottom)
-            }
+            UnevenRoundedRectangle(
+                topLeadingRadius: 24,
+                bottomLeadingRadius: 0,
+                bottomTrailingRadius: 0,
+                topTrailingRadius: 24,
+                style: .continuous
+            )
+            .fill(Color.financeCard)
+            .shadow(color: .black.opacity(0.14), radius: 18, y: -4)
+            .ignoresSafeArea(edges: .bottom)
         }
         .onAppear {
             TrayHaptics.shared.prepare()
@@ -898,7 +705,6 @@ struct CalculatorTrayView: View {
 }
 
 private struct FXEditor: View {
-    @Environment(StyleDebugStore.self) private var styleDebug
     @Binding var conversion: FXConversion
     let source: Int64
     let currency: String
@@ -928,14 +734,12 @@ private struct FXEditor: View {
                 .accessibilityLabel("Reset rate")
                 .accessibilityIdentifier("fx.rate.reset")
             }
-            .padding(.horizontal, styleDebug.isNativeTransactionUI ? 10 : 10)
-            .padding(.vertical, styleDebug.isNativeTransactionUI ? 4 : 0)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
             .background {
-                if styleDebug.isNativeTransactionUI {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.financePaper)
-                        .padding(.horizontal, 10)
-                }
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.financePaper)
+                    .padding(.horizontal, 10)
             }
             CalculatorKeypadView(
                 calculator: $amount,
@@ -1012,32 +816,16 @@ struct CalculatorKeypadView: View {
         case digit
         case secondary
         case accent
-        case contextual
     }
 
     var body: some View {
-        Group {
-            if styleDebug.isNativeTransactionUI {
-                nativeKeypadBody
-            } else {
-                legacyKeypadBody
-            }
-        }
-        .onAppear {
-            TrayHaptics.shared.prepare()
-        }
-    }
-
-    // MARK: - Refactored Native 4x4 Keypad (Contextual 00 / .)
-
-    private var nativeKeypadBody: some View {
         VStack(spacing: 7) {
             if fxKey == nil {
                 HStack(spacing: 6) {
-                    nativeOpPill(.add, label: "Add", id: "calc.key.plus")
-                    nativeOpPill(.subtract, label: "Subtract", id: "calc.key.minus")
-                    nativeOpPill(.multiply, label: "Multiply", id: "calc.key.mul")
-                    nativeOpPill(.divide, label: "Divide", id: "calc.key.div")
+                    opPill(.add, label: "Add", id: "calc.key.plus")
+                    opPill(.subtract, label: "Subtract", id: "calc.key.minus")
+                    opPill(.multiply, label: "Multiply", id: "calc.key.mul")
+                    opPill(.divide, label: "Divide", id: "calc.key.div")
                     Button {
                         TrayHaptics.shared.keyTap()
                         press(.equals)
@@ -1046,7 +834,7 @@ struct CalculatorKeypadView: View {
                             .font(.body.weight(.semibold))
                             .foregroundStyle(.primary)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(nativeSecondaryFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .background(secondaryFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Equals")
@@ -1064,41 +852,41 @@ struct CalculatorKeypadView: View {
 
                 VStack(spacing: gap) {
                     HStack(spacing: gap) {
-                        nativeKey("7", id: "calc.key.7", style: .digit) { press(.digit(7)) }
-                        nativeKey("8", id: "calc.key.8", style: .digit) { press(.digit(8)) }
-                        nativeKey("9", id: "calc.key.9", style: .digit) { press(.digit(9)) }
-                        nativeSymbolKey("delete.left", label: "Backspace", id: "calc.key.back", style: .secondary) {
+                        keyButton("7", id: "calc.key.7", style: .digit) { press(.digit(7)) }
+                        keyButton("8", id: "calc.key.8", style: .digit) { press(.digit(8)) }
+                        keyButton("9", id: "calc.key.9", style: .digit) { press(.digit(9)) }
+                        symbolKey("delete.left", label: "Backspace", id: "calc.key.back", style: .secondary) {
                             press(.backspace)
                         }
                     }
                     .frame(height: rowH)
 
                     HStack(spacing: gap) {
-                        nativeKey("4", id: "calc.key.4", style: .digit) { press(.digit(4)) }
-                        nativeKey("5", id: "calc.key.5", style: .digit) { press(.digit(5)) }
-                        nativeKey("6", id: "calc.key.6", style: .digit) { press(.digit(6)) }
-                        nativeKey("C", label: "Clear", id: "calc.key.clear", style: .secondary) { press(.clear) }
+                        keyButton("4", id: "calc.key.4", style: .digit) { press(.digit(4)) }
+                        keyButton("5", id: "calc.key.5", style: .digit) { press(.digit(5)) }
+                        keyButton("6", id: "calc.key.6", style: .digit) { press(.digit(6)) }
+                        keyButton("C", label: "Clear", id: "calc.key.clear", style: .secondary) { press(.clear) }
                     }
                     .frame(height: rowH)
 
                     HStack(spacing: gap) {
                         VStack(spacing: gap) {
                             HStack(spacing: gap) {
-                                nativeKey("1", id: "calc.key.1", style: .digit) { press(.digit(1)) }
-                                nativeKey("2", id: "calc.key.2", style: .digit) { press(.digit(2)) }
-                                nativeKey("3", id: "calc.key.3", style: .digit) { press(.digit(3)) }
+                                keyButton("1", id: "calc.key.1", style: .digit) { press(.digit(1)) }
+                                keyButton("2", id: "calc.key.2", style: .digit) { press(.digit(2)) }
+                                keyButton("3", id: "calc.key.3", style: .digit) { press(.digit(3)) }
                             }
                             .frame(height: rowH)
 
                             HStack(spacing: gap) {
-                                nativeKey("0", id: "calc.key.0", style: .digit) { press(.digit(0)) }
+                                keyButton("0", id: "calc.key.0", style: .digit) { press(.digit(0)) }
                                     .frame(width: zeroW)
 
                                 if showsDecimalKey {
-                                    nativeContextualDotKey
+                                    contextualDotKey
                                         .frame(width: colW)
                                 } else {
-                                    nativeKey("00", id: "calc.key.00", style: .digit) { press(.doubleZero) }
+                                    keyButton("00", id: "calc.key.00", style: .digit) { press(.doubleZero) }
                                         .frame(width: colW)
                                 }
                             }
@@ -1106,7 +894,7 @@ struct CalculatorKeypadView: View {
                         }
                         .frame(width: left3W)
 
-                        nativeKey(confirmLabel, label: confirmLabel, id: "calc.key.ok", style: .accent) {
+                        keyButton(confirmLabel, label: confirmLabel, id: "calc.key.ok", style: .accent) {
                             if fxKey == nil { press(.equals) }
                             onConfirm()
                         }
@@ -1118,9 +906,12 @@ struct CalculatorKeypadView: View {
         .padding(.horizontal, 12)
         .padding(.top, 8)
         .padding(.bottom, styleDebug.trayBottomPadding)
+        .onAppear {
+            TrayHaptics.shared.prepare()
+        }
     }
 
-    private func nativeOpPill(_ op: CalculatorEngine.Operator, label: String, id: String) -> some View {
+    private func opPill(_ op: CalculatorEngine.Operator, label: String, id: String) -> some View {
         let isActive = calculator.trailingOperator == op
         return Button {
             TrayHaptics.shared.keyTap()
@@ -1132,7 +923,7 @@ struct CalculatorKeypadView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(isActive ? Color.financeAccent.opacity(0.15) : nativeSecondaryFill)
+                        .fill(isActive ? Color.financeAccent.opacity(0.15) : secondaryFill)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -1144,7 +935,7 @@ struct CalculatorKeypadView: View {
         .accessibilityIdentifier(id)
     }
 
-    private var nativeContextualDotKey: some View {
+    private var contextualDotKey: some View {
         Button {
             TrayHaptics.shared.keyTap()
             press(.decimal)
@@ -1154,8 +945,9 @@ struct CalculatorKeypadView: View {
                     .font(.title3.weight(.bold).monospacedDigit())
                     .foregroundStyle(Color.financeAccent)
                 Text("DEC")
-                    .font(.system(size: 8.5, weight: .bold))
+                    .font(.caption2.weight(.bold))
                     .foregroundStyle(Color.financeAccent)
+                    .minimumScaleFactor(0.7)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(
@@ -1172,15 +964,15 @@ struct CalculatorKeypadView: View {
         .accessibilityIdentifier("calc.key.dot")
     }
 
-    private var nativeDigitFill: Color {
+    private var digitFill: Color {
         scheme == .dark ? Color.primary.opacity(0.09) : Color.financePaper
     }
 
-    private var nativeSecondaryFill: Color {
+    private var secondaryFill: Color {
         scheme == .dark ? Color.primary.opacity(0.055) : Color.primary.opacity(0.06)
     }
 
-    private func nativeKey(
+    private func keyButton(
         _ title: String,
         label: String? = nil,
         id: String,
@@ -1197,11 +989,11 @@ struct CalculatorKeypadView: View {
                         ? .system(size: 20, weight: .semibold, design: .rounded).monospacedDigit()
                         : .subheadline.weight(.bold)
                 )
-                .foregroundStyle(nativeForeground(for: style))
+                .foregroundStyle(foreground(for: style))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(
                     RoundedRectangle(cornerRadius: 13, style: .continuous)
-                        .fill(nativeBackground(for: style))
+                        .fill(background(for: style))
                         .shadow(color: scheme == .light && style == .digit ? .black.opacity(0.06) : .clear, radius: 1, y: 1)
                 )
         }
@@ -1210,7 +1002,7 @@ struct CalculatorKeypadView: View {
         .accessibilityIdentifier(id)
     }
 
-    private func nativeSymbolKey(
+    private func symbolKey(
         _ systemName: String,
         label: String,
         id: String,
@@ -1223,11 +1015,11 @@ struct CalculatorKeypadView: View {
         } label: {
             Image(systemName: systemName)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(nativeForeground(for: style))
+                .foregroundStyle(foreground(for: style))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(
                     RoundedRectangle(cornerRadius: 13, style: .continuous)
-                        .fill(nativeBackground(for: style))
+                        .fill(background(for: style))
                 )
         }
         .buttonStyle(.plain)
@@ -1235,140 +1027,19 @@ struct CalculatorKeypadView: View {
         .accessibilityIdentifier(id)
     }
 
-    private func nativeForeground(for style: KeyStyle) -> Color {
+    private func foreground(for style: KeyStyle) -> Color {
         switch style {
         case .digit: .primary
         case .secondary: .secondary
         case .accent: theme.onAccent
-        case .contextual: Color.financeAccent
-        }
-    }
-
-    private func nativeBackground(for style: KeyStyle) -> Color {
-        switch style {
-        case .digit: nativeDigitFill
-        case .secondary: nativeSecondaryFill
-        case .accent: Color.financeAccent
-        case .contextual: Color.financeAccent.opacity(0.14)
-        }
-    }
-
-    // MARK: - Legacy 5-Row Keypad
-
-    private var legacyKeypadBody: some View {
-        VStack(spacing: 6) {
-            if fxKey == nil {
-                HStack(spacing: 6) {
-                    calcButton("+", label: "Add", id: "calc.key.plus", style: .secondary) {
-                        press(.op(.add))
-                    }
-                    calcButton("-", label: "Subtract", id: "calc.key.minus", style: .secondary) {
-                        press(.op(.subtract))
-                    }
-                    calcButton("×", label: "Multiply", id: "calc.key.mul", style: .secondary) {
-                        press(.op(.multiply))
-                    }
-                    calcButton("÷", label: "Divide", id: "calc.key.div", style: .secondary) {
-                        press(.op(.divide))
-                    }
-                }
-            }
-            HStack(spacing: 6) {
-                calcButton("7", id: "calc.key.7", style: .digit) { press(.digit(7)) }
-                calcButton("8", id: "calc.key.8", style: .digit) { press(.digit(8)) }
-                calcButton("9", id: "calc.key.9", style: .digit) { press(.digit(9)) }
-                if fxKey != nil {
-                    calcButton("C", label: "Clear", id: "calc.key.clear", style: .secondary) { press(.clear) }
-                } else {
-                    calcButton("=", label: "Equals", id: "calc.key.eq", style: .secondary) { press(.equals) }
-                }
-            }
-            HStack(spacing: 6) {
-                calcButton("4", id: "calc.key.4", style: .digit) { press(.digit(4)) }
-                calcButton("5", id: "calc.key.5", style: .digit) { press(.digit(5)) }
-                calcButton("6", id: "calc.key.6", style: .digit) { press(.digit(6)) }
-                calcButton(".", label: "Decimal", id: "calc.key.dot", style: .secondary) {
-                    press(.decimal)
-                }
-            }
-            HStack(spacing: 6) {
-                calcButton("1", id: "calc.key.1", style: .digit) { press(.digit(1)) }
-                calcButton("2", id: "calc.key.2", style: .digit) { press(.digit(2)) }
-                calcButton("3", id: "calc.key.3", style: .digit) { press(.digit(3)) }
-                calcButton("⌫", label: "Backspace", id: "calc.key.back", style: .secondary) {
-                    press(.backspace)
-                }
-            }
-            HStack(spacing: 6) {
-                if fxKey == nil {
-                    calcButton("C", label: "Clear", id: "calc.key.clear", style: .secondary) { press(.clear) }
-                }
-                calcButton("0", id: "calc.key.0", style: .digit) { press(.digit(0)) }
-                calcButton("00", id: "calc.key.00", style: .digit) { press(.doubleZero) }
-                calcButton("OK", label: "OK", id: "calc.key.ok", style: .accent) {
-                    if fxKey == nil { press(.equals) }
-                    onConfirm()
-                }
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.top, 10)
-        .padding(.bottom, styleDebug.trayBottomPadding)
-    }
-
-    private func calcButton(
-        _ title: String,
-        label: String? = nil,
-        id: String,
-        style: KeyStyle,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button {
-            TrayHaptics.shared.keyTap()
-            action()
-        } label: {
-            Text(title)
-                .font(style == .digit ? .title3.weight(.semibold).monospacedDigit() : .headline.weight(.semibold))
-                .foregroundStyle(foreground(for: style))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(background(for: style))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .stroke(border(for: style), lineWidth: 1)
-                )
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label ?? title)
-        .accessibilityIdentifier(id)
-    }
-
-    private func foreground(for style: KeyStyle) -> Color {
-        switch style {
-        case .digit: .primary
-        case .secondary: .primary
-        case .accent: theme.onAccent
-        case .contextual: Color.financeAccent
         }
     }
 
     private func background(for style: KeyStyle) -> Color {
         switch style {
-        case .digit: Color.financePaper
-        case .secondary: Color.primary.opacity(0.07)
+        case .digit: digitFill
+        case .secondary: secondaryFill
         case .accent: Color.financeAccent
-        case .contextual: Color.financeAccent.opacity(0.14)
-        }
-    }
-
-    private func border(for style: KeyStyle) -> Color {
-        switch style {
-        case .digit: Color.primary.opacity(0.08)
-        case .secondary: Color.primary.opacity(0.05)
-        case .accent: Color.financeAccent
-        case .contextual: Color.financeAccent
         }
     }
 }

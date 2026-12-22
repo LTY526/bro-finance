@@ -134,18 +134,18 @@ import Testing
     #expect(EditorialLayoutMetrics.innerCornerRadius(for: -5) == 10)
 }
 
-@Test func transactionTraySequenceMatchesMoneyManagerOrder() {
+@Test func transactionTraySequenceMatchesNativeOrder() {
     #expect(
         TransactionTrayField.sequence(for: .expense, locked: false)
-            == [.date, .account, .category, .amount, .note]
+            == [.date, .amount, .account, .category, .note]
     )
     #expect(
         TransactionTrayField.sequence(for: .income, locked: false)
-            == [.date, .account, .category, .amount, .note]
+            == [.date, .amount, .account, .category, .note]
     )
     #expect(
         TransactionTrayField.sequence(for: .transfer, locked: false)
-            == [.date, .from, .to, .amount, .note]
+            == [.date, .amount, .from, .to, .note]
     )
     #expect(
         TransactionTrayField.sequence(for: .expense, locked: true)

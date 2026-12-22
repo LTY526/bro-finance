@@ -19,6 +19,26 @@ public struct CategorySpend: Identifiable, Sendable, Equatable {
     public var transactionCount: Int { purchases.count }
     public let subcategories: [SubcategorySpend]
     public let purchases: [Purchase]
+    public let entryAmounts: [UUID: Int64]
+    public let entryCategories: [UUID: String]
+
+    public init(
+        parent: String,
+        spent: Int64,
+        shareOfTotal: Double,
+        subcategories: [SubcategorySpend],
+        purchases: [Purchase],
+        entryAmounts: [UUID: Int64] = [:],
+        entryCategories: [UUID: String] = [:]
+    ) {
+        self.parent = parent
+        self.spent = spent
+        self.shareOfTotal = shareOfTotal
+        self.subcategories = subcategories
+        self.purchases = purchases
+        self.entryAmounts = entryAmounts
+        self.entryCategories = entryCategories
+    }
 }
 
 private struct BreakdownEntry {
@@ -108,9 +128,12 @@ extension Ledger {
                                         shareOfParent: Double(subtotal) / Double(subtotalParent),
                                         purchases: grouped.map(\.purchase))
             }.sorted { $0.spent == $1.spent ? $0.fullCategory < $1.fullCategory : $0.spent > $1.spent }
+            let amountsByID = Dictionary(items.map { ($0.purchase.id, $0.amount) }, uniquingKeysWith: { first, _ in first })
+            let categoriesByID = Dictionary(items.map { ($0.purchase.id, $0.fullCategory) }, uniquingKeysWith: { first, _ in first })
             return CategorySpend(parent: parent, spent: Int64(clamping: subtotalParent),
                                  shareOfTotal: Double(subtotalParent) / Double(total),
-                                 subcategories: children, purchases: items.map(\.purchase))
+                                 subcategories: children, purchases: items.map(\.purchase),
+                                 entryAmounts: amountsByID, entryCategories: categoriesByID)
         }.sorted { $0.spent == $1.spent ? $0.parent < $1.parent : $0.spent > $1.spent }
     }
 }

@@ -194,7 +194,8 @@ struct ReceiptsCardView: View {
             }
             .foregroundStyle(filled ? Color.financeAccent : .secondary)
             .padding(.horizontal, 11)
-            .frame(height: 32)
+            .padding(.vertical, 6)
+            .frame(minHeight: 32)
             .background(
                 Capsule()
                     .fill(filled ? Color.financeAccent.opacity(0.14) : Color.financeCard)
@@ -205,6 +206,7 @@ struct ReceiptsCardView: View {
             )
         }
         .accessibilityLabel("Add receipt")
+        .accessibilityValue(attachments.isEmpty ? "None attached" : "\(attachments.count) attached")
         .accessibilityIdentifier("expense.receipts.add")
     }
 

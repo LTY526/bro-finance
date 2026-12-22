@@ -448,6 +448,7 @@ private struct RepaymentForm: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityHint("Change receiving account")
         .accessibilityIdentifier("repayment.account")
     }
 
@@ -534,7 +535,6 @@ private struct RepaymentForm: View {
 
     @ViewBuilder
     private func bottomTray(for mode: TrayMode) -> some View {
-        let isNative = styleDebug.isNativeTransactionUI
         switch mode {
         case .amount:
             CalculatorTrayView(
@@ -561,14 +561,13 @@ private struct RepaymentForm: View {
                 }
             )
         case .account:
-            repaymentTrayContainer(mode: mode, isNative: isNative) {
+            repaymentTrayContainer(mode: mode) {
                 repaymentAccountGrid
                     .frame(height: styleDebug.trayHeight)
             }
         case .date:
             repaymentTrayContainer(
                 mode: mode,
-                isNative: isNative,
                 onToday: { date = .now },
                 todayIdentifier: "repayment.tray.today"
             ) {
@@ -582,8 +581,7 @@ private struct RepaymentForm: View {
         case .conversion:
             repaymentTrayContainer(
                 mode: mode,
-                isNative: isNative,
-                badgeHint: isNative && editingFXRate ? "Rate · ." : nil
+                badgeHint: editingFXRate ? "Rate · ." : nil
             ) {
                 repaymentFXTrayBody
                     .frame(height: styleDebug.trayHeight)
@@ -593,22 +591,18 @@ private struct RepaymentForm: View {
 
     private func repaymentTrayContainer<Content: View>(
         mode: TrayMode,
-        isNative: Bool,
         badgeHint: String? = nil,
         onToday: (() -> Void)? = nil,
         todayIdentifier: String? = nil,
         @ViewBuilder content: () -> Content
     ) -> some View {
         VStack(spacing: 0) {
-            if isNative {
-                Capsule()
-                    .fill(Color.secondary.opacity(0.32))
-                    .frame(width: 36, height: 4)
-                    .padding(.top, 7)
-                    .padding(.bottom, 2)
-            } else {
-                Divider()
-            }
+            Capsule()
+                .fill(Color.secondary.opacity(0.32))
+                .frame(width: 36, height: 4)
+                .padding(.top, 7)
+                .padding(.bottom, 2)
+
             TrayHeaderBar(
                 title: mode.title,
                 badgeHint: badgeHint,
@@ -625,32 +619,24 @@ private struct RepaymentForm: View {
                 onToday: onToday,
                 todayIdentifier: todayIdentifier
             )
-            if !isNative {
-                Divider()
-            }
+
             content()
         }
         .background {
-            if isNative {
-                UnevenRoundedRectangle(
-                    topLeadingRadius: 24,
-                    bottomLeadingRadius: 0,
-                    bottomTrailingRadius: 0,
-                    topTrailingRadius: 24,
-                    style: .continuous
-                )
-                .fill(Color.financeCard)
-                .shadow(color: .black.opacity(0.14), radius: 18, y: -4)
-                .ignoresSafeArea(edges: .bottom)
-            } else {
-                Color.financeCard
-                    .ignoresSafeArea(edges: .bottom)
-            }
+            UnevenRoundedRectangle(
+                topLeadingRadius: 24,
+                bottomLeadingRadius: 0,
+                bottomTrailingRadius: 0,
+                topTrailingRadius: 24,
+                style: .continuous
+            )
+            .fill(Color.financeCard)
+            .shadow(color: .black.opacity(0.14), radius: 18, y: -4)
+            .ignoresSafeArea(edges: .bottom)
         }
     }
 
     private var repaymentAccountGrid: some View {
-        let isNative = styleDebug.isNativeTransactionUI
         let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
         return ScrollView {
             LazyVGrid(columns: columns, spacing: 8) {
@@ -668,62 +654,35 @@ private struct RepaymentForm: View {
                             activeTray = nextIsCrossCurrency ? .conversion : .date
                         }
                     } label: {
-                        if isNative {
-                            VStack(spacing: 5) {
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .fill(selected ? Color.financeAccent : Color.financeCard)
-                                        .frame(width: 30, height: 30)
-                                    Image(systemName: account.kind.icon)
-                                        .font(.footnote.weight(.semibold))
-                                        .foregroundStyle(selected ? theme.onAccent : Color.secondary)
-                                }
-                                Text(account.name)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
-                                Text(model.ledger.currency(for: account))
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 72)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 6)
-                            .background(
-                                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                    .fill(selected ? Color.financeAccent.opacity(0.13) : Color.financePaper)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                    .stroke(selected ? Color.financeAccent : Color.clear, lineWidth: 1.5)
-                            )
-                        } else {
-                            VStack(spacing: 5) {
+                        VStack(spacing: 5) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(selected ? Color.financeAccent : Color.financeCard)
+                                    .frame(width: 30, height: 30)
                                 Image(systemName: account.kind.icon)
-                                    .font(.body.weight(.semibold))
-                                    .foregroundStyle(selected ? Color.financeAccent : Color.secondary)
-                                Text(account.name)
-                                    .font(.footnote.weight(.medium))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
-                                Text(model.ledger.currency(for: account))
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.secondary)
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(selected ? theme.onAccent : Color.secondary)
                             }
-                            .frame(maxWidth: .infinity, minHeight: 66)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 6)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(selected ? Color.financeAccent.opacity(0.14) : Color.financePaper)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(selected ? Color.financeAccent : Color.primary.opacity(0.08), lineWidth: selected ? 1.5 : 1)
-                            )
+                            Text(account.name)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                            Text(model.ledger.currency(for: account))
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
                         }
+                        .frame(maxWidth: .infinity, minHeight: 72)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                .fill(selected ? Color.financeAccent.opacity(0.13) : Color.financePaper)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                .stroke(selected ? Color.financeAccent : Color.clear, lineWidth: 1.5)
+                        )
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selected ? .isSelected : [])
@@ -731,7 +690,7 @@ private struct RepaymentForm: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.top, isNative ? 8 : 12)
+            .padding(.top, 8)
             .padding(.bottom, styleDebug.trayBottomPadding)
         }
     }

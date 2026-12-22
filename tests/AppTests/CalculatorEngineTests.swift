@@ -563,19 +563,19 @@ import Testing
     #expect(!calc.expectsScalarDecimal)
 }
 
-@Test func transactionTrayNativeSequenceOrdering() {
+@Test func transactionTraySequenceOrdering() {
     #expect(
-        TransactionTrayField.nativeSequence(for: .expense, locked: false)
+        TransactionTrayField.sequence(for: .expense, locked: false)
             == [.date, .amount, .account, .category, .note]
     )
     #expect(
-        TransactionTrayField.nativeSequence(for: .income, locked: false)
+        TransactionTrayField.sequence(for: .income, locked: false)
             == [.date, .amount, .account, .category, .note]
     )
     #expect(
-        TransactionTrayField.nativeSequence(for: .transfer, locked: false)
+        TransactionTrayField.sequence(for: .transfer, locked: false)
             == [.date, .amount, .from, .to, .note]
     )
-    #expect(TransactionTrayField.nativeSequence(for: .expense, locked: true) == [.category, .note])
-    #expect(TransactionTrayField.nativeSequence(for: .transfer, locked: true) == [.note])
+    #expect(TransactionTrayField.sequence(for: .expense, locked: true) == [.category, .note])
+    #expect(TransactionTrayField.sequence(for: .transfer, locked: true) == [.note])
 }

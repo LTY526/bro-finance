@@ -259,12 +259,16 @@ private struct CategoryTransactions: View {
             ? model.ledger.incomeCategoryBreakdown(in: month, calendar: calendar)
             : model.ledger.categoryBreakdown(in: month, calendar: calendar)
         let category = breakdown.first { $0.parent == parent }
-        let items = category?.purchases.filter { child == nil || child == $0.category } ?? []
+        let items = category?.purchases.filter { purchase in
+            guard let child else { return true }
+            let resolved = category?.entryCategories[purchase.id] ?? purchase.category
+            return resolved == child
+        } ?? []
         let indexed = Array(items.enumerated())
         let grouped = DatedSection.group(indexed, date: { $0.element.date }, calendar: calendar)
         List {
             ForEach(grouped) { group in
-                let dayTotal = daySubtotal(for: group.items)
+                let dayTotal = daySubtotal(for: group.items, category: category)
                 Section {
                     ForEach(group.items, id: \.element.id) { index, purchase in
                         NavigationLink {
@@ -302,9 +306,12 @@ private struct CategoryTransactions: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func daySubtotal(for items: [(offset: Int, element: Purchase)]) -> Int64 {
+    private func daySubtotal(for items: [(offset: Int, element: Purchase)], category: CategorySpend?) -> Int64 {
         let sum = items.reduce(Int128(0)) { partial, item in
             let purchase = item.element
+            if let precomputed = category?.entryAmounts[purchase.id] {
+                return partial + Int128(precomputed)
+            }
             let currency = model.accountCurrency(purchase.accountID)
             let amount: Int64
             if kind == .income {
