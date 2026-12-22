@@ -4,26 +4,81 @@ import Domain
 import SwiftUI
 
 struct SpendingBreakdownCard: View {
+    private enum Mode: String, CaseIterable, Identifiable {
+        case spending
+        case income
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .spending: "Spending"
+            case .income: "Income"
+            }
+        }
+
+        var headerTitle: String {
+            switch self {
+            case .spending: "Spending breakdown"
+            case .income: "Income breakdown"
+            }
+        }
+
+        var kind: Purchase.Kind {
+            switch self {
+            case .spending: .expense
+            case .income: .income
+            }
+        }
+    }
+
     @Environment(AppModel.self) private var model
     @Environment(PrivacyLock.self) private var privacy
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var mode: Mode = .spending
     @State private var expanded: String?
     let month: Date
     let categories: [CategorySpend]
     let total: Int64
+    var incomeCategories: [CategorySpend] = []
+    var incomeTotal: Int64 = 0
+
+    private var activeCategories: [CategorySpend] {
+        mode == .spending ? categories : incomeCategories
+    }
+
+    private var activeTotal: Int64 {
+        mode == .spending ? total : incomeTotal
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Spending breakdown")
+            Text(mode.headerTitle)
                 .font(.title3.bold())
                 .accessibilityAddTraits(.isHeader)
+
+            Picker("Breakdown type", selection: $mode) {
+                ForEach(Mode.allCases) { item in
+                    Text(item.title).tag(item)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("insights.breakdown.mode")
+
             VStack(spacing: 0) {
-                if categories.isEmpty {
-                    ContentUnavailableView("No spending this month", systemImage: "chart.pie",
-                                           description: Text("Expenses will appear here by category."))
+                if activeCategories.isEmpty {
+                    ContentUnavailableView(
+                        mode == .spending ? "No spending this month" : "No income this month",
+                        systemImage: "chart.pie",
+                        description: Text(
+                            mode == .spending
+                                ? "Expenses will appear here by category."
+                                : "Income will appear here by category."
+                        )
+                    )
                 } else {
                     donut.padding(.vertical, 16)
-                    ForEach(categories.enumerated(), id: \.element.id) { index, category in
+                    ForEach(activeCategories.enumerated(), id: \.element.id) { index, category in
                         Divider()
                         categoryRow(category, color: color(for: category.parent, at: index))
                         if expanded == category.parent {
@@ -37,7 +92,8 @@ struct SpendingBreakdownCard: View {
             .registrySurface()
         }
         .onChange(of: month) { expanded = nil }
-        .onChange(of: categories.map(\.parent)) { _, parents in
+        .onChange(of: mode) { expanded = nil }
+        .onChange(of: activeCategories.map(\.parent)) { _, parents in
             if let expanded, !parents.contains(expanded) { self.expanded = nil }
         }
     }
@@ -54,13 +110,13 @@ struct SpendingBreakdownCard: View {
     }
 
     private var donut: some View {
-        Chart(categories.enumerated(), id: \.element.id) { index, item in
+        Chart(activeCategories.enumerated(), id: \.element.id) { index, item in
             SectorMark(
                 angle: .value("Share", item.shareOfTotal),
                 innerRadius: .ratio(0.72),
-                angularInset: categories.count > 1 ? 1.2 : 0
+                angularInset: activeCategories.count > 1 ? 1.2 : 0
             )
-            .cornerRadius(categories.count > 1 ? 4 : 0)
+            .cornerRadius(activeCategories.count > 1 ? 4 : 0)
             .foregroundStyle(color(for: item.parent, at: index))
             .opacity(expanded == nil || expanded == item.parent ? 1 : 0.4)
         }
@@ -70,10 +126,12 @@ struct SpendingBreakdownCard: View {
         .accessibilityHidden(true)
         .overlay {
             VStack(spacing: 4) {
-                Text("Spent").font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                privacy.amountText(model.money(total))
+                Text(mode == .spending ? "Spent" : "Income")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                privacy.amountText(model.money(activeTotal))
                     .font(.title3.bold().monospacedDigit())
-                    .accessibilityIdentifier("insights.spent")
+                    .accessibilityIdentifier(mode == .spending ? "insights.spent" : "insights.income")
             }
             .frame(width: 132)
             .lineLimit(1)
@@ -85,14 +143,14 @@ struct SpendingBreakdownCard: View {
     private func categoryRow(_ category: CategorySpend, color: Color) -> some View {
         let open = expanded == category.parent
         let share = category.shareOfTotal.formatted(.percent.precision(.fractionLength(0...1)))
-        let spent = privacy.accessibilityAmount(model.money(category.spent))
+        let amountText = privacy.accessibilityAmount(model.money(category.spent))
         return Button {
             withAnimation(reduceMotion ? nil : .snappy) {
                 expanded = open ? nil : category.parent
             }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: CategoryCatalog.icon(for: category.parent, in: model.ledger, kind: .expense))
+                Image(systemName: CategoryCatalog.icon(for: category.parent, in: model.ledger, kind: mode.kind))
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Color.primary)
                     .frame(width: 40, height: 40)
@@ -120,7 +178,7 @@ struct SpendingBreakdownCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(category.parent), \(share), \(spent)")
+        .accessibilityLabel("\(category.parent), \(share), \(amountText)")
         .accessibilityValue(open ? "Expanded" : "Collapsed")
         .accessibilityHint("Show or hide subcategories and transactions")
         .accessibilityIdentifier("insights.category.\(category.parent)")
@@ -130,10 +188,10 @@ struct SpendingBreakdownCard: View {
         VStack(spacing: 0) {
             ForEach(category.subcategories) { child in
                 NavigationLink {
-                    CategoryTransactions(month: month, parent: category.parent, child: child.fullCategory)
+                    CategoryTransactions(month: month, kind: mode.kind, parent: category.parent, child: child.fullCategory)
                 } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: CategoryCatalog.icon(for: child.fullCategory, in: model.ledger, kind: .expense))
+                        Image(systemName: CategoryCatalog.icon(for: child.fullCategory, in: model.ledger, kind: mode.kind))
                             .frame(width: 20)
                             .foregroundStyle(.secondary)
                         VStack(alignment: .leading, spacing: 2) {
@@ -151,7 +209,7 @@ struct SpendingBreakdownCard: View {
                 .accessibilityIdentifier("insights.subcategory.\(child.fullCategory)")
             }
             NavigationLink {
-                CategoryTransactions(month: month, parent: category.parent, child: nil)
+                CategoryTransactions(month: month, kind: mode.kind, parent: category.parent, child: nil)
             } label: {
                 HStack {
                     Text(category.transactionCount == 1 ? "View transaction" : "View all \(category.transactionCount) transactions")
@@ -192,23 +250,21 @@ private struct CategoryTransactions: View {
     @Environment(AppModel.self) private var model
     @Environment(\.calendar) private var calendar
     let month: Date
+    let kind: Purchase.Kind
     let parent: String
     let child: String?
 
     var body: some View {
-        let category = model.ledger.categoryBreakdown(in: month, calendar: calendar).first { $0.parent == parent }
+        let breakdown = kind == .income
+            ? model.ledger.incomeCategoryBreakdown(in: month, calendar: calendar)
+            : model.ledger.categoryBreakdown(in: month, calendar: calendar)
+        let category = breakdown.first { $0.parent == parent }
         let items = category?.purchases.filter { child == nil || child == $0.category } ?? []
         let indexed = Array(items.enumerated())
         let grouped = DatedSection.group(indexed, date: { $0.element.date }, calendar: calendar)
         List {
             ForEach(grouped) { group in
-                let dayTotal = Int64(clamping: group.items.reduce(Int128(0)) { partial, item in
-                    let purchase = item.element
-                    let currency = model.accountCurrency(purchase.accountID)
-                    let amount = purchase.kind == .expense ? purchase.netCost : purchase.total
-                    let base = model.ledger.convert(amount, from: currency, to: model.currencyCode)
-                    return partial + Int128(base)
-                })
+                let dayTotal = daySubtotal(for: group.items)
                 Section {
                     ForEach(group.items, id: \.element.id) { index, purchase in
                         NavigationLink {
@@ -219,10 +275,14 @@ private struct CategoryTransactions: View {
                         .accessibilityIdentifier("insights.purchase.\(index)")
                     }
                 } header: {
+                    let prefix = dayTotal > 0 ? (kind == .income ? "+" : "-") : ""
+                    let tone: TransactionDateSectionHeader.Tone = dayTotal > 0
+                        ? (kind == .income ? .positive : .negative)
+                        : .neutral
                     TransactionDateSectionHeader(
                         day: group.day,
-                        subtotalText: dayTotal > 0 ? "-\(model.money(dayTotal))" : model.money(dayTotal),
-                        subtotalTone: dayTotal > 0 ? .negative : .neutral
+                        subtotalText: "\(prefix)\(model.money(dayTotal))",
+                        subtotalTone: tone
                     )
                 }
                 .listRowBackground(Color.financeCard)
@@ -230,12 +290,31 @@ private struct CategoryTransactions: View {
         }
         .overlay {
             if items.isEmpty {
-                ContentUnavailableView("No matching expenses", systemImage: "tray")
+                ContentUnavailableView(
+                    kind == .income ? "No matching income" : "No matching expenses",
+                    systemImage: "tray"
+                )
             }
         }
         .scrollContentBackground(.hidden)
         .background(Color.financePaper)
         .navigationTitle(child == parent ? "No subcategory" : child.flatMap { CategoryCatalog.parse($0).sub } ?? parent)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func daySubtotal(for items: [(offset: Int, element: Purchase)]) -> Int64 {
+        let sum = items.reduce(Int128(0)) { partial, item in
+            let purchase = item.element
+            let currency = model.accountCurrency(purchase.accountID)
+            let amount: Int64
+            if kind == .income {
+                amount = purchase.kind == .expense ? purchase.repaymentSurplus : purchase.total
+            } else {
+                amount = purchase.kind == .expense ? purchase.netCost : purchase.total
+            }
+            let base = model.ledger.convert(amount, from: currency, to: model.currencyCode)
+            return partial + Int128(base)
+        }
+        return Int64(clamping: sum)
     }
 }

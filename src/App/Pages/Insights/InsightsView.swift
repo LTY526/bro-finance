@@ -13,12 +13,19 @@ struct InsightsView: View {
     var body: some View {
         let month = selectedMonth ?? today
         let insights = model.ledger.monthlyInsights(in: month, asOf: today, calendar: calendar)
+        let incomeCategories = model.ledger.incomeCategoryBreakdown(for: insights.summary)
         ScrollView {
             VStack(spacing: 22) {
                 InsightsHeader(month: month, summary: insights.summary, selectedMonth: $selectedMonth)
                 budgets(insights.budgets)
                 SavingsGoalsSection()
-                SpendingBreakdownCard(month: month, categories: insights.categories, total: insights.summary.spent)
+                SpendingBreakdownCard(
+                    month: month,
+                    categories: insights.categories,
+                    total: insights.summary.spent,
+                    incomeCategories: incomeCategories,
+                    incomeTotal: insights.summary.income
+                )
                 CashFlowCard(month: month)
             }
             .padding(.horizontal, 20)

@@ -21,11 +21,11 @@ public struct CategorySpend: Identifiable, Sendable, Equatable {
     public let purchases: [Purchase]
 }
 
-private struct Expense {
+private struct BreakdownEntry {
     let purchase: Purchase
     let parent: String
     let fullCategory: String
-    let cost: Int64
+    let amount: Int64
 }
 
 extension Ledger {
@@ -33,41 +33,83 @@ extension Ledger {
         categoryBreakdown(for: summary(in: month, calendar: calendar))
     }
 
+    public func incomeCategoryBreakdown(in month: Date, calendar: Calendar = .current) -> [CategorySpend] {
+        incomeCategoryBreakdown(for: summary(in: month, calendar: calendar))
+    }
+
     func categoryBreakdown(for summary: MonthSummary) -> [CategorySpend] {
         guard summary.spent > 0 else { return [] }
-        let expenses = summary.purchases.compactMap { purchase -> Expense? in
+        let entries = summary.purchases.compactMap { purchase -> BreakdownEntry? in
             if purchase.kind == .expense {
                 let cost = convert(purchase.netCost, from: currency(for: purchase.accountID), to: currencyCode)
                 guard cost > 0 else { return nil }
                 let parent = String(purchase.category.prefix { $0 != "/" })
-                return Expense(purchase: purchase, parent: parent, fullCategory: purchase.category, cost: cost)
+                return BreakdownEntry(purchase: purchase, parent: parent, fullCategory: purchase.category, amount: cost)
             }
             if purchase.kind == .transfer,
                case .expense(let category, let baseAmount) = transferAccountingEffect(for: purchase),
                baseAmount > 0 {
                 let parent = String(category.prefix { $0 != "/" })
-                return Expense(purchase: purchase, parent: parent, fullCategory: category, cost: baseAmount)
+                return BreakdownEntry(purchase: purchase, parent: parent, fullCategory: category, amount: baseAmount)
             }
             return nil
         }
+        return Self.groupBreakdown(entries)
+    }
 
+    public func incomeCategoryBreakdown(for summary: MonthSummary) -> [CategorySpend] {
+        guard summary.income > 0 else { return [] }
+        let entries = summary.purchases.compactMap { purchase -> BreakdownEntry? in
+            let sourceCurrency = currency(for: purchase.accountID)
+            switch purchase.kind {
+            case .income:
+                let base = convert(purchase.total, from: sourceCurrency, to: currencyCode)
+                guard base > 0 else { return nil }
+                let parent = String(purchase.category.prefix { $0 != "/" })
+                return BreakdownEntry(purchase: purchase, parent: parent, fullCategory: purchase.category, amount: base)
+            case .transfer:
+                guard case .income(let baseAmount) = transferAccountingEffect(for: purchase),
+                      baseAmount > 0 else { return nil }
+                let category = purchase.category.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? "Transfer"
+                    : purchase.category
+                let parent = String(category.prefix { $0 != "/" })
+                return BreakdownEntry(purchase: purchase, parent: parent, fullCategory: category, amount: baseAmount)
+            case .expense:
+                guard purchase.repaymentSurplus > 0 else { return nil }
+                let base = convert(purchase.repaymentSurplus, from: sourceCurrency, to: currencyCode)
+                guard base > 0 else { return nil }
+                return BreakdownEntry(
+                    purchase: purchase,
+                    parent: "Repayment surplus",
+                    fullCategory: "Repayment surplus",
+                    amount: base
+                )
+            }
+        }
+        return Self.groupBreakdown(entries)
+    }
+
+    private static func groupBreakdown(_ entries: [BreakdownEntry]) -> [CategorySpend] {
+        guard !entries.isEmpty else { return [] }
         // Keep the denominator wide even if an extreme exchange rate saturates the displayed total.
-        let total = expenses.reduce(into: Int128(0)) { $0 += Int128($1.cost) }
+        let total = entries.reduce(into: Int128(0)) { $0 += Int128($1.amount) }
+        guard total > 0 else { return [] }
         // Grouping preserves the summary's newest-first order within every drill-down.
-        return Dictionary(grouping: expenses, by: \.parent).map { parent, items in
-            let spent = items.reduce(into: Int128(0)) { $0 += Int128($1.cost) }
+        return Dictionary(grouping: entries, by: \.parent).map { parent, items in
+            let subtotalParent = items.reduce(into: Int128(0)) { $0 += Int128($1.amount) }
             let paths = Dictionary(grouping: items, by: \.fullCategory)
-            let children = paths.compactMap { path, entries -> SubcategorySpend? in
-                // Show unassigned spending alongside named children only when both exist.
+            let children = paths.compactMap { path, grouped -> SubcategorySpend? in
+                // Show unassigned entries alongside named children only when both exist.
                 if path == parent && paths.count == 1 { return nil }
                 let name = path == parent ? "No subcategory" : String(path.dropFirst(parent.count + 1))
-                let subtotal = entries.reduce(into: Int128(0)) { $0 += Int128($1.cost) }
+                let subtotal = grouped.reduce(into: Int128(0)) { $0 += Int128($1.amount) }
                 return SubcategorySpend(name: name, fullCategory: path, spent: Int64(clamping: subtotal),
-                                        shareOfParent: Double(subtotal) / Double(spent),
-                                        purchases: entries.map(\.purchase))
+                                        shareOfParent: Double(subtotal) / Double(subtotalParent),
+                                        purchases: grouped.map(\.purchase))
             }.sorted { $0.spent == $1.spent ? $0.fullCategory < $1.fullCategory : $0.spent > $1.spent }
-            return CategorySpend(parent: parent, spent: Int64(clamping: spent),
-                                 shareOfTotal: Double(spent) / Double(total),
+            return CategorySpend(parent: parent, spent: Int64(clamping: subtotalParent),
+                                 shareOfTotal: Double(subtotalParent) / Double(total),
                                  subcategories: children, purchases: items.map(\.purchase))
         }.sorted { $0.spent == $1.spent ? $0.parent < $1.parent : $0.spent > $1.spent }
     }

@@ -192,6 +192,12 @@ struct V4AccountLoanCategorySessionTests {
         #expect(currentMonth.spent == 115_000)
         #expect(currentMonth.income == 5_000)
 
+        let incomeBreakdown = session.ledger.incomeCategoryBreakdown(for: insights.summary)
+        #expect(incomeBreakdown.count == 1)
+        #expect(incomeBreakdown.first?.parent == "Transfer")
+        #expect(incomeBreakdown.first?.spent == 5_000)
+        #expect(incomeBreakdown.first?.shareOfTotal == 1.0)
+
         // setAccountTransferAsExpense canonicalizes category and rejects .bank / .creditCard
         try session.setAccountTransferAsExpense(true, category: "bills/insurance", id: savings.id)
         #expect(session.ledger.accounts.first(where: { $0.id == savings.id })?.transferExpenseCategory == "Bills/Insurance")

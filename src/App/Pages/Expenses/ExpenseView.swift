@@ -708,23 +708,23 @@ private struct ExpenseForm: View {
 
         return VStack(spacing: 0) {
             if purchase.kind == .transfer {
-                nativeFieldRow(
-                    icon: account?.kind.icon ?? "arrow.up.right.circle",
-                    label: "From",
-                    field: .from,
-                    identifier: "tray.field.from",
-                    disabled: locked
-                ) {
-                    Text(account?.name ?? "Unknown account")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(locked ? .secondary : .primary)
-                        .lineLimit(1)
-                }
-                .id(TransactionTrayField.from)
+                VStack(spacing: 0) {
+                    nativeFieldRow(
+                        icon: account?.kind.icon ?? "arrow.up.right.circle",
+                        label: "From",
+                        field: .from,
+                        identifier: "tray.field.from",
+                        disabled: locked
+                    ) {
+                        Text(account?.name ?? "Unknown account")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(locked ? .secondary : .primary)
+                            .lineLimit(1)
+                    }
+                    .id(TransactionTrayField.from)
 
-                Divider().padding(.leading, 52)
+                    Divider().padding(.leading, 52)
 
-                HStack(spacing: 4) {
                     nativeFieldRow(
                         icon: destAccount?.kind.icon ?? "arrow.down.left.circle",
                         label: "To",
@@ -737,6 +737,9 @@ private struct ExpenseForm: View {
                             .foregroundStyle(destAccount == nil || locked ? .secondary : .primary)
                             .lineLimit(1)
                     }
+                    .id(TransactionTrayField.to)
+                }
+                .overlay(alignment: .center) {
                     if !locked, let dest = purchase.destinationAccountID, dest != purchase.accountID {
                         Button {
                             TrayHaptics.shared.selection()
@@ -746,18 +749,19 @@ private struct ExpenseForm: View {
                             conversion.setRate(defaultRate)
                         } label: {
                             Image(systemName: "arrow.up.arrow.down")
-                                .font(.caption.weight(.bold))
+                                .font(.caption2.weight(.bold))
                                 .foregroundStyle(Color.financeAccent)
-                                .frame(width: 30, height: 30)
-                                .background(Color.financeAccent.opacity(0.12), in: Circle())
+                                .frame(width: 28, height: 28)
+                                .background(Color.financePaper, in: Circle())
+                                .overlay(Circle().stroke(Color.financeCard, lineWidth: 3))
+                                .overlay(Circle().stroke(Color.financeAccent.opacity(0.28), lineWidth: 1))
+                                .contentShape(Circle())
                         }
                         .buttonStyle(.plain)
-                        .padding(.trailing, 10)
                         .accessibilityLabel("Swap accounts")
                         .accessibilityIdentifier("expense.transfer.swap")
                     }
                 }
-                .id(TransactionTrayField.to)
             } else {
                 nativeFieldRow(
                     icon: account?.kind.icon ?? "creditcard",

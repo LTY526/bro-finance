@@ -59,19 +59,23 @@ struct HomeView: View {
                 }
             }
 
-            Picker("View", selection: $showingCalendar) {
-                Text("List").tag(false)
-                Text("Calendar").tag(true)
+            Section {
+                Picker("View", selection: $showingCalendar) {
+                    Text("List").tag(false)
+                    Text("Calendar").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("home.viewMode")
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
             }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("home.viewMode")
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
 
             if showingCalendar {
-                CalendarMonthView(month: month, purchases: summary.purchases, selectedDay: $selectedDay)
-                    .listRowInsets(EdgeInsets(top: 10, leading: 6, bottom: 10, trailing: 6))
-                    .listRowBackground(Color.financeCard)
+                Section {
+                    CalendarMonthView(month: month, purchases: summary.purchases, selectedDay: $selectedDay)
+                        .listRowInsets(EdgeInsets(top: 10, leading: 6, bottom: 10, trailing: 6))
+                        .listRowBackground(Color.financeCard)
+                }
             } else if !outstanding.isEmpty {
                 collections(outstanding)
             }
@@ -79,7 +83,11 @@ struct HomeView: View {
             if showingCalendar, let selectedDay {
                 let items = feedItems.filter { calendar.isDate($0.date, inSameDayAs: selectedDay) }
                 if items.isEmpty {
-                    Text("No transactions on this day").foregroundStyle(.secondary)
+                    Section {
+                        Text("No transactions on this day")
+                            .foregroundStyle(.secondary)
+                            .listRowBackground(Color.financeCard)
+                    }
                 } else {
                     transactions(items)
                 }
