@@ -152,7 +152,9 @@ final class FinanceUITests: XCTestCase {
         XCTAssertFalse(picker.exists)
         currencies.tap()
         XCTAssertTrue(picker.waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["settings.rate.SGD"].exists)
+        let sgdRate = app.buttons["settings.rate.SGD"]
+        reveal(sgdRate)
+        XCTAssertTrue(sgdRate.waitForExistence(timeout: 3))
     }
 
     func testSpendingCardAndFloatingAddButtons() {
@@ -1453,7 +1455,7 @@ extension FinanceUITests {
         let footer = app.staticTexts["settings.versionFooter"]
         reveal(footer, maxSwipes: 5)
         XCTAssertTrue(footer.waitForExistence(timeout: 3))
-        XCTAssertEqual(footer.label, "bro-finance v0.5.0 (build 15)")
+        XCTAssertEqual(footer.label, "bro-finance v0.6.0 (build 16)")
     }
 }
 
@@ -1824,5 +1826,210 @@ extension FinanceUITests {
         XCTAssertTrue(
             app.staticTexts.matching(NSPredicate(format: "label == %@", "Category, Food")).firstMatch.waitForExistence(timeout: 3)
         )
+    }
+}
+
+extension FinanceUITests {
+    func testV6CurrencyFXSettingsAutoSyncDefaultsAndPinnedRates() {
+        launch()
+        app.tabBars.buttons["Settings"].tap()
+        let currencies = app.buttons["settings.currencies"]
+        XCTAssertTrue(currencies.waitForExistence(timeout: 3))
+        currencies.tap()
+
+        let fxMode = app.buttons["settings.fxMode"]
+        XCTAssertTrue(fxMode.waitForExistence(timeout: 3))
+        XCTAssertTrue(fxMode.label.contains("Transaction date rate"), fxMode.label)
+        choose("settings.fxMode", "Current rate")
+        XCTAssertTrue(fxMode.label.contains("Current rate"), fxMode.label)
+        choose("settings.fxMode", "Transaction date rate")
+        XCTAssertTrue(fxMode.label.contains("Transaction date rate"), fxMode.label)
+
+        let autoSync = app.buttons["settings.fxAutoSync"]
+        XCTAssertTrue(autoSync.waitForExistence(timeout: 3))
+        XCTAssertTrue(autoSync.label.contains("Off"), autoSync.label)
+        XCTAssertTrue(app.buttons["settings.fxUpdateNow"].waitForExistence(timeout: 3))
+
+        let sgdRate = app.buttons["settings.rate.SGD"]
+        reveal(sgdRate)
+        XCTAssertTrue(sgdRate.waitForExistence(timeout: 3))
+        sgdRate.tap()
+
+        let rateInput = app.textFields["settings.rate.input"]
+        XCTAssertTrue(rateInput.waitForExistence(timeout: 3))
+        field("settings.rate.input", "1.35", replacing: true)
+        app.buttons["settings.rate.save"].tap()
+
+        reveal(sgdRate)
+        XCTAssertTrue(sgdRate.waitForExistence(timeout: 3))
+        XCTAssertTrue(sgdRate.label.contains("Pinned"), sgdRate.label)
+        XCTAssertTrue(sgdRate.label.contains("1.35"), sgdRate.label)
+
+        sgdRate.tap()
+        let resetButton = app.buttons["settings.rate.reset"]
+        XCTAssertTrue(resetButton.waitForExistence(timeout: 3))
+        resetButton.tap()
+        reveal(sgdRate)
+        XCTAssertTrue(sgdRate.waitForExistence(timeout: 3))
+        XCTAssertFalse(sgdRate.label.contains("Pinned"), sgdRate.label)
+    }
+
+    func testV6AutoBackupsSafetySnapshotRecoveryAndAuditLogPrivacy() {
+        launch()
+
+        // 1. Create a $100.00 Dinner expense and verify Change History on PurchaseDetailView.
+        startDinner()
+        app.buttons["expense.save"].tap()
+        let firstRow = app.buttons["home.expense.0"]
+        XCTAssertTrue(firstRow.waitForExistence(timeout: 4))
+        firstRow.tap()
+
+        let historyDisclosure = app.buttons["detail.history"]
+        reveal(historyDisclosure, maxSwipes: 5)
+        XCTAssertTrue(historyDisclosure.waitForExistence(timeout: 3))
+        historyDisclosure.tap()
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Transaction created")).firstMatch.waitForExistence(timeout: 3)
+        )
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        // 2. Open Auto Backups, verify defaults, and create a manual snapshot.
+        app.tabBars.buttons["Settings"].tap()
+        let autoBackupsRow = app.buttons["settings.autoBackups"]
+        reveal(autoBackupsRow, maxSwipes: 4)
+        XCTAssertTrue(autoBackupsRow.waitForExistence(timeout: 3))
+        autoBackupsRow.tap()
+
+        XCTAssertTrue(app.buttons["settings.autoBackups.frequency"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["settings.autoBackups.retention"].waitForExistence(timeout: 3))
+        let mirrorToggle = app.switches["settings.autoBackups.mirrorToFiles"]
+        XCTAssertTrue(mirrorToggle.waitForExistence(timeout: 3))
+        XCTAssertEqual(mirrorToggle.value as? String, "0")
+
+        app.buttons["autoBackups.backupNow"].tap()
+        let firstSnapshot = app.buttons["autoBackups.snapshot.0"]
+        reveal(firstSnapshot)
+        XCTAssertTrue(firstSnapshot.waitForExistence(timeout: 4))
+        XCTAssertTrue(firstSnapshot.label.contains("Manual snapshot"), firstSnapshot.label)
+
+        // 3. Clear transactions (writes mandatory "Before clear" safety snapshot), then restore from it.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let clear = app.buttons["settings.clearTransactions"]
+        reveal(clear, maxSwipes: 4)
+        clear.tap()
+        app.alerts.buttons["settings.clearTransactionsConfirm"].firstMatch.tap()
+
+        app.tabBars.buttons["Home"].tap()
+        XCTAssertTrue(app.staticTexts["No transactions this month"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$0.00")
+
+        app.tabBars.buttons["Settings"].tap()
+        reveal(autoBackupsRow, maxSwipes: 4)
+        autoBackupsRow.tap()
+
+        let safetySnapshot = app.buttons["autoBackups.snapshot.0"]
+        reveal(safetySnapshot)
+        XCTAssertTrue(safetySnapshot.waitForExistence(timeout: 4))
+        XCTAssertTrue(safetySnapshot.label.contains("Before clear"), safetySnapshot.label)
+        safetySnapshot.tap()
+        let confirmRestore = app.alerts.buttons["autoBackups.restoreConfirm"].firstMatch
+        XCTAssertTrue(confirmRestore.waitForExistence(timeout: 3))
+        confirmRestore.tap()
+        let okButton = app.alerts.buttons["OK"].firstMatch
+        XCTAssertTrue(okButton.waitForExistence(timeout: 4))
+        okButton.tap()
+
+        app.tabBars.buttons["Home"].tap()
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 4))
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$100.00")
+        XCTAssertTrue(app.buttons["home.expense.0"].waitForExistence(timeout: 3))
+
+        // 4. Inspect Audit Log entries, filter by Backups, and verify Hide balances masks amounts.
+        app.tabBars.buttons["Settings"].tap()
+        let auditLogRow = app.buttons["settings.auditLog"]
+        if !auditLogRow.exists {
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+        }
+        reveal(auditLogRow, maxSwipes: 4)
+        XCTAssertTrue(auditLogRow.waitForExistence(timeout: 3))
+        auditLogRow.tap()
+
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Backup restored")).firstMatch.waitForExistence(timeout: 3)
+        )
+        let filterControl = app.segmentedControls["auditLog.filter"]
+        XCTAssertTrue(filterControl.waitForExistence(timeout: 3))
+        filterControl.buttons["Backups"].tap()
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Backup restored")).firstMatch.waitForExistence(timeout: 3)
+        )
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let hideBalances = app.switches["settings.hideBalances"]
+        reveal(hideBalances, maxSwipes: 4, up: false)
+        setToggle(hideBalances, on: true)
+
+        reveal(auditLogRow, maxSwipes: 4)
+        auditLogRow.tap()
+        filterControl.buttons["Transactions"].tap()
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Transaction created")).firstMatch.waitForExistence(timeout: 3)
+        )
+        XCTAssertEqual(
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "$100.00")).count,
+            0
+        )
+    }
+
+    func testV6LoanSyncDatedAdjustmentAndNormalAccountSimplicity() {
+        launch()
+        app.tabBars.buttons["Accounts"].tap()
+
+        // 1. Normal accounts must stay simple: no Sync Balance or Reconcile controls.
+        let bankRow = app.buttons["accounts.Bank"]
+        reveal(bankRow)
+        XCTAssertTrue(bankRow.waitForExistence(timeout: 3))
+        bankRow.tap()
+        XCTAssertTrue(app.buttons["account.hero"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["loan.syncBalance"].exists)
+        XCTAssertEqual(
+            app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Reconcile")).count,
+            0
+        )
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        // 2. Loan Sync Balance posts a dated adjustment visible in Loan AccountActivity without affecting Home spending.
+        app.buttons["accounts.add"].tap()
+        field("account.name", "Car Loan")
+        choose("account.type", "Loan")
+        calcAmount("account.opening", "1000000")
+        app.buttons["account.save"].tap()
+
+        let carLoan = app.buttons["accounts.Car Loan"]
+        reveal(carLoan, maxSwipes: 5)
+        XCTAssertTrue(carLoan.waitForExistence(timeout: 4))
+        carLoan.tap()
+
+        let syncButton = app.buttons["loan.syncBalance"]
+        reveal(syncButton)
+        XCTAssertTrue(syncButton.waitForExistence(timeout: 3))
+        syncButton.tap()
+        XCTAssertTrue(app.staticTexts["loan.sync.amount"].waitForExistence(timeout: 3))
+        app.buttons["calc.key.clear"].tap()
+        enterDigits("985000")
+        app.buttons["loan.sync.save"].tap()
+
+        let hero = app.buttons["account.hero"]
+        reveal(hero, up: false)
+        XCTAssertTrue(hero.waitForExistence(timeout: 4))
+        XCTAssertTrue(hero.label.contains("$9,850.00"), hero.label)
+
+        let syncActivity = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Loan balance sync")).firstMatch
+        reveal(syncActivity, maxSwipes: 4)
+        XCTAssertTrue(syncActivity.waitForExistence(timeout: 3))
+
+        app.tabBars.buttons["Home"].tap()
+        XCTAssertTrue(app.staticTexts["home.spent"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["home.spent"].label, "$0.00")
     }
 }

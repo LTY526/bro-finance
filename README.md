@@ -30,10 +30,11 @@
 
 ## Key Features
 
-* **Fast transaction entry** – Expense, Income, and Transfer composer with ATM/POS cent keypad, compact form & calendar date picker, subcategories, tags, and bidirectional foreign currency conversion
+* **Fast transaction entry** – Native iOS 26 Expense, Income, and Transfer composer with Hero Amount, 4×4 contextual cent keypad (`00` / `.`), borderless Apple Calendar date picker, subcategories, tags, and bidirectional foreign currency conversion
+* **Historical FX & live updates** – Daily USD-anchored exchange-rate history so past totals stay immutable (`Transaction date rate` default, toggleable to `Current rate`), pinned manual overrides, and optional keyless live rate sync via Frankfurter
 * **Bill splitting & repayments** – Equal or custom friend splits with pending/settled/paid tracking, partial repayments, Home repayment feed rows, and one-tap undo
-* **Credit cards & trackable loans** – Credit limit utilization bars, billing/due dates, and 3-mode loans (`Simple`, `Reducing balance` with daily/monthly-rest auto-interest, and `Flat rate / Rule of 78`) with balance sync and rate revisions
-* **Budgets & Insights** – Overall and per-category monthly budgets, daily allowance, category spending donut, 6/12-month cash flow charts, and configurable month start day (1–28)
+* **Credit cards & trackable loans** – Credit limit utilization bars, billing/due dates, and 3-mode loans (`Simple`, `Reducing balance` with daily/monthly-rest auto-interest, and `Flat rate / Rule of 78`) with dated balance sync adjustments and rate revisions
+* **Budgets & Insights** – Overall and per-category monthly budgets, daily allowance, Income & Spending category breakdowns, 6/12-month cash flow charts, and configurable month start day (1–28)
 * **Savings goals & overspend guard** – Multi-account virtual pots that reserve funds without altering balances, plus prompts before overspending reserved funds
 * **Investments & balance history** – Dated valuation snapshots (`New value` or `Return %`) and interactive 12-period `W / M / Y` Net Worth and per-account history charts
 * **Recurring & installments** – Scheduled transactions, Home **Due now** / **Upcoming** queues, optional reminders, and automatic posting
@@ -41,7 +42,7 @@
 * **Receipts & gallery** – Attach photos, files, or VisionKit document scans stored locally in `Files › On My iPhone › bro-finance › Receipts/`
 * **Apple Shortcuts** – Four App Intents (`Log Transaction`, `Open Add Transaction`, `Get Account Balance`, `Contribute to Savings Goal`) with privacy-lock enforcement
 * **Themes & privacy** – Theme-reactive System / Light / Dark surfaces, 6 coordinated color presets (`Evergreen`, `Ocean`, `Indigo`, `Ember`, `Rose`, `Graphite`), Face ID / Passcode lock, and balance masking
-* **Portable backups & migration** – Versioned `.zip` (ledger + receipts) and `.json` backups, CSV export, and native on-device Realbyte Money Manager (`.mmbak`) import with cent-exact parity checks
+* **Audit trail & automatic local backups** – Append-only local audit log (`audit-log.jsonl`) with per-transaction change history, change-aware rolling auto-backups (with optional Files mirror), mandatory pre-destructive safety snapshots, and versioned `.zip` (ledger + receipts + audit log) / `.json` / `.mmbak` backup & restore
 
 ## Screenshots
 
