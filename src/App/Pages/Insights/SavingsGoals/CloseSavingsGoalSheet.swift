@@ -64,8 +64,10 @@ struct CloseSavingsGoalSheet: View {
                         .accessibilityIdentifier("goal.close.cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
+                    let canConfirm = !(option == .singleAccount && !goal.allocations.isEmpty && resolvedDestinationID == nil)
                     Button(confirmLabel, action: confirmClose)
-                        .disabled(option == .singleAccount && !goal.allocations.isEmpty && resolvedDestinationID == nil)
+                        .broConfirmToolbarStyle(enabled: canConfirm)
+                        .disabled(!canConfirm)
                         .accessibilityIdentifier("goal.close.confirm")
                 }
             }
@@ -106,12 +108,10 @@ struct CloseSavingsGoalSheet: View {
                     Text(goal.name)
                         .font(.headline)
                     HStack(spacing: 6) {
-                        Text(resolvedStatus == .completed ? "Completed" : "Cancelled")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(resolvedStatus == .completed ? Color.financeAccent : .secondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background((resolvedStatus == .completed ? Color.financeAccent : Color.secondary).opacity(0.14), in: Capsule())
+                        BroStatusPill(
+                            resolvedStatus == .completed ? "Completed" : "Cancelled",
+                            tint: resolvedStatus == .completed ? BroColor.accent : .secondary
+                        )
                         privacy.amountText(MoneyInput.display(goal.savedCents, currency: goal.currencyCode))
                             .font(.subheadline.weight(.semibold).monospacedDigit())
                     }

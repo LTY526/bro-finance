@@ -70,6 +70,7 @@ struct SavingsGoalEditorSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
+                        .broConfirmToolbarStyle(enabled: canSave)
                         .disabled(!canSave)
                         .accessibilityIdentifier("goal.editor.save")
                 }
@@ -169,7 +170,7 @@ struct SavingsGoalEditorSheet: View {
                                         .foregroundStyle(.white)
                                 }
                             }
-                            .frame(maxWidth: .infinity, minHeight: 40)
+                            .frame(maxWidth: .infinity, minHeight: BroLayoutMetrics.minimumHitSize)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -190,6 +191,8 @@ struct SavingsGoalEditorSheet: View {
                             .foregroundStyle(selected ? .white : accent)
                             .frame(width: 38, height: 38)
                             .background(selected ? accent : accent.opacity(0.12), in: Circle())
+                            .frame(minWidth: BroLayoutMetrics.minimumHitSize, minHeight: BroLayoutMetrics.minimumHitSize)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selected ? .isSelected : [])

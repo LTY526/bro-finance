@@ -29,12 +29,7 @@ struct AccountGroupOrderSheet: View {
                             Spacer()
                             let count = model.ledger.activeAccounts.count { $0.kind == kind }
                             if count > 0 {
-                                Text("\(count)")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 2)
-                                    .background(Color.financePaper, in: Capsule())
+                                BroStatusPill("\(count)", tint: BroColor.statusNeutral)
                             }
                         }
                     }
@@ -64,7 +59,7 @@ struct AccountGroupOrderSheet: View {
                             errorMessage = error.localizedDescription
                         }
                     }
-                    .fontWeight(.semibold)
+                    .broConfirmToolbarStyle()
                     .accessibilityIdentifier("accounts.groupOrder.save")
                 }
             }
@@ -204,10 +199,10 @@ struct CreditCardDetailCard: View {
                     }
                     Spacer(minLength: 8)
                     Button("Set up") { onConfigure() }
-                        .font(.caption.weight(.semibold))
-                        .buttonStyle(.bordered)
+                        .font(.subheadline.weight(.semibold))
+                        .buttonStyle(.glass)
                         .tint(Color.financeAccent)
-                        .controlSize(.small)
+                        .controlSize(.regular)
                 }
             }
 
@@ -326,14 +321,7 @@ struct LoanDetailCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Text(methodBadge)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.financeAccent.opacity(0.14), in: Capsule())
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                BroStatusPill(methodBadge, allowShrinking: true)
                 Spacer()
                 if let synced = account.loanConfig?.lastSyncedAt {
                     Text("Synced \(synced.formatted(date: .abbreviated, time: .omitted))")
@@ -423,14 +411,14 @@ struct LoanDetailCard: View {
                     onSyncBalance()
                 } label: {
                     Label("Sync Balance", systemImage: "arrow.clockwise")
-                        .font(.caption.weight(.semibold))
+                        .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.glass)
                 .tint(Color.financeAccent)
-                .controlSize(.small)
+                .controlSize(.regular)
                 .accessibilityIdentifier("loan.syncBalance")
 
                 if summary.method != .simple {
@@ -438,26 +426,26 @@ struct LoanDetailCard: View {
                         onUpdateRate()
                     } label: {
                         Label("Update Rate", systemImage: "percent")
-                            .font(.caption.weight(.semibold))
+                            .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .buttonStyle(.glass)
+                    .controlSize(.regular)
                     .accessibilityIdentifier("loan.updateRate")
                 } else {
                     Button {
                         onConfigure()
                     } label: {
                         Label("Configure Loan", systemImage: "slider.horizontal.3")
-                            .font(.caption.weight(.semibold))
+                            .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .buttonStyle(.glass)
+                    .controlSize(.regular)
                     .accessibilityIdentifier("loan.configure")
                 }
             }
@@ -624,7 +612,7 @@ struct LoanBalanceSyncSheet: View {
                     Button("Sync") {
                         sync()
                     }
-                    .fontWeight(.semibold)
+                    .broConfirmToolbarStyle(enabled: parsedBalance != nil)
                     .disabled(parsedBalance == nil)
                     .accessibilityIdentifier("loan.sync.save")
                 }
@@ -735,7 +723,7 @@ struct LoanRateUpdateSheet: View {
                             errorMessage = error.localizedDescription
                         }
                     }
-                    .fontWeight(.semibold)
+                    .broConfirmToolbarStyle(enabled: parsedRate != nil)
                     .disabled(parsedRate == nil)
                     .accessibilityIdentifier("loan.rate.save")
                 }

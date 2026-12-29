@@ -138,6 +138,7 @@ struct ScheduleEditorSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { Task { await save() } }
+                        .broConfirmToolbarStyle(enabled: valid && !saved)
                         .disabled(!valid || saved)
                         .accessibilityIdentifier("schedule.save")
                 }

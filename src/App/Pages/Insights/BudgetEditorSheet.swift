@@ -105,6 +105,7 @@ struct BudgetEditorSheet: View {
                         draft.budget.limit = limit
                         apply { try model.saveBudget(draft.budget) }
                     }
+                    .broConfirmToolbarStyle(enabled: limit != nil)
                     .disabled(limit == nil)
                     .accessibilityIdentifier("budget.save")
                 }

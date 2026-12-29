@@ -190,7 +190,7 @@ private func makeIsolatedDefaults() -> (UserDefaults, String) {
     store.accentPreset = .orange
     store.cardCornerRadius = 18
 
-    let theme = RegistryTheme.finance(using: store)
+    let theme = BroTheme.finance(using: store)
     #expect(theme.accent == Color.orange)
     #expect(theme.positive == Color.orange)
     #expect(theme.metrics.cardRadius == 18)

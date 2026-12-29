@@ -53,9 +53,7 @@ struct SpendingBreakdownCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(mode.headerTitle)
-                .font(.title3.bold())
-                .accessibilityAddTraits(.isHeader)
+            BroSectionHeader(mode.headerTitle)
 
             Picker("Breakdown type", selection: $mode) {
                 ForEach(Mode.allCases) { item in
@@ -89,7 +87,7 @@ struct SpendingBreakdownCard: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 4)
-            .registrySurface()
+            .broSurface()
         }
         .onChange(of: month) { expanded = nil }
         .onChange(of: mode) { expanded = nil }

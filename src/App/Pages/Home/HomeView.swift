@@ -8,6 +8,7 @@ struct HomeView: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.scheduleToday) private var today
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.broListDensity) private var listDensity
     @State private var selectedMonth: Date?
     @State private var showingCalendar = false
     @State private var selectedDay: Date?
@@ -226,49 +227,51 @@ struct HomeView: View {
     }
 
     private func collections(_ shares: [OutstandingShare]) -> some View {
-        Section {
-            let visible = shares.prefix(showingAllShares ? shares.count : 3)
-            ForEach(visible.enumerated(), id: \.element.id) { index, share in
-                Button {
-                    collecting = share
-                } label: {
-                    OwedRow(share: share)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(share.name), \(share.title), \(share.date, style: .date), \(privacy.accessibilityAmount(model.money(share.remaining, currency: share.currencyCode))) left")
-                .accessibilityHint("Record a repayment")
-                .accessibilityIdentifier("home.repay.\(index)")
-            }
-            if shares.count > 3 {
-                Button(showingAllShares ? "Show fewer" : "Show all \(shares.count) shares") {
-                    showingAllShares.toggle()
-                }
-                .frame(maxWidth: .infinity, minHeight: 36)
-                .accessibilityIdentifier("home.moreShares")
-            }
-        } header: {
-            let header = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading))
-                : AnyLayout(HStackLayout())
-            header {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Owed to you")
-                        .foregroundStyle(.primary)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("All months")
-                        .font(.footnote)
+        let visible = Array(shares.prefix(showingAllShares ? shares.count : 3))
+        return Section {
+            BroTableSection("Owed to you") {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("· All months")
+                        .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
+                    privacy.amountText(model.money(model.ledger.outstanding))
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(Color.financeAccent)
+                        .accessibilityIdentifier("home.owed")
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                privacy.amountText(model.money(model.ledger.outstanding))
+            } content: {
+                ForEach(Array(visible.enumerated()), id: \.element.id) { index, share in
+                    if index > 0 {
+                        BroTableRowDivider()
+                    }
+                    Button {
+                        collecting = share
+                    } label: {
+                        OwedRow(share: share)
+                            .padding(.horizontal, listDensity.horizontalPadding)
+                            .padding(.vertical, listDensity.verticalPadding)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(share.name), \(share.title), \(share.date, style: .date), \(privacy.accessibilityAmount(model.money(share.remaining, currency: share.currencyCode))) left")
+                    .accessibilityHint("Record a repayment")
+                    .accessibilityIdentifier("home.repay.\(index)")
+                }
+                if shares.count > 3 {
+                    Divider()
+                    Button(showingAllShares ? "Show fewer" : "Show all \(shares.count) shares") {
+                        showingAllShares.toggle()
+                    }
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.financeAccent)
-                    .monospacedDigit()
-                    .accessibilityIdentifier("home.owed")
+                    .frame(maxWidth: .infinity, minHeight: BroLayoutMetrics.minimumHitSize)
+                    .contentShape(Rectangle())
+                    .accessibilityIdentifier("home.moreShares")
+                }
             }
-            .font(.title3.bold())
-            .textCase(nil)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         }
-        .listRowBackground(Color.financeCard)
     }
 
     @ViewBuilder
@@ -284,8 +287,8 @@ struct HomeView: View {
                             PurchaseDetailView(purchaseID: item.id)
                         } label: {
                             PurchaseRow(item: item, showDate: false)
-                                .padding(.vertical, 4)
                         }
+                        .broTableListRow(density: listDensity)
                         .accessibilityIdentifier("home.expense.\(index)")
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             if item.repayments.isEmpty {
@@ -316,8 +319,8 @@ struct HomeView: View {
                             SavingsGoalDetailView(goalID: movement.goalID)
                         } label: {
                             GoalMovementRow(movement: movement, showDate: false)
-                                .padding(.vertical, 4)
                         }
+                        .broTableListRow(density: listDensity)
                         .accessibilityIdentifier("home.goalMovement.\(index)")
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             if movement.isGoalActive {
@@ -339,8 +342,8 @@ struct HomeView: View {
                             PurchaseDetailView(purchaseID: repayment.purchaseID)
                         } label: {
                             RepaymentFeedRow(repayment: repayment, showDate: false)
-                                .padding(.vertical, 4)
                         }
+                        .broTableListRow(density: listDensity)
                         .accessibilityIdentifier("home.repayment.\(index)")
                     }
                 }
@@ -351,7 +354,6 @@ struct HomeView: View {
                     subtotalTone: subtotal?.tone ?? .neutral
                 )
             }
-            .listRowBackground(Color.financeCard)
         }
     }
 
@@ -434,10 +436,10 @@ struct HomeView: View {
                 .frame(maxWidth: 270)
             if selectedMonth != nil {
                 Button("Back to this month") { selectedMonth = nil }
-                    .buttonStyle(.registryOutline)
+                    .buttonStyle(.broOutline)
             } else {
                 Button("Add transaction") { adding = true }
-                    .buttonStyle(.registry)
+                    .buttonStyle(.bro)
                     .controlSize(.large)
                     .padding(.top, 6)
                     .accessibilityIdentifier("home.firstExpense")
@@ -501,12 +503,18 @@ private enum HomeFeedItem: Identifiable {
 
 private struct RepaymentFeedRow: View {
     @Environment(PrivacyLock.self) private var privacy
-    @Environment(\.registryTheme) private var theme
+    @Environment(\.broTheme) private var theme
+    @Environment(\.broListDensity) private var density
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .body) private var diameter: CGFloat = 40
+    @ScaledMetric(relativeTo: .body) private var roomyDiameter: CGFloat = 40
+    @ScaledMetric(relativeTo: .body) private var compactDiameter: CGFloat = 36
 
     let repayment: HomeRepayment
     var showDate: Bool = false
+
+    private var diameter: CGFloat {
+        density == .roomy ? roomyDiameter : compactDiameter
+    }
 
     private var formattedAmount: String {
         MoneyInput.display(repayment.amount, currency: repayment.currencyCode)
@@ -524,8 +532,8 @@ private struct RepaymentFeedRow: View {
     var body: some View {
         Group {
             if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: theme.metrics.standardSpacing) {
-                    HStack(spacing: theme.metrics.standardSpacing) {
+                VStack(alignment: .leading, spacing: density.iconToTextGap) {
+                    HStack(alignment: .top, spacing: density.iconToTextGap) {
                         iconView
                         labelsView
                     }
@@ -533,7 +541,7 @@ private struct RepaymentFeedRow: View {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             } else {
-                HStack(spacing: theme.metrics.standardSpacing) {
+                HStack(spacing: density.iconToTextGap) {
                     iconView
                     labelsView
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -563,21 +571,26 @@ private struct RepaymentFeedRow: View {
         VStack(alignment: .leading, spacing: theme.metrics.compactSpacing / 2) {
             Text(repayment.purchaseTitle)
                 .font(.body.weight(.medium))
-                .lineLimit(1)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 .truncationMode(.tail)
-            HStack(spacing: 6) {
-                Text("Repaid")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(Color.financeAccent)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Color.financeAccent.opacity(0.13), in: Capsule())
-                    .fixedSize()
-                Text(detailText)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) {
+                    BroStatusPill("Repaid")
+                    Text(detailText)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                HStack(spacing: 6) {
+                    BroStatusPill("Repaid")
+                    Text(detailText)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
             }
         }
     }
@@ -593,31 +606,37 @@ private struct RepaymentFeedRow: View {
 private struct OwedRow: View {
     @Environment(PrivacyLock.self) private var privacy
     @Environment(AppModel.self) private var model
+    @Environment(\.broListDensity) private var density
     @Environment(\.dynamicTypeSize) private var typeSize
     let share: OutstandingShare
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: density.iconToTextGap) {
             Text(String(share.name.prefix(1)).uppercased())
                 .font(.headline)
                 .foregroundStyle(Color.financeAccent)
-                .frame(width: 40, height: 40)
+                .frame(width: density.iconSize, height: density.iconSize)
                 .background(Color.financeAccent.opacity(0.1), in: Circle())
-            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
             layout {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(share.name).font(.headline)
+                    Text(share.name)
+                        .font(.body.weight(.medium))
+                        .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
                     Text("\(share.title) · \(share.date, format: .dateTime.month(.abbreviated).day())")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                privacy.amountText(model.money(share.remaining, currency: share.currencyCode)).font(.body.weight(.semibold)).monospacedDigit()
+                privacy.amountText(model.money(share.remaining, currency: share.currencyCode))
+                    .font(.body.weight(.semibold))
+                    .monospacedDigit()
             }
             Image(systemName: "arrow.down.left.circle.fill")
                 .font(.title2)
                 .foregroundStyle(Color.financeAccent)
         }
-        .padding(.vertical, 4)
         .contentShape(Rectangle())
     }
 }
@@ -649,7 +668,7 @@ struct PurchaseRow: View {
                     amount: privacy.amountText(amount > 0 ? "-\(formatted)" : formatted),
                     systemImage: CategoryCatalog.icon(for: item.category, in: model.ledger, kind: item.kind)
                 )
-                .registryTone(amount > 0 ? .negative : .neutral)
+                .broTone(amount > 0 ? .negative : .neutral)
                 if item.isUncategorized {
                     uncategorizedBadge
                 }
@@ -662,7 +681,7 @@ struct PurchaseRow: View {
                     amount: privacy.amountText("+\(formatted)"),
                     systemImage: CategoryCatalog.icon(for: item.category, in: model.ledger, kind: item.kind)
                 )
-                .registryTone(.positive)
+                .broTone(.positive)
                 if item.isUncategorized {
                     uncategorizedBadge
                 }
@@ -678,7 +697,7 @@ struct PurchaseRow: View {
                     amount: privacy.amountText("-\(formatted)"),
                     systemImage: CategoryCatalog.icon(for: category, in: model.ledger, kind: .expense)
                 )
-                .registryTone(.negative)
+                .broTone(.negative)
             case .income:
                 let destCurrency = item.destinationAccountID.map(model.accountCurrency) ?? currency
                 let credited = item.destinationTotal ?? item.total
@@ -689,7 +708,7 @@ struct PurchaseRow: View {
                     amount: privacy.amountText("+\(incomeFormatted)"),
                     systemImage: "arrow.left.arrow.right"
                 )
-                .registryTone(.positive)
+                .broTone(.positive)
             case .neutral:
                 TransactionRow(
                     title: Text(item.title),
@@ -702,12 +721,7 @@ struct PurchaseRow: View {
     }
 
     private var uncategorizedBadge: some View {
-        Label("Uncategorized", systemImage: "questionmark.circle")
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 2)
-            .background(Color.secondary.opacity(0.14), in: Capsule())
+        BroStatusPill("Uncategorized", systemImage: "questionmark.circle", tint: BroColor.statusNeutral)
             .padding(.leading, 52)
             .accessibilityIdentifier("purchaseRow.uncategorizedBadge")
     }

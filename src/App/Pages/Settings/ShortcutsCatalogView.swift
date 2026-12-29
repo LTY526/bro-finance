@@ -146,12 +146,13 @@ struct ShortcutsCatalogView: View {
         Section("Ready-Made Shortcuts") {
             ForEach(Self.prebuiltShortcuts) { item in
                 HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: item.icon)
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(Color.financeAccent)
-                        .frame(width: 36, height: 36)
-                        .background(Color.financeAccent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .accessibilityHidden(true)
+                    BroIconBadge(
+                        systemName: item.icon,
+                        active: false,
+                        size: 36,
+                        iconFont: .subheadline.weight(.semibold),
+                        idleBackground: BroColor.paper
+                    )
 
                     VStack(alignment: .leading, spacing: 4) {
                         Text(item.title)
@@ -177,12 +178,13 @@ struct ShortcutsCatalogView: View {
             ForEach(Self.catalogActions) { action in
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .center, spacing: 10) {
-                        Image(systemName: action.icon)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.financeAccent)
-                            .frame(width: 32, height: 32)
-                            .background(Color.financeAccent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                            .accessibilityHidden(true)
+                        BroIconBadge(
+                            systemName: action.icon,
+                            active: false,
+                            size: 32,
+                            iconFont: .subheadline.weight(.semibold),
+                            idleBackground: BroColor.paper
+                        )
 
                         Text(action.title)
                             .font(.headline)
@@ -191,13 +193,7 @@ struct ShortcutsCatalogView: View {
 
                         Spacer(minLength: 4)
 
-                        Text(action.modeBadge)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Color.secondary.opacity(0.14), in: Capsule())
-                            .fixedSize()
+                        BroStatusPill(action.modeBadge, tint: BroColor.statusNeutral)
                     }
 
                     Text(action.summary)
@@ -207,12 +203,7 @@ struct ShortcutsCatalogView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             ForEach(action.parameters, id: \.self) { param in
-                                Text(param)
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(Color.financeAccent)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(Color.financeAccent.opacity(0.1), in: Capsule())
+                                BroStatusPill(param)
                             }
                         }
                     }

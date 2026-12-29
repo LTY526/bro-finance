@@ -54,32 +54,24 @@ struct InsightsView: View {
     }
 
     private func budgets(_ progress: [BudgetProgress]) -> some View {
-        VStack(spacing: 10) {
-            HStack {
-                Text("Budgets")
-                    .font(.title3.bold())
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                if let newBudget = BudgetDraft(ledger: model.ledger, hideBalances: privacy.hideBalances) {
-                    Button {
-                        draft = newBudget
-                    } label: {
-                        ViewThatFits(in: .horizontal) {
-                            Label("Add budget", systemImage: "plus")
-                                .fixedSize()
-                            Image(systemName: "plus")
-                        }
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(Color.financeAccent.opacity(0.1), in: Capsule())
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
+        BroTableSection("Budgets") {
+            if let newBudget = BudgetDraft(ledger: model.ledger, hideBalances: privacy.hideBalances) {
+                Button {
+                    draft = newBudget
+                } label: {
+                    ViewThatFits(in: .horizontal) {
+                        Label("Add budget", systemImage: "plus")
+                            .fixedSize()
+                        Image(systemName: "plus")
                     }
-                    .accessibilityLabel("Add budget")
-                    .accessibilityIdentifier("insights.addBudget")
+                    .font(.subheadline.weight(.semibold))
                 }
+                .buttonStyle(.glass)
+                .controlSize(.regular)
+                .accessibilityLabel("Add budget")
+                .accessibilityIdentifier("insights.addBudget")
             }
+        } content: {
             if progress.isEmpty {
                 HStack(spacing: 14) {
                     Image(systemName: "scope")
@@ -98,17 +90,21 @@ struct InsightsView: View {
                     Spacer(minLength: 0)
                 }
                 .padding(16)
-                .registrySurface()
-            }
-            ForEach(progress) { item in
-                Button {
-                    draft = BudgetDraft(ledger: model.ledger, editing: item.budget, hideBalances: privacy.hideBalances)
-                } label: {
-                    BudgetProgressCard(progress: item)
+            } else {
+                ForEach(Array(progress.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 {
+                        Divider()
+                            .padding(.leading, 16)
+                    }
+                    Button {
+                        draft = BudgetDraft(ledger: model.ledger, editing: item.budget, hideBalances: privacy.hideBalances)
+                    } label: {
+                        BudgetProgressCard(progress: item)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Edit monthly budget")
+                    .accessibilityIdentifier("insights.budget.\(item.budget.category ?? "overall")")
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint("Edit monthly budget")
-                .accessibilityIdentifier("insights.budget.\(item.budget.category ?? "overall")")
             }
         }
     }
@@ -118,7 +114,7 @@ private struct InsightsHeader: View {
     @Environment(AppModel.self) private var model
     @Environment(PrivacyLock.self) private var privacy
     @Environment(\.calendar) private var calendar
-    @Environment(\.registryTheme) private var theme
+    @Environment(\.broTheme) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
     let month: Date
     let summary: MonthSummary
@@ -219,6 +215,7 @@ private struct InsightsHeader: View {
 private struct BudgetProgressCard: View {
     @Environment(AppModel.self) private var model
     @Environment(PrivacyLock.self) private var privacy
+    @Environment(\.broListDensity) private var density
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let progress: BudgetProgress
@@ -260,13 +257,7 @@ private struct BudgetProgressCard: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.75)
                 Spacer(minLength: 0)
-                Text(state.text)
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(state.color)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(state.fill.opacity(0.14), in: Capsule())
-                    .fixedSize()
+                BroStatusPill(state.text, tint: state.color)
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.tertiary)
@@ -314,8 +305,8 @@ private struct BudgetProgressCard: View {
             .lineLimit(1)
             .minimumScaleFactor(0.7)
         }
-        .padding(16)
-        .registrySurface()
+        .padding(.horizontal, density.horizontalPadding)
+        .padding(.vertical, density.verticalPadding)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title), \(privacy.accessibilityAmount(spent)) of \(privacy.accessibilityAmount(limit)), \(state.text)")

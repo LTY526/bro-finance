@@ -5,10 +5,9 @@ import SwiftUI
 struct SplitBillSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(StyleDebugStore.self) private var styleDebug
-    @Environment(\.registryTheme) private var theme
+    @Environment(\.broTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Namespace private var modeAnimation
     @Binding private var split: SplitDraft
     @State private var draft: SplitDraft
     @State private var activeFriendID: UUID?
@@ -65,34 +64,17 @@ struct SplitBillSheet: View {
 
         NavigationStack {
             VStack(spacing: 0) {
-                EditorialSheetHeader(
-                    title: "Split bill",
-                    cancelIdentifier: "split.cancel",
-                    confirmTitle: "Done",
-                    confirmEnabled: canDone,
-                    confirmIdentifier: "split.done",
-                    onCancel: { dismiss() },
-                    onConfirm: {
-                        split = draft
-                        dismiss()
-                    }
-                )
-                .padding(.horizontal, EditorialLayoutMetrics.screenHorizontalPadding)
-                .padding(.top, 12)
-                .padding(.bottom, 8)
-                .background(Color.financePaper)
-
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(spacing: EditorialLayoutMetrics.sectionSpacing) {
+                        VStack(spacing: BroLayoutMetrics.sectionSpacing) {
                             editorialHero(bill: bill, preview: preview)
 
                             modeSwitcher
 
                             participantsCard(bill: bill)
                         }
-                        .padding(.horizontal, EditorialLayoutMetrics.screenHorizontalPadding)
-                        .padding(.top, 4)
+                        .padding(.horizontal, BroLayoutMetrics.screenHorizontalPadding)
+                        .padding(.top, 8)
                         .padding(.bottom, activeFriendID != nil ? 36 : 20)
                     }
                     .scrollIndicators(.hidden)
@@ -138,7 +120,23 @@ struct SplitBillSheet: View {
                 }
             }
             .background(Color.financePaper)
-            .toolbar(.hidden, for: .navigationBar)
+            .navigationTitle("Split bill")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .accessibilityIdentifier("split.cancel")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        split = draft
+                        dismiss()
+                    }
+                    .broConfirmToolbarStyle(enabled: canDone)
+                    .disabled(!canDone)
+                    .accessibilityIdentifier("split.done")
+                }
+            }
             .onChange(of: focus) { _, newFocus in
                 if newFocus == .name {
                     withAnimation(.snappy(duration: 0.2)) {
@@ -147,6 +145,7 @@ struct SplitBillSheet: View {
                 }
             }
         }
+        .tint(Color.financeAccent)
         .withStyleDebugOverlay()
         .interactiveDismissDisabled()
     }
@@ -176,13 +175,13 @@ struct SplitBillSheet: View {
             .accessibilityLabel("Bill total \(model.money(purchase.total, currency: currency))")
 
             HStack(spacing: 10) {
-                EditorialSummaryTile(
+                BroSummaryTile(
                     title: "Your share",
                     value: Text(bill.map { MoneyInput.symbolDisplay($0.personalShare, currency: currency) } ?? "—"),
                     accented: false,
                     accessibilityIdentifier: "split.personal"
                 )
-                EditorialSummaryTile(
+                BroSummaryTile(
                     title: "Owed to you",
                     value: Text(bill.map { MoneyInput.symbolDisplay($0.outstanding, currency: currency) } ?? "—"),
                     accented: true,
@@ -191,65 +190,42 @@ struct SplitBillSheet: View {
             }
 
             if case .failure(let error) = preview {
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                    Text(error.localizedDescription)
-                        .font(.caption.weight(.medium))
-                }
-                .foregroundStyle(.red)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                BroInlineStatusBanner(
+                    message: error.localizedDescription,
+                    style: .error
+                )
             }
         }
         .frame(maxWidth: .infinity)
     }
 
     private var modeSwitcher: some View {
-        HStack(spacing: 0) {
-            ForEach([SplitDraft.Mode.equal, .custom], id: \.self) { mode in
-                let selected = draft.mode == mode
-                Button {
-                    guard draft.mode != mode else { return }
-                    TrayHaptics.shared.selection()
-                    withAnimation(.snappy(duration: 0.22)) {
-                        draft.select(mode, total: purchase.total)
-                        if mode == .equal {
-                            activeFriendID = nil
-                        } else {
-                            focus = nil
-                        }
+        Picker("Split mode", selection: Binding(
+            get: { draft.mode },
+            set: { mode in
+                guard draft.mode != mode else { return }
+                TrayHaptics.shared.selection()
+                withAnimation(.snappy(duration: 0.22)) {
+                    draft.select(mode, total: purchase.total)
+                    if mode == .equal {
+                        activeFriendID = nil
+                    } else {
+                        focus = nil
                     }
-                } label: {
-                    Text(mode == .equal ? "Equal" : "Custom")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(selected ? theme.onAccent : Color.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 34)
-                        .background {
-                            if selected {
-                                Capsule().fill(Color.financeAccent)
-                                    .matchedGeometryEffect(id: "splitMode", in: modeAnimation)
-                            }
-                        }
-                        .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
             }
+        )) {
+            Text("Equal").tag(SplitDraft.Mode.equal)
+            Text("Custom").tag(SplitDraft.Mode.custom)
         }
-        .padding(4)
-        .background(Color.financeCard, in: Capsule())
-        .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 1))
-        .accessibilityElement(children: .contain)
+        .pickerStyle(.segmented)
         .accessibilityIdentifier("split.mode")
     }
 
     // MARK: - Participants Inset Card
 
     private func participantsCard(bill: Purchase?) -> some View {
-        EditorialCardContainer(
+        BroCardContainer(
             title: "PARTICIPANTS",
             trailing: draft.people,
             footer: participantsFooter
@@ -265,35 +241,27 @@ struct SplitBillSheet: View {
                     .submitLabel(.done)
                     .onSubmit(addFriend)
                     .accessibilityIdentifier("split.name")
-                Button {
+                Button("Add") {
                     TrayHaptics.shared.selection()
                     addFriend()
-                } label: {
-                    Text("Add")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(draft.nameError == nil ? theme.onAccent : .secondary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(
-                            Capsule().fill(draft.nameError == nil ? Color.financeAccent : Color.primary.opacity(0.08))
-                        )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.bro)
+                .controlSize(.regular)
                 .disabled(draft.nameError != nil)
                 .accessibilityIdentifier("split.add")
             }
-            .padding(.horizontal, EditorialLayoutMetrics.insetRowHorizontalPadding)
-            .padding(.vertical, 9)
-            .editorialInsetSubCard(highlighted: focus == .name)
+            .padding(.horizontal, BroLayoutMetrics.insetRowHorizontalPadding)
+            .padding(.vertical, 5)
+            .broInsetSubCard(highlighted: focus == .name)
 
             if !draft.pendingName.isEmpty {
                 Text(draft.nameError ?? "Tap Add or clear the name to finish.")
                     .font(.caption)
-                    .foregroundStyle(draft.nameError != nil ? .orange : .secondary)
-                    .padding(.horizontal, EditorialLayoutMetrics.headerHorizontalInset)
+                    .foregroundStyle(draft.nameError != nil ? BroColor.statusWarning : .secondary)
+                    .padding(.horizontal, BroLayoutMetrics.headerHorizontalInset)
             }
 
-            VStack(spacing: EditorialLayoutMetrics.insetRowSpacing) {
+            VStack(spacing: BroLayoutMetrics.insetRowSpacing) {
                 youParticipantRow(bill: bill)
 
                 ForEach(Array(draft.friends.enumerated()), id: \.element.id) { index, friend in
@@ -318,12 +286,7 @@ struct SplitBillSheet: View {
                 HStack(spacing: 6) {
                     Text("You")
                         .font(.body.weight(.semibold))
-                    Text("Your share")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Color.primary.opacity(0.07), in: Capsule())
+                    BroStatusPill("Your share", tint: BroColor.statusNeutral)
                 }
                 Text("Paid bill")
                     .font(.caption)
@@ -334,9 +297,9 @@ struct SplitBillSheet: View {
                 .font(.body.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.primary)
         }
-        .padding(.horizontal, EditorialLayoutMetrics.insetRowHorizontalPadding)
+        .padding(.horizontal, BroLayoutMetrics.insetRowHorizontalPadding)
         .padding(.vertical, 10)
-        .editorialInsetSubCard()
+        .broInsetSubCard()
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("split.me")
     }
@@ -367,9 +330,9 @@ struct SplitBillSheet: View {
                 removeFriendButton(friendID: friend.id, name: friend.name)
             }
         }
-        .padding(.horizontal, EditorialLayoutMetrics.insetRowHorizontalPadding)
+        .padding(.horizontal, BroLayoutMetrics.insetRowHorizontalPadding)
         .padding(.vertical, 10)
-        .editorialInsetSubCard()
+        .broInsetSubCard()
     }
 
     private func customFriendRow(friend: SplitDraft.Friend, index: Int, hasRepayments: Bool) -> some View {
@@ -422,9 +385,9 @@ struct SplitBillSheet: View {
                 removeFriendButton(friendID: friend.id, name: friend.name)
             }
         }
-        .padding(.horizontal, EditorialLayoutMetrics.insetRowHorizontalPadding)
+        .padding(.horizontal, BroLayoutMetrics.insetRowHorizontalPadding)
         .padding(.vertical, 10)
-        .editorialInsetSubCard(highlighted: isActive)
+        .broInsetSubCard(highlighted: isActive)
     }
 
     private func removeFriendButton(friendID: UUID, name: String) -> some View {
@@ -440,8 +403,8 @@ struct SplitBillSheet: View {
             Image(systemName: "xmark.circle.fill")
                 .font(.subheadline)
                 .foregroundStyle(.secondary.opacity(0.7))
-                .frame(width: 28, height: 28)
-                .contentShape(Circle())
+                .frame(minWidth: BroLayoutMetrics.minimumHitSize, minHeight: BroLayoutMetrics.minimumHitSize)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Remove \(name)")

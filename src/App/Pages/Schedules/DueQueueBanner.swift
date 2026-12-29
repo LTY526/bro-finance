@@ -10,25 +10,23 @@ struct DueQueueBanner: View {
     @State private var expanded = false
 
     var body: some View {
-        let accent: Color = items.first?.status == .overdue ? .red : .financeAccent
+        let accent: Color = items.first?.status == .overdue ? BroColor.statusNegative : .financeAccent
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text("Due now")
-                    .font(.headline)
+                    .font(BroTypography.sectionHeader)
+                    .tracking(0.8)
+                    .textCase(.uppercase)
+                    .foregroundStyle(.secondary)
                     .accessibilityAddTraits(.isHeader)
-                Text(String(items.count))
-                    .font(.caption.bold().monospacedDigit())
-                    .foregroundStyle(accent)
-                    .padding(.horizontal, 8)
-                    .frame(minHeight: 22)
-                    .background(accent.opacity(0.11), in: Capsule())
+                BroStatusPill(String(items.count), tint: accent)
                 Spacer(minLength: 4)
                 Button(action: manage) {
                     HStack(spacing: 4) {
                         Text("Manage")
                         Image(systemName: "chevron.right").font(.caption2.bold())
                     }
-                    .font(.subheadline.weight(.semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(Color.financeAccent)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
@@ -36,6 +34,7 @@ struct DueQueueBanner: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("dueQueue.manage")
             }
+            .padding(.horizontal, BroLayoutMetrics.headerHorizontalInset)
             ForEach(items.prefix(expanded ? items.count : 2).enumerated(), id: \.element.id) { index, item in
                 Divider()
                 VStack(spacing: 5) {
@@ -68,7 +67,7 @@ struct DueQueueBanner: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
-        .registrySurface()
+        .broSurface()
     }
 
     private func isDeferredForReserves(_ item: DueItem) -> Bool {
@@ -117,13 +116,13 @@ struct DueActions: View {
                         try model.skipDueOccurrence(scheduleID: item.id, occurrenceDate: item.dueDate, calendar: calendar)
                     } catch { errorMessage = error.localizedDescription }
                 }
-                .buttonStyle(.registryGhost)
+                .buttonStyle(.broSecondary)
                 .accessibilityIdentifier("dueQueue.skip.\(index)")
                 Button("Confirm") { confirming = item }
-                    .buttonStyle(.registry)
+                    .buttonStyle(.bro)
                     .accessibilityIdentifier("dueQueue.confirm.\(index)")
             }
-            .controlSize(.small)
+            .controlSize(.regular)
         }
         .sheet(item: $confirming) { due in
             ConfirmOccurrenceSheet(item: due, onPosted: onPosted)
@@ -197,6 +196,7 @@ private struct ConfirmOccurrenceSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Post", action: post)
+                        .broConfirmToolbarStyle(enabled: !posted)
                         .disabled(posted)
                         .accessibilityIdentifier("dueQueue.post")
                 }
@@ -311,18 +311,16 @@ struct UpcomingSchedulesBanner: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text("Upcoming")
-                    .font(.headline)
+                    .font(BroTypography.sectionHeader)
+                    .tracking(0.8)
+                    .textCase(.uppercase)
+                    .foregroundStyle(.secondary)
                     .accessibilityAddTraits(.isHeader)
-                Text(String(items.count))
-                    .font(.caption.bold().monospacedDigit())
-                    .foregroundStyle(Color.financeAccent)
-                    .padding(.horizontal, 8)
-                    .frame(minHeight: 22)
-                    .background(Color.financeAccent.opacity(0.11), in: Capsule())
+                BroStatusPill(String(items.count))
                 Spacer(minLength: 4)
                 if totalUpcomingExpenseBase > 0 {
                     privacy.amountText(model.money(totalUpcomingExpenseBase))
-                        .font(.footnote.weight(.semibold).monospacedDigit())
+                        .font(.caption.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
@@ -332,7 +330,7 @@ struct UpcomingSchedulesBanner: View {
                         Text("Manage")
                         Image(systemName: "chevron.right").font(.caption2.bold())
                     }
-                    .font(.subheadline.weight(.semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(Color.financeAccent)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
@@ -340,6 +338,7 @@ struct UpcomingSchedulesBanner: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("home.upcoming.manage")
             }
+            .padding(.horizontal, BroLayoutMetrics.headerHorizontalInset)
 
             ForEach(items.prefix(expanded ? items.count : 3).enumerated(), id: \.element.id) { index, item in
                 Divider()
@@ -364,7 +363,7 @@ struct UpcomingSchedulesBanner: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
-        .registrySurface()
+        .broSurface()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("home.upcoming.banner")
     }
@@ -422,7 +421,7 @@ struct UpcomingSchedulesBanner: View {
 
 private struct UpcomingScheduleRowContent: View {
     @Environment(PrivacyLock.self) private var privacy
-    @Environment(\.registryTheme) private var theme
+    @Environment(\.broTheme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var iconDiameter: CGFloat = 40
 

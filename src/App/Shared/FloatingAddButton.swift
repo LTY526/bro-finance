@@ -9,12 +9,12 @@ struct FloatingAddButton: View {
         Button(action: action) {
             Image(systemName: "plus")
                 .font(.title2.weight(.semibold))
-                .foregroundStyle(RegistryTheme.finance.onAccent)
+                .foregroundStyle(BroColor.onAccent)
                 .frame(width: 56, height: 56)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.tint(Color.financeAccent).interactive(), in: .circle)
+        .glassEffect(.regular.tint(BroColor.glassTint(BroColor.accent)).interactive(), in: .circle)
         .accessibilityLabel(label)
         .accessibilityIdentifier(identifier)
     }

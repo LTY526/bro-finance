@@ -29,6 +29,31 @@ private func resolvedRGBA(_ color: Color, style: UIUserInterfaceStyle) -> RGBA {
     return RGBA(r: r, g: g, b: b, a: a)
 }
 
+private func hexRGBA(_ hex: UInt32) -> RGBA {
+    RGBA(
+        r: CGFloat((hex >> 16) & 0xFF) / 255.0,
+        g: CGFloat((hex >> 8) & 0xFF) / 255.0,
+        b: CGFloat(hex & 0xFF) / 255.0,
+        a: 1.0
+    )
+}
+
+private func expectColor(_ color: Color, matchesLight lightHex: UInt32, dark darkHex: UInt32, tolerance: CGFloat = 0.005) {
+    let light = resolvedRGBA(color, style: .light)
+    let expectedLight = hexRGBA(lightHex)
+    #expect(abs(light.r - expectedLight.r) <= tolerance)
+    #expect(abs(light.g - expectedLight.g) <= tolerance)
+    #expect(abs(light.b - expectedLight.b) <= tolerance)
+    #expect(abs(light.a - expectedLight.a) <= tolerance)
+
+    let dark = resolvedRGBA(color, style: .dark)
+    let expectedDark = hexRGBA(darkHex)
+    #expect(abs(dark.r - expectedDark.r) <= tolerance)
+    #expect(abs(dark.g - expectedDark.g) <= tolerance)
+    #expect(abs(dark.b - expectedDark.b) <= tolerance)
+    #expect(abs(dark.a - expectedDark.a) <= tolerance)
+}
+
 @Test @MainActor func appearanceStoreDefaultsPreserveV015Baseline() {
     let (defaults, suiteName) = makeIsolatedDefaults()
     defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -38,11 +63,12 @@ private func resolvedRGBA(_ color: Color, style: UIUserInterfaceStyle) -> RGBA {
     #expect(store.mode.colorScheme == nil)
     #expect(store.preset == .evergreen)
     #expect(store.isIsolated == false)
-    #expect(store.accentColor == Color("AccentColor"))
-    #expect(store.heroSurfaceColor == Color("Evergreen"))
-    #expect(store.heroHighlightColor == Color("Lime"))
-    #expect(store.paperColor == Color("Paper"))
-    #expect(store.cardColor == Color("Card"))
+    expectColor(store.accentColor, matchesLight: 0x126451, dark: 0x98DFB9)
+    expectColor(store.onAccentColor, matchesLight: 0xFFFFFF, dark: 0x083026)
+    expectColor(store.heroSurfaceColor, matchesLight: 0x104F42, dark: 0x153F36)
+    expectColor(store.heroHighlightColor, matchesLight: 0xC2EF93, dark: 0xC2EF93)
+    expectColor(store.paperColor, matchesLight: 0xF5F6F2, dark: 0x101816)
+    expectColor(store.cardColor, matchesLight: 0xFFFFFF, dark: 0x1B2723)
 }
 
 @Test @MainActor func appearanceModesAndThemePresetsMetadataAndDynamicColors() {
@@ -173,6 +199,174 @@ private func resolvedRGBA(_ color: Color, style: UIUserInterfaceStyle) -> RGBA {
     #expect(resolvedRGBA(Color.financeCard, style: .dark) == resolvedRGBA(ThemePreset.rose.cardColor, style: .dark))
 }
 
+@Test @MainActor func broColorReactsLiveToPresetAndStyleDebugOverrides() {
+    let sharedAppearance = AppearanceStore.shared
+    let sharedDebug = StyleDebugStore.shared
+    let originalMode = sharedAppearance.mode
+    let originalPreset = sharedAppearance.preset
+    let originalOverlay = sharedDebug.showOverlay
+    let originalDebugAccent = sharedDebug.accentPreset
+    defer {
+        sharedAppearance.mode = originalMode
+        sharedAppearance.preset = originalPreset
+        sharedDebug.showOverlay = originalOverlay
+        sharedDebug.accentPreset = originalDebugAccent
+    }
+
+    sharedDebug.showOverlay = false
+    sharedDebug.accentPreset = .evergreen
+
+    // Switch to Ocean (WCAG AA darkened Light accent #0E7490, Dark #22D3EE)
+    sharedAppearance.preset = .ocean
+    expectColor(BroColor.accent, matchesLight: 0x0E7490, dark: 0x22D3EE)
+    expectColor(BroColor.paper, matchesLight: 0xF4F7FA, dark: 0x0B1120)
+    expectColor(BroColor.card, matchesLight: 0xFFFFFF, dark: 0x111A2E)
+
+    // Switch to Indigo (#4338CA / #A5B4FC)
+    sharedAppearance.preset = .indigo
+    expectColor(BroColor.accent, matchesLight: 0x4338CA, dark: 0xA5B4FC)
+    expectColor(BroColor.paper, matchesLight: 0xF4F5FA, dark: 0x0F101A)
+    expectColor(BroColor.card, matchesLight: 0xFFFFFF, dark: 0x1A1C2C)
+
+    // Live StyleDebugStore accent override takes effect immediately while overlay is on
+    sharedDebug.showOverlay = true
+    sharedDebug.accentPreset = .orange
+    #expect(resolvedRGBA(BroColor.accent, style: .light) == resolvedRGBA(.orange, style: .light))
+    expectColor(BroColor.paper, matchesLight: 0xF4F5FA, dark: 0x0F101A)
+    expectColor(BroColor.card, matchesLight: 0xFFFFFF, dark: 0x1A1C2C)
+
+    // Turning overlay off restores active preset accent immediately
+    sharedDebug.showOverlay = false
+    expectColor(BroColor.accent, matchesLight: 0x4338CA, dark: 0xA5B4FC)
+
+    // Re-enabling overlay and selecting a new preset clears override and updates all slots
+    sharedDebug.showOverlay = true
+    sharedDebug.accentPreset = .rose
+    sharedAppearance.selectPreset(.ember, styleDebug: sharedDebug)
+    expectColor(BroColor.accent, matchesLight: 0xB34712, dark: 0xFFB07A)
+    expectColor(BroColor.paper, matchesLight: 0xF8F5F2, dark: 0x191310)
+    expectColor(BroColor.card, matchesLight: 0xFFFFFF, dark: 0x261D19)
+
+    // Isolated store instances must not mutate BroActivePalette.shared
+    let (defaults, suite) = makeIsolatedDefaults()
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let isolatedAppearance = AppearanceStore(defaults: defaults)
+    isolatedAppearance.preset = .graphite
+    #expect(BroActivePalette.shared.preset == .ember)
+    expectColor(BroColor.accent, matchesLight: 0xB34712, dark: 0xFFB07A)
+}
+
+@Test @MainActor func broDesignSemanticStatusTokensThemeAndButtonVariants() {
+    expectColor(BroColor.statusPositive, matchesLight: 0x166534, dark: 0x4ADE80)
+    expectColor(BroColor.statusWarning, matchesLight: 0x92400E, dark: 0xFBBF24)
+    expectColor(BroColor.statusNegative, matchesLight: 0xB91C1C, dark: 0xFCA5A5)
+    expectColor(BroColor.onNegative, matchesLight: 0xFFFFFF, dark: 0x111316)
+
+    for preset in BroPreset.allCases {
+        let theme = BroTheme.from(palette: preset.palette)
+        #expect(theme.accent == preset.palette.accent)
+        #expect(theme.positive == preset.palette.accent)
+        #expect(theme.onAccent == preset.palette.onAccent)
+        #expect(theme.surface == preset.palette.card)
+        #expect(theme.negative == BroColor.statusNegative)
+        #expect(theme.onNegative == BroColor.onNegative)
+    }
+
+    #expect(BroButtonStyle.Variant.allCases == [.primary, .destructive, .outline, .secondary, .ghost])
+    #expect(BroLayoutMetrics.outerCardPadding == 12)
+    #expect(BroLayoutMetrics.headerHorizontalInset == 6)
+    #expect(BroLayoutMetrics.minimumHitSize == 44)
+    #expect(BroOpacity.glassTint == 0.92)
+    #expect(BroTheme.glassTintOpacity == 0.92)
+    #expect(BroRadius.card == 24)
+    #expect(BroRadius.tile == 14)
+    #expect(BroRadius.inner == 12)
+    #expect(BroRadius.subTile == 10)
+    #expect(BroRadius.sm == 8)
+    #expect(BroRadius.compact == 6)
+    let tintedAccent = resolvedRGBA(BroColor.glassTint(BroPreset.evergreen.accentColor), style: .light)
+    #expect(abs(tintedAccent.a - 0.92) <= 0.005)
+
+    #expect(BroListDensity.allCases == [.roomy, .compact])
+    #expect(BroListDensity.roomy.iconSize == 40)
+    #expect(BroListDensity.roomy.iconToTextGap == 12)
+    #expect(BroListDensity.roomy.verticalPadding == 13)
+    #expect(BroListDensity.roomy.horizontalPadding == 16)
+    #expect(BroListDensity.roomy.dividerInset == 68)
+    #expect(BroListDensity.compact.iconSize == 36)
+    #expect(BroListDensity.compact.iconToTextGap == 11)
+    #expect(BroListDensity.compact.verticalPadding == 11)
+    #expect(BroListDensity.compact.horizontalPadding == 14)
+    #expect(BroListDensity.compact.dividerInset == 61)
+}
+
+private func srgbLuminance(_ rgba: RGBA) -> Double {
+    func lin(_ c: CGFloat) -> Double {
+        let v = Double(c)
+        return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * lin(rgba.r) + 0.7152 * lin(rgba.g) + 0.0722 * lin(rgba.b)
+}
+
+private func wcagContrast(_ a: RGBA, _ b: RGBA) -> Double {
+    let l1 = srgbLuminance(a)
+    let l2 = srgbLuminance(b)
+    return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+}
+
+private func alphaComposite(_ fg: RGBA, alpha: CGFloat, over bg: RGBA) -> RGBA {
+    RGBA(
+        r: fg.r * alpha + bg.r * (1 - alpha),
+        g: fg.g * alpha + bg.g * (1 - alpha),
+        b: fg.b * alpha + bg.b * (1 - alpha),
+        a: 1
+    )
+}
+
+@Test @MainActor func broStatusPillForegroundMeetsWCAGAAAcrossAllPresetsAndTints() {
+    let schemes: [(ColorScheme, UIUserInterfaceStyle, CGFloat)] = [
+        (.light, .light, CGFloat(BroOpacity.statusPillLight)),
+        (.dark, .dark, CGFloat(BroOpacity.statusPillDark))
+    ]
+
+    for preset in BroPreset.allCases {
+        let palette = preset.palette
+        let tints: [Color] = [
+            palette.accent,
+            BroColor.statusPositive,
+            BroColor.statusWarning,
+            BroColor.statusNegative,
+            BroColor.statusNeutral,
+            .teal,
+            .red,
+            .secondary
+        ]
+
+        for (scheme, uiStyle, pillAlpha) in schemes {
+            let paper = resolvedRGBA(palette.paper, style: uiStyle)
+            let card = resolvedRGBA(palette.card, style: uiStyle)
+
+            for tint in tints {
+                let rawTint = resolvedRGBA(tint, style: uiStyle)
+                let tintOnPaper = alphaComposite(rawTint, alpha: rawTint.a, over: paper)
+                let tintOnCard = alphaComposite(rawTint, alpha: rawTint.a, over: card)
+                let fillOnPaper = alphaComposite(tintOnPaper, alpha: pillAlpha, over: paper)
+                let fillOnCard = alphaComposite(tintOnCard, alpha: pillAlpha, over: card)
+
+                let fgColor = BroColor.statusPillForeground(for: tint, colorScheme: scheme, palette: palette)
+                let rawFg = resolvedRGBA(fgColor, style: uiStyle)
+                let fgOnPaper = alphaComposite(rawFg, alpha: rawFg.a, over: fillOnPaper)
+                let fgOnCard = alphaComposite(rawFg, alpha: rawFg.a, over: fillOnCard)
+
+                let ratioPaper = wcagContrast(fgOnPaper, fillOnPaper)
+                let ratioCard = wcagContrast(fgOnCard, fillOnCard)
+                #expect(ratioPaper >= 4.5, "WCAG AA failed on paper for \(preset.rawValue) \(scheme): \(ratioPaper)")
+                #expect(ratioCard >= 4.5, "WCAG AA failed on card for \(preset.rawValue) \(scheme): \(ratioCard)")
+            }
+        }
+    }
+}
+
 @Test @MainActor func appearanceCoordinatesCleanlyWithStyleDebugStore() {
     let (appearanceDefaults, appearanceSuite) = makeIsolatedDefaults()
     let (debugDefaults, debugSuite) = makeIsolatedDefaults()
@@ -191,7 +385,7 @@ private func resolvedRGBA(_ color: Color, style: UIUserInterfaceStyle) -> RGBA {
     // When overlay is off, AppearanceStore is authoritative even if StyleDebugStore had a custom accent.
     #expect(resolvedRGBA(appearance.resolvedAccent(styleDebug: styleDebug), style: .light)
             == resolvedRGBA(ThemePreset.ocean.accentColor, style: .light))
-    let themeOff = RegistryTheme.finance(appearance: appearance, styleDebug: styleDebug)
+    let themeOff = BroTheme.finance(appearance: appearance, styleDebug: styleDebug)
     #expect(themeOff.accent.map { resolvedRGBA($0, style: .light) }
             == resolvedRGBA(ThemePreset.ocean.accentColor, style: .light))
     #expect(themeOff.surface == ThemePreset.ocean.cardColor)
@@ -199,7 +393,7 @@ private func resolvedRGBA(_ color: Color, style: UIUserInterfaceStyle) -> RGBA {
     // When overlay is on with a non-default accent, StyleDebugStore overrides accent temporarily.
     styleDebug.showOverlay = true
     #expect(appearance.resolvedAccent(styleDebug: styleDebug) == Color.orange)
-    let themeOn = RegistryTheme.finance(appearance: appearance, styleDebug: styleDebug)
+    let themeOn = BroTheme.finance(appearance: appearance, styleDebug: styleDebug)
     #expect(themeOn.accent == Color.orange)
     #expect(themeOn.surface == ThemePreset.ocean.cardColor)
 

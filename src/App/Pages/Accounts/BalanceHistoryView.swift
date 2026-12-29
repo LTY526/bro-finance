@@ -17,7 +17,7 @@ struct BalanceHistoryView: View {
     @Environment(PrivacyLock.self) private var privacy
     @Environment(\.calendar) private var calendar
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.registryTheme) private var theme
+    @Environment(\.broTheme) private var theme
 
     @State private var granularity: HistoryGranularity = .month
     @State private var selectedMetric: HistoryMetric
@@ -125,7 +125,7 @@ struct BalanceHistoryView: View {
                     )
                     .padding(.vertical, 32)
                     .frame(maxWidth: .infinity)
-                    .registrySurface()
+                    .broSurface()
                 }
             }
             .padding(.horizontal, 16)
@@ -198,34 +198,18 @@ struct BalanceHistoryView: View {
 
     private func metricChipBar(metrics: [HistoryMetric]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: BroSpacing.sm) {
                 ForEach(metrics) { metric in
-                    let isSelected = selectedMetric == metric
-                    Button {
+                    BroFilterChip(
+                        title: metric.title,
+                        isSelected: selectedMetric == metric
+                    ) {
                         TrayHaptics.shared.selection()
                         selectedMetric = metric
-                    } label: {
-                        Text(metric.title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(isSelected ? theme.onAccent : .primary)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(
-                                isSelected ? Color.financeAccent : Color.financeCard,
-                                in: Capsule()
-                            )
-                            .overlay {
-                                if !isSelected {
-                                    Capsule().stroke(theme.border, lineWidth: 1)
-                                }
-                            }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                     .accessibilityIdentifier("history.metric.\(metric.rawValue)")
                 }
             }
-            .padding(.vertical, 2)
         }
     }
 
@@ -358,7 +342,7 @@ private struct HistoryChartCard: View {
             areaChart
         }
         .padding(16)
-        .registrySurface()
+        .broSurface()
     }
 
     private var headerBlock: some View {
@@ -370,12 +354,7 @@ private struct HistoryChartCard: View {
                     .lineLimit(1)
                     .accessibilityIdentifier("history.periodLabel")
                 Spacer(minLength: 8)
-                Text(selectedMetric.title)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.financePaper, in: Capsule())
+                BroStatusPill(selectedMetric.title, tint: BroColor.statusNeutral)
             }
 
             HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -418,14 +397,7 @@ private struct HistoryChartCard: View {
             accessibleText = accessibleAmount
         }
 
-        return Text(displayText)
-            .font(.caption.weight(.semibold).monospacedDigit())
-            .foregroundStyle(pillColor)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(pillColor.opacity(0.12), in: Capsule())
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
+        return BroStatusPill(displayText, tint: pillColor, allowShrinking: true)
             .accessibilityLabel("Change from previous period: \(accessibleText)")
             .accessibilityIdentifier("history.deltaBadge")
     }
@@ -618,7 +590,7 @@ private struct HistoryChartCard: View {
 // MARK: - Bottom Period Pill Bar
 
 private struct HistoryPeriodBar: View {
-    @Environment(\.registryTheme) private var theme
+    @Environment(\.broTheme) private var theme
 
     let points: [HistoryPeriodPoint]
     let selectedIndex: Int
@@ -636,6 +608,8 @@ private struct HistoryPeriodBar: View {
                     .frame(width: 34, height: 34)
                     .background(Color.financeCard, in: Circle())
                     .overlay(Circle().stroke(theme.border, lineWidth: 1))
+                    .frame(minWidth: BroLayoutMetrics.minimumHitSize, minHeight: BroLayoutMetrics.minimumHitSize)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(selectedIndex <= 0)
@@ -647,33 +621,17 @@ private struct HistoryPeriodBar: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(points) { point in
-                            let isSelected = point.index == selectedIndex
-                            Button {
+                            BroFilterChip(
+                                title: point.label,
+                                isSelected: point.index == selectedIndex
+                            ) {
                                 onSelect(point.index)
-                            } label: {
-                                Text(point.label)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(isSelected ? theme.onAccent : .primary)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 7)
-                                    .background(
-                                        isSelected ? Color.financeAccent : Color.financeCard,
-                                        in: Capsule()
-                                    )
-                                    .overlay {
-                                        if !isSelected {
-                                            Capsule().stroke(theme.border, lineWidth: 1)
-                                        }
-                                    }
                             }
-                            .buttonStyle(.plain)
                             .id(point.index)
                             .accessibilityLabel(point.fullLabel)
-                            .accessibilityAddTraits(isSelected ? .isSelected : [])
                             .accessibilityIdentifier("history.pill.\(point.index)")
                         }
                     }
-                    .padding(.vertical, 2)
                 }
                 .onAppear {
                     proxy.scrollTo(selectedIndex, anchor: .trailing)
@@ -698,6 +656,8 @@ private struct HistoryPeriodBar: View {
                     .frame(width: 34, height: 34)
                     .background(Color.financeCard, in: Circle())
                     .overlay(Circle().stroke(theme.border, lineWidth: 1))
+                    .frame(minWidth: BroLayoutMetrics.minimumHitSize, minHeight: BroLayoutMetrics.minimumHitSize)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(selectedIndex >= points.count - 1)
@@ -769,7 +729,7 @@ private struct HistoryFlowSummaryRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .registrySurface()
+        .broSurface()
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(identifier)
     }
@@ -780,6 +740,7 @@ private struct HistoryFlowSummaryRow: View {
 private struct HistoryCategoryBreakdownSection: View {
     @Environment(AppModel.self) private var model
     @Environment(PrivacyLock.self) private var privacy
+    @Environment(\.broListDensity) private var listDensity
 
     let point: HistoryPeriodPoint
     let currencyCode: String
@@ -797,7 +758,7 @@ private struct HistoryCategoryBreakdownSection: View {
             )
             .padding(.vertical, 24)
             .frame(maxWidth: .infinity)
-            .registrySurface()
+            .broSurface()
             .accessibilityIdentifier("history.categories.empty")
         } else {
             VStack(alignment: .leading, spacing: 14) {
@@ -834,28 +795,21 @@ private struct HistoryCategoryBreakdownSection: View {
         identifier: String
     ) -> some View {
         let groupTotal = Int64(clamping: rows.reduce(Int128(0)) { $0 + Int128($1.amount) })
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(title)
-                    .font(.subheadline.weight(.bold))
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                privacy.amountText(MoneyInput.display(groupTotal, currency: currencyCode))
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(tint)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-
-            ForEach(rows) { row in
-                Divider().padding(.leading, 16)
+        return BroTableSection(title) {
+            privacy.amountText(MoneyInput.display(groupTotal, currency: currencyCode))
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(tint)
+        } content: {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                if index > 0 {
+                    BroTableRowDivider()
+                }
                 categoryRowView(row: row, tint: tint, kind: kind)
                 if expandedCategoryID == row.id {
                     expandedPurchases(for: row)
                 }
             }
         }
-        .registrySurface()
         .accessibilityIdentifier(identifier)
     }
 
@@ -875,21 +829,21 @@ private struct HistoryCategoryBreakdownSection: View {
             }
         } label: {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 12) {
+                HStack(spacing: listDensity.iconToTextGap) {
                     Image(systemName: CategoryCatalog.icon(for: row.parent, in: model.ledger, kind: kind))
                         .font(.body.weight(.semibold))
                         .foregroundStyle(isUncategorized ? Color.secondary : rowTint)
-                        .frame(width: 36, height: 36)
+                        .frame(width: listDensity.iconSize, height: listDensity.iconSize)
                         .background(rowTint.opacity(0.14), in: Circle())
                         .accessibilityHidden(true)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(row.parent)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.body.weight(.medium))
                             .foregroundStyle(isUncategorized ? Color.secondary : Color.primary)
                             .lineLimit(1)
                         Text(countText)
-                            .font(.caption)
+                            .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
 
@@ -897,7 +851,7 @@ private struct HistoryCategoryBreakdownSection: View {
 
                     VStack(alignment: .trailing, spacing: 2) {
                         privacy.amountText(amountFormatted)
-                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .font(.body.weight(.semibold).monospacedDigit())
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
@@ -924,8 +878,8 @@ private struct HistoryCategoryBreakdownSection: View {
                 }
                 .frame(height: 5)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, listDensity.horizontalPadding)
+            .padding(.vertical, listDensity.verticalPadding)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -960,6 +914,7 @@ private struct HistoryCategoryBreakdownSection: View {
 // MARK: - Transactions Section
 
 private struct HistoryTransactionsSection: View {
+    @Environment(\.broListDensity) private var listDensity
     let point: HistoryPeriodPoint
 
     var body: some View {
@@ -971,13 +926,17 @@ private struct HistoryTransactionsSection: View {
             )
             .padding(.vertical, 24)
             .frame(maxWidth: .infinity)
-            .registrySurface()
+            .broSurface()
             .accessibilityIdentifier("history.transactions.empty")
         } else {
-            VStack(spacing: 0) {
+            BroTableSection("Transactions") {
+                Text("\(point.purchases.count)")
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.secondary)
+            } content: {
                 ForEach(Array(point.purchases.enumerated()), id: \.element.id) { index, purchase in
                     if index > 0 {
-                        Divider().padding(.leading, 68)
+                        BroTableRowDivider()
                     }
                     NavigationLink {
                         PurchaseDetailView(purchaseID: purchase.id)
@@ -989,15 +948,14 @@ private struct HistoryTransactionsSection: View {
                                 .foregroundStyle(.tertiary)
                                 .accessibilityHidden(true)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
+                        .padding(.horizontal, listDensity.horizontalPadding)
+                        .padding(.vertical, listDensity.verticalPadding)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("history.transaction.\(index)")
                 }
             }
-            .registrySurface()
         }
     }
 }

@@ -36,7 +36,7 @@ struct SavingsGoalMovementView: View {
     @Environment(AppModel.self) private var model
     @Environment(PrivacyLock.self) private var privacy
     @Environment(StyleDebugStore.self) private var styleDebug
-    @Environment(\.registryTheme) private var theme
+    @Environment(\.broTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
@@ -141,6 +141,7 @@ struct SavingsGoalMovementView: View {
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Save") { commit(goal: goal) }
+                            .broConfirmToolbarStyle(enabled: canSave)
                             .disabled(!canSave)
                             .accessibilityIdentifier("goal.movement.save")
                     }
@@ -186,7 +187,7 @@ struct SavingsGoalMovementView: View {
                     Text(option.title)
                         .font(.subheadline.bold())
                         .foregroundStyle(selected ? theme.onAccent : (disabled ? Color.secondary.opacity(0.45) : Color.primary))
-                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .frame(maxWidth: .infinity, minHeight: BroLayoutMetrics.minimumHitSize)
                         .background {
                             if selected {
                                 Capsule().fill(Color.financeAccent)
@@ -232,7 +233,7 @@ struct SavingsGoalMovementView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 6)
-                    .registrySurface()
+                    .broSurface()
 
                     quickFillBar(goal: goal)
 
@@ -287,18 +288,10 @@ struct SavingsGoalMovementView: View {
     }
 
     private func quickChip(_ title: String, action: @escaping () -> Void) -> some View {
-        Button {
+        BroFilterChip(title: title, isSelected: false) {
             TrayHaptics.shared.selection()
             action()
-        } label: {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Color.financeAccent)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(Color.financeAccent.opacity(0.11), in: Capsule())
         }
-        .buttonStyle(.plain)
     }
 
     private func accountValueLabel(goal: SavingsGoal) -> some View {
@@ -481,11 +474,14 @@ struct SavingsGoalMovementView: View {
                             step(1)
                         } label: {
                             VStack(spacing: 4) {
-                                Image(systemName: account.kind.icon)
-                                    .font(.body.weight(.semibold))
-                                    .foregroundStyle(selected ? Color.financeAccent : Color.secondary)
+                                BroIconBadge(
+                                    systemName: account.kind.icon,
+                                    active: selected,
+                                    size: 32,
+                                    idleBackground: BroColor.card
+                                )
                                 Text(account.name)
-                                    .font(.footnote.weight(.medium))
+                                    .font(.caption.weight(.semibold))
                                     .foregroundStyle(.primary)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.8)
@@ -495,16 +491,16 @@ struct SavingsGoalMovementView: View {
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.7)
                             }
-                            .frame(maxWidth: .infinity, minHeight: 66)
+                            .frame(maxWidth: .infinity, minHeight: 74)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 6)
                             .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(selected ? Color.financeAccent.opacity(0.14) : Color.financePaper)
+                                RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
+                                    .fill(selected ? Color.financeAccent.opacity(0.12) : Color.financePaper)
                             )
                             .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(selected ? Color.financeAccent : Color.primary.opacity(0.08), lineWidth: selected ? 1.5 : 1)
+                                RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
+                                    .stroke(selected ? Color.financeAccent : BroColor.border, lineWidth: selected ? 1.5 : 1)
                             )
                         }
                         .buttonStyle(.plain)

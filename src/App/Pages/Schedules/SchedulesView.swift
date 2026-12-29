@@ -178,7 +178,7 @@ struct ScheduleRow: View {
                 amount: privacy.amountText(schedule.kind == .income ? "+" + amount : amount),
                 systemImage: CategoryCatalog.icon(for: schedule.category, in: model.ledger, kind: schedule.kind)
             )
-            .registryTone(schedule.kind == .income ? .positive : .neutral)
+            .broTone(schedule.kind == .income ? .positive : .neutral)
             if showsProgress, let progress = schedule.progressLabel, let total = schedule.totalInstallments {
                 HStack(spacing: 10) {
                     ProgressView(value: Double(schedule.completedInstallments), total: Double(total))
@@ -215,14 +215,7 @@ struct InstallmentCapsule: View {
     let label: String
 
     var body: some View {
-        Text(label)
-            .font(.caption.weight(.semibold).monospacedDigit())
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-            .foregroundStyle(Color.financeAccent)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .background(Color.financeAccent.opacity(0.1), in: Capsule())
+        BroStatusPill(label)
             .layoutPriority(1)
     }
 }

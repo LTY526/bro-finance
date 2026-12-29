@@ -7,7 +7,7 @@ struct PurchaseDetailView: View {
 
     @Environment(PrivacyLock.self) private var privacy
     @Environment(AppModel.self) private var model
-    @Environment(\.registryTheme) private var theme
+    @Environment(\.broTheme) private var theme
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
     @Environment(\.timeZone) private var timeZone
@@ -26,7 +26,7 @@ struct PurchaseDetailView: View {
         if let purchase = model.ledger.purchases.first(where: { $0.id == purchaseID }) {
             let currency = model.accountCurrency(purchase.accountID)
             ScrollView {
-                VStack(spacing: EditorialLayoutMetrics.sectionSpacing) {
+                VStack(spacing: BroLayoutMetrics.sectionSpacing) {
                     editorialHeaderHero(purchase: purchase, currency: currency)
 
                     if purchase.kind != .transfer && purchase.isUncategorized {
@@ -49,11 +49,11 @@ struct PurchaseDetailView: View {
 
                     deleteTransactionCard(purchase: purchase)
                 }
-                .padding(.horizontal, EditorialLayoutMetrics.screenHorizontalPadding)
+                .padding(.horizontal, BroLayoutMetrics.screenHorizontalPadding)
                 .padding(.top, 8)
                 .padding(.bottom, 24)
             }
-            .contentMargins(.bottom, EditorialLayoutMetrics.tabBarScrollClearance, for: .scrollContent)
+            .contentMargins(.bottom, BroLayoutMetrics.tabBarScrollClearance, for: .scrollContent)
             .scrollIndicators(.hidden)
             .background(Color.financePaper)
             .navigationTitle(formattedDate(purchase.date))
@@ -152,13 +152,9 @@ struct PurchaseDetailView: View {
 
         return VStack(spacing: 10) {
             ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color.financeAccent.opacity(0.16))
+                Circle()
+                    .fill(Color.financeAccent.opacity(0.14))
                     .frame(width: 54, height: 54)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(Color.financeAccent.opacity(0.28), lineWidth: 1)
-                    )
                 Image(systemName: iconName)
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(Color.financeAccent)
@@ -179,13 +175,7 @@ struct PurchaseDetailView: View {
             if !purchase.tags.isEmpty {
                 let tagChips = HStack(spacing: 6) {
                     ForEach(Array(purchase.tags.enumerated()), id: \.offset) { _, tag in
-                        Text("#\(tag)")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.financeAccent)
-                            .lineLimit(1)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(Color.financeAccent.opacity(0.14), in: Capsule())
+                        BroStatusPill("#\(tag)")
                     }
                 }
                 ViewThatFits(in: .horizontal) {
@@ -200,12 +190,12 @@ struct PurchaseDetailView: View {
 
             if purchase.kind == .expense && !purchase.shares.isEmpty {
                 HStack(spacing: 10) {
-                    EditorialSummaryTile(
+                    BroSummaryTile(
                         title: "Your share",
                         value: privacy.amountText(MoneyInput.symbolDisplay(purchase.personalShare, currency: currency)),
                         accented: false
                     )
-                    EditorialSummaryTile(
+                    BroSummaryTile(
                         title: "Owed to you",
                         value: privacy.amountText(MoneyInput.symbolDisplay(purchase.outstanding, currency: currency)),
                         accented: true
@@ -236,12 +226,7 @@ struct PurchaseDetailView: View {
             }
         }()
         return HStack(alignment: .center, spacing: 8) {
-            Text(currency)
-                .font(.caption.weight(.bold))
-                .foregroundStyle(Color.financeAccent)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(Color.financeAccent.opacity(0.14), in: Capsule())
+            BroStatusPill(currency)
 
             privacy.amountText("\(prefix)\(editDigits)")
                 .font(.system(size: min(heroAmountSize, 52), weight: .bold, design: .rounded).monospacedDigit())
@@ -262,24 +247,12 @@ struct PurchaseDetailView: View {
             let destCurrency = model.accountCurrency(destination)
             let rawReceived = model.money(received, currency: destCurrency)
             let rateSuffix = purchase.exchangeRate.map { " · 1 \(currency) = \(RateFormat.edit($0)) \(destCurrency)" } ?? ""
-            Text("Received \(privacy.mask(rawReceived))\(rateSuffix)")
-                .font(.caption.weight(.semibold).monospacedDigit())
-                .foregroundStyle(Color.financeAccent)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 5)
-                .background(Color.financeCard, in: Capsule())
-                .overlay(Capsule().stroke(Color.financeAccent.opacity(0.28), lineWidth: 1))
+            BroStatusPill("Received \(privacy.mask(rawReceived))\(rateSuffix)", allowShrinking: true)
                 .accessibilityLabel("Received \(privacy.accessibilityAmount(rawReceived))\(rateSuffix)")
         } else if let original = purchase.originalTotal, let code = purchase.originalCurrency {
             let rawOriginal = model.money(original, currency: code)
             let rateSuffix = purchase.exchangeRate.map { " · 1 \(code) = \(RateFormat.edit($0)) \(currency)" } ?? ""
-            Text("Originally \(privacy.mask(rawOriginal))\(rateSuffix)")
-                .font(.caption.weight(.semibold).monospacedDigit())
-                .foregroundStyle(Color.financeAccent)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 5)
-                .background(Color.financeCard, in: Capsule())
-                .overlay(Capsule().stroke(Color.financeAccent.opacity(0.28), lineWidth: 1))
+            BroStatusPill("Originally \(privacy.mask(rawOriginal))\(rateSuffix)", allowShrinking: true)
                 .accessibilityLabel("Originally \(privacy.accessibilityAmount(rawOriginal))\(rateSuffix)")
         } else if currency != model.currencyCode {
             let historicalBase = model.ledger.convert(
@@ -302,13 +275,7 @@ struct PurchaseDetailView: View {
                 }
                 return "Approximately \(privacy.accessibilityAmount(rawHist))"
             }()
-            Text(text)
-                .font(.caption.weight(.semibold).monospacedDigit())
-                .foregroundStyle(Color.financeAccent)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 5)
-                .background(Color.financeCard, in: Capsule())
-                .overlay(Capsule().stroke(Color.financeAccent.opacity(0.28), lineWidth: 1))
+            BroStatusPill(text, allowShrinking: true)
                 .accessibilityLabel(a11y)
                 .accessibilityIdentifier("detail.fxReference")
         }
@@ -366,7 +333,7 @@ struct PurchaseDetailView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            .registrySurface()
+            .broSurface()
             .accessibilityIdentifier("detail.history")
         }
     }
@@ -436,7 +403,7 @@ struct PurchaseDetailView: View {
             )
         }
         .padding(.vertical, 4)
-        .registrySurface()
+        .broSurface()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("detail.metadataCard")
     }
@@ -484,15 +451,13 @@ struct PurchaseDetailView: View {
     }
 
     private func metadataIcon(_ icon: String) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.financePaper)
-                .frame(width: 28, height: 28)
-            Image(systemName: icon)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-        }
-        .accessibilityHidden(true)
+        BroIconBadge(
+            systemName: icon,
+            active: false,
+            size: 32,
+            iconFont: .caption.weight(.semibold),
+            idleBackground: BroColor.paper
+        )
     }
 
     private var uncategorizedCallout: some View {
@@ -500,20 +465,15 @@ struct PurchaseDetailView: View {
             editing = true
         } label: {
             HStack(spacing: 8) {
-                Label("Uncategorized", systemImage: "questionmark.circle")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Color.secondary.opacity(0.14), in: Capsule())
+                BroStatusPill("Uncategorized", systemImage: "questionmark.circle", tint: BroColor.statusNeutral)
                 Spacer()
                 Text("Choose category")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.financeAccent)
             }
-            .padding(.horizontal, EditorialLayoutMetrics.outerCardPadding + EditorialLayoutMetrics.headerHorizontalInset)
+            .padding(.horizontal, BroLayoutMetrics.outerCardPadding + BroLayoutMetrics.headerHorizontalInset)
             .padding(.vertical, 12)
-            .registrySurface()
+            .broSurface()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -541,12 +501,12 @@ struct PurchaseDetailView: View {
             ? nil
             : "Undo a friend’s repayments before removing them from the split, or undo all repayments before deleting this expense."
 
-        return EditorialCardContainer(
+        return BroCardContainer(
             title: "SPLIT & REPAYMENTS",
             trailing: "\(settledCount) of \(totalFriends) settled",
             footer: repaymentsFooter
         ) {
-            VStack(spacing: EditorialLayoutMetrics.insetRowSpacing) {
+            VStack(spacing: BroLayoutMetrics.insetRowSpacing) {
                 youInsetSubCard(purchase: purchase, currency: currency)
 
                 ForEach(Array(purchase.shares.enumerated()), id: \.element.id) { index, share in
@@ -566,20 +526,15 @@ struct PurchaseDetailView: View {
             Text("You")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.primary)
-            Text("Your share")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(Color.primary.opacity(0.08), in: Capsule())
+            BroStatusPill("Your share", tint: BroColor.statusNeutral)
             Spacer(minLength: 8)
             privacy.amountText(MoneyInput.symbolDisplay(purchase.personalShare, currency: currency))
                 .font(.body.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.primary)
         }
-        .padding(.horizontal, EditorialLayoutMetrics.insetRowHorizontalPadding)
+        .padding(.horizontal, BroLayoutMetrics.insetRowHorizontalPadding)
         .padding(.vertical, 12)
-        .editorialInsetSubCard()
+        .broInsetSubCard()
     }
 
     private func friendInsetSubCard(
@@ -638,9 +593,10 @@ struct PurchaseDetailView: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
                             .background(Color.financeAccent, in: Capsule())
+                            .frame(minHeight: BroLayoutMetrics.minimumHitSize)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .contentShape(Capsule())
                     .fixedSize()
                     .accessibilityIdentifier("detail.repay.\(index)")
                     .accessibilityHint("Record a payment from \(share.name)")
@@ -656,8 +612,8 @@ struct PurchaseDetailView: View {
                         Image(systemName: "ellipsis.circle")
                             .font(.body.weight(.medium))
                             .foregroundStyle(.secondary)
-                            .frame(width: 32, height: 32)
-                            .contentShape(Circle())
+                            .frame(minWidth: BroLayoutMetrics.minimumHitSize, minHeight: BroLayoutMetrics.minimumHitSize)
+                            .contentShape(Rectangle())
                     }
                     .fixedSize()
                     .accessibilityLabel("More actions for \(share.name)")
@@ -667,15 +623,11 @@ struct PurchaseDetailView: View {
                         TrayHaptics.shared.selection()
                         setShareSettled(false, share: share)
                     } label: {
-                        Text("Reopen")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(Color.orange.opacity(0.14), in: Capsule())
+                        BroStatusPill("Reopen", tint: BroColor.statusWarning)
+                            .frame(minHeight: BroLayoutMetrics.minimumHitSize)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .contentShape(Capsule())
                     .fixedSize()
                     .accessibilityIdentifier("detail.reopen.\(index)")
                     .accessibilityHint("Reopen unpaid balance for \(share.name)")
@@ -695,7 +647,7 @@ struct PurchaseDetailView: View {
                     }
                 }
             }
-            .padding(.horizontal, EditorialLayoutMetrics.insetRowHorizontalPadding)
+            .padding(.horizontal, BroLayoutMetrics.insetRowHorizontalPadding)
             .padding(.vertical, 12)
 
             if !friendRepayments.isEmpty {
@@ -714,14 +666,14 @@ struct PurchaseDetailView: View {
                         if localOffset < friendRepayments.count - 1 {
                             Divider()
                                 .overlay(Color.primary.opacity(0.05))
-                                .padding(.horizontal, EditorialLayoutMetrics.insetRowHorizontalPadding)
+                                .padding(.horizontal, BroLayoutMetrics.insetRowHorizontalPadding)
                         }
                     }
                 }
                 .background(Color.financeAccent.opacity(0.06))
             }
         }
-        .editorialInsetSubCard()
+        .broInsetSubCard()
         .contextMenu {
             if remaining > 0 {
                 Button {
@@ -775,15 +727,11 @@ struct PurchaseDetailView: View {
             TrayHaptics.shared.selection()
             pendingUndo = payment
         } label: {
-            Text("Undo")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.red)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Color.red.opacity(0.12), in: Capsule())
+            BroStatusPill("Undo", tint: BroColor.statusNegative)
+                .frame(minHeight: BroLayoutMetrics.minimumHitSize)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .contentShape(Capsule())
         .fixedSize()
         .accessibilityIdentifier("detail.undo.\(globalIndex)")
         .accessibilityLabel("Undo repayment")
@@ -801,7 +749,7 @@ struct PurchaseDetailView: View {
                 }
             }
         }
-        .padding(.horizontal, EditorialLayoutMetrics.insetRowHorizontalPadding)
+        .padding(.horizontal, BroLayoutMetrics.insetRowHorizontalPadding)
         .padding(.vertical, 9)
     }
 
@@ -824,55 +772,16 @@ struct PurchaseDetailView: View {
     ) -> some View {
         if overpaid > 0 {
             let overpaidDisplay = MoneyInput.symbolDisplay(overpaid, currency: currency)
-            HStack(spacing: 3) {
-                Image(systemName: "checkmark")
-                    .font(.caption2.weight(.bold))
-                    .accessibilityHidden(true)
-                Text("Paid \(privacy.mask("+" + overpaidDisplay))")
-                    .font(.caption2.weight(.semibold))
-                    .accessibilityLabel("Paid in full, \(privacy.accessibilityAmount(overpaidDisplay)) extra")
-            }
-            .foregroundStyle(Color.financeAccent)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Color.financeAccent.opacity(0.14), in: Capsule())
-            .fixedSize()
+            BroStatusPill("Paid \(privacy.mask("+" + overpaidDisplay))", systemImage: "checkmark")
+                .accessibilityLabel("Paid in full, \(privacy.accessibilityAmount(overpaidDisplay)) extra")
         } else if remaining == 0 && share.isSettled && repaid < share.amount {
-            HStack(spacing: 3) {
-                Image(systemName: "checkmark")
-                    .font(.caption2.weight(.bold))
-                    .accessibilityHidden(true)
-                Text("Settled")
-                    .font(.caption2.weight(.semibold))
-                    .accessibilityLabel("Settled")
-            }
-            .foregroundStyle(Color.teal)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Color.teal.opacity(0.14), in: Capsule())
-            .fixedSize()
+            BroStatusPill("Settled", systemImage: "checkmark", tint: BroColor.statusPositive)
+                .accessibilityLabel("Settled")
         } else if remaining == 0 {
-            HStack(spacing: 3) {
-                Image(systemName: "checkmark")
-                    .font(.caption2.weight(.bold))
-                    .accessibilityHidden(true)
-                Text("Paid")
-                    .font(.caption2.weight(.semibold))
-                    .accessibilityLabel("Paid in full")
-            }
-            .foregroundStyle(Color.financeAccent)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Color.financeAccent.opacity(0.14), in: Capsule())
-            .fixedSize()
+            BroStatusPill("Paid", systemImage: "checkmark")
+                .accessibilityLabel("Paid in full")
         } else {
-            Text("Pending")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(Color.orange)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(Color.orange.opacity(0.15), in: Capsule())
-                .fixedSize()
+            BroStatusPill("Pending", tint: BroColor.statusWarning)
                 .accessibilityLabel("Pending")
         }
     }
@@ -897,7 +806,7 @@ struct PurchaseDetailView: View {
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
-            .registrySurface()
+            .broSurface()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

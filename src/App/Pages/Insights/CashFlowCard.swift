@@ -22,11 +22,7 @@ struct CashFlowCard: View {
         let points = model.ledger.cashFlowTrend(endingIn: month, months: months, calendar: calendar)
         let net = Int64(clamping: points.reduce(Int128(0)) { $0 + Int128($1.net) })
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Cash flow")
-                    .font(.title3.bold())
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
+            BroSectionHeader("Cash flow") {
                 Picker("Period", selection: $months) {
                     Text("6M").tag(6)
                     Text("12M").tag(12)
@@ -65,7 +61,7 @@ struct CashFlowCard: View {
                 }
             }
             .padding(16)
-            .registrySurface()
+            .broSurface()
         }
     }
 

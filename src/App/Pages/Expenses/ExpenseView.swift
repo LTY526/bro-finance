@@ -70,7 +70,7 @@ private struct ExpenseForm: View {
     @Environment(\.locale) private var locale
     @Environment(\.timeZone) private var timeZone
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.registryTheme) private var theme
+    @Environment(\.broTheme) private var theme
     @ScaledMetric(relativeTo: .largeTitle) private var heroAmountSize: CGFloat = 38
 
     @State private var foreignCurrency: String?
@@ -248,6 +248,7 @@ private struct ExpenseForm: View {
                     .accessibilityIdentifier("expense.cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
+                    let canSave = !saved && !isImportingReceipts && (try? preview?.get()) != nil
                     Button("Save") {
                         guard !saved, !isImportingReceipts, case .success(let bill) = preview else { return }
                         let shortfalls = model.ledger.overspendShortfalls(saving: bill)
@@ -268,7 +269,8 @@ private struct ExpenseForm: View {
                             saveError = error.localizedDescription
                         }
                     }
-                    .disabled(saved || isImportingReceipts || (try? preview?.get()) == nil)
+                    .broConfirmToolbarStyle(enabled: canSave)
+                    .disabled(!canSave)
                     .accessibilityIdentifier("expense.save")
                 }
             }
@@ -406,7 +408,7 @@ private struct ExpenseForm: View {
                 } label: {
                     Image(systemName: "chevron.left")
                         .font(.subheadline.weight(.semibold))
-                        .frame(minWidth: 36, minHeight: 34)
+                        .frame(minWidth: BroLayoutMetrics.minimumHitSize, minHeight: BroLayoutMetrics.minimumHitSize)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -421,7 +423,7 @@ private struct ExpenseForm: View {
                 } label: {
                     Image(systemName: "chevron.right")
                         .font(.subheadline.weight(.semibold))
-                        .frame(minWidth: 36, minHeight: 34)
+                        .frame(minWidth: BroLayoutMetrics.minimumHitSize, minHeight: BroLayoutMetrics.minimumHitSize)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -430,8 +432,7 @@ private struct ExpenseForm: View {
                 .accessibilityLabel("Next field")
                 .accessibilityIdentifier("keyboard.next")
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
+            .padding(.horizontal, 4)
             .glassEffect(.regular.interactive(), in: .capsule)
 
             Spacer()
@@ -445,7 +446,7 @@ private struct ExpenseForm: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.financeAccent)
                     .padding(.horizontal, 16)
-                    .frame(minHeight: 40)
+                    .frame(minHeight: BroLayoutMetrics.minimumHitSize)
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -591,15 +592,7 @@ private struct ExpenseForm: View {
                 }
             } label: {
                 HStack(alignment: .center, spacing: 8) {
-                    Text(selectedCurrency)
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(locked ? .secondary : Color.financeAccent)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(
-                            Capsule()
-                                .fill(locked ? Color.primary.opacity(0.08) : Color.financeAccent.opacity(0.14))
-                        )
+                    BroStatusPill(selectedCurrency, tint: locked ? BroColor.statusNeutral : BroColor.accent)
 
                     HStack(spacing: 2) {
                         Text("\(prefix)\(calculator.displayText)")
@@ -623,11 +616,7 @@ private struct ExpenseForm: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(isActive && !locked ? Color.financeAccent.opacity(0.12) : Color.clear)
-                )
+                .padding(.vertical, 8)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -674,9 +663,9 @@ private struct ExpenseForm: View {
         let categoryIcon = CategoryCatalog.icon(for: purchase.category, in: model.ledger, kind: purchase.kind)
         let categoryDisplay = purchase.category.replacingOccurrences(of: "/", with: " · ")
 
-        return VStack(spacing: 0) {
+        return VStack(spacing: BroLayoutMetrics.insetRowSpacing) {
             if purchase.kind == .transfer {
-                VStack(spacing: 0) {
+                VStack(spacing: BroLayoutMetrics.insetRowSpacing) {
                     fieldRow(
                         icon: account?.kind.icon ?? "arrow.up.right.circle",
                         label: "From",
@@ -690,8 +679,6 @@ private struct ExpenseForm: View {
                             .lineLimit(1)
                     }
                     .id(TransactionTrayField.from)
-
-                    Divider().padding(.leading, 52)
 
                     fieldRow(
                         icon: destAccount?.kind.icon ?? "arrow.down.left.circle",
@@ -720,8 +707,7 @@ private struct ExpenseForm: View {
                                 .font(.caption2.weight(.bold))
                                 .foregroundStyle(Color.financeAccent)
                                 .frame(width: 28, height: 28)
-                                .background(Color.financePaper, in: Circle())
-                                .overlay(Circle().stroke(Color.financeCard, lineWidth: 3))
+                                .background(Color.financeCard, in: Circle())
                                 .overlay(Circle().stroke(Color.financeAccent.opacity(0.28), lineWidth: 1))
                                 .contentShape(Circle())
                         }
@@ -745,8 +731,6 @@ private struct ExpenseForm: View {
                 }
                 .id(TransactionTrayField.account)
 
-                Divider().padding(.leading, 52)
-
                 fieldRow(
                     icon: categoryIcon,
                     label: "Category",
@@ -763,8 +747,6 @@ private struct ExpenseForm: View {
                 .id(TransactionTrayField.category)
             }
 
-            Divider().padding(.leading, 52)
-
             fieldRow(
                 icon: "calendar",
                 label: "Date",
@@ -779,13 +761,11 @@ private struct ExpenseForm: View {
             }
             .id(TransactionTrayField.date)
 
-            Divider().padding(.leading, 52)
-
             noteRow
                 .id(TransactionTrayField.note)
         }
-        .padding(.vertical, 4)
-        .registrySurface()
+        .padding(BroLayoutMetrics.outerCardPadding)
+        .broSurface()
     }
 
     private func fieldRow<ValueContent: View>(
@@ -832,13 +812,9 @@ private struct ExpenseForm: View {
                     }
                 }
             }
-            .padding(.horizontal, 12)
-            .frame(minHeight: max(40, styleDebug.formRowHeight - 2))
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(isActive ? Color.financeAccent.opacity(0.12) : Color.clear)
-            )
-            .padding(.horizontal, 4)
+            .padding(.horizontal, BroLayoutMetrics.insetRowHorizontalPadding)
+            .frame(minHeight: max(48, styleDebug.formRowHeight))
+            .broInsetSubCard(highlighted: isActive)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -847,15 +823,13 @@ private struct ExpenseForm: View {
     }
 
     private func fieldIconBadge(icon: String, isActive: Bool) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isActive ? Color.financeAccent : Color.financePaper)
-                .frame(width: 28, height: 28)
-            Image(systemName: icon)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(isActive ? theme.onAccent : Color.secondary)
-        }
-        .accessibilityHidden(true)
+        BroIconBadge(
+            systemName: icon,
+            active: isActive,
+            size: 32,
+            iconFont: .footnote.weight(.semibold),
+            idleBackground: BroColor.card
+        )
     }
 
     private var noteRow: some View {
@@ -877,7 +851,7 @@ private struct ExpenseForm: View {
                             activeTrayField = nil
                         }
                         .focused($noteFocused)
-                        .padding(.leading, 38)
+                        .padding(.leading, 42)
                         .accessibilityIdentifier("tray.field.note")
                 }
                 .padding(.vertical, 6)
@@ -903,13 +877,9 @@ private struct ExpenseForm: View {
                 }
             }
         }
-        .padding(.horizontal, 12)
-        .frame(minHeight: max(40, styleDebug.formRowHeight - 2))
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(isActive ? Color.financeAccent.opacity(0.12) : Color.clear)
-        )
-        .padding(.horizontal, 4)
+        .padding(.horizontal, BroLayoutMetrics.insetRowHorizontalPadding)
+        .frame(minHeight: max(48, styleDebug.formRowHeight))
+        .broInsetSubCard(highlighted: isActive)
         .contentShape(Rectangle())
         .onTapGesture {
             noteFocused = true
@@ -925,42 +895,43 @@ private struct ExpenseForm: View {
         }()
 
         return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                Button {
+            HStack(spacing: BroSpacing.sm) {
+                BroFilterChip(
+                    title: "Repeat",
+                    systemImage: "repeat",
+                    isSelected: false
+                ) {
                     TrayHaptics.shared.selection()
                     noteFocused = false
                     tagsFocused = false
                     activeTrayField = nil
                     scheduling = (try? preview?.get()) ?? candidate ?? purchase
-                } label: {
-                    optionChipLabel(icon: "repeat", title: "Repeat", filled: false)
                 }
-                .buttonStyle(.plain)
                 .accessibilityLabel("Repeat or installment")
                 .accessibilityIdentifier("expense.repInst")
 
                 if purchase.kind == .expense {
                     let hasSplit = !split.friends.isEmpty
-                    Button {
+                    BroFilterChip(
+                        title: hasSplit ? "Split · \(split.friends.count + 1)" : "Split",
+                        systemImage: "person.2",
+                        isSelected: hasSplit,
+                        isDisabled: candidate == nil
+                    ) {
                         TrayHaptics.shared.selection()
                         noteFocused = false
                         tagsFocused = false
                         activeTrayField = nil
                         showingSplit = true
-                    } label: {
-                        optionChipLabel(
-                            icon: "person.2",
-                            title: hasSplit ? "Split · \(split.friends.count + 1)" : "Split",
-                            filled: hasSplit,
-                            disabled: candidate == nil
-                        )
                     }
-                    .buttonStyle(.plain)
-                    .disabled(candidate == nil)
                     .accessibilityIdentifier("expense.split")
                 }
 
-                Button {
+                BroFilterChip(
+                    title: tagLabel,
+                    systemImage: "number",
+                    isSelected: tagCount > 0 || showingTagsEditor || tagsFocused
+                ) {
                     TrayHaptics.shared.selection()
                     noteFocused = false
                     activeTrayField = nil
@@ -971,14 +942,7 @@ private struct ExpenseForm: View {
                         await Task.yield()
                         tagsFocused = true
                     }
-                } label: {
-                    optionChipLabel(
-                        icon: "number",
-                        title: tagLabel,
-                        filled: tagCount > 0 || showingTagsEditor || tagsFocused
-                    )
                 }
-                .buttonStyle(.plain)
                 .accessibilityIdentifier("expense.tags.toggle")
 
                 ReceiptsCardView(
@@ -1005,34 +969,7 @@ private struct ExpenseForm: View {
                     }
                 )
             }
-            .padding(.vertical, 2)
         }
-    }
-
-    private func optionChipLabel(
-        icon: String,
-        title: String,
-        filled: Bool,
-        disabled: Bool = false
-    ) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: icon)
-                .font(.caption.weight(.semibold))
-            Text(title)
-                .font(.caption.weight(.semibold))
-        }
-        .foregroundStyle(disabled ? Color.secondary.opacity(0.4) : (filled ? Color.financeAccent : .secondary))
-        .padding(.horizontal, 11)
-        .padding(.vertical, 6)
-        .frame(minHeight: 32)
-        .background(
-            Capsule()
-                .fill(filled ? Color.financeAccent.opacity(0.14) : Color.financeCard)
-        )
-        .overlay(
-            Capsule()
-                .stroke(filled ? Color.financeAccent.opacity(0.32) : Color.primary.opacity(0.08), lineWidth: 1)
-        )
     }
 
     private var tagsCard: some View {
@@ -1077,38 +1014,26 @@ private struct ExpenseForm: View {
                             Button {
                                 purchase.tags.removeAll { $0 == tag }
                             } label: {
-                                HStack(spacing: 4) {
-                                    Text("#\(tag)")
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 9, weight: .bold))
-                                }
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(Color.financeAccent)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 5)
-                                .background(Color.financeAccent.opacity(0.14), in: Capsule())
+                                BroFilterChipLabel(
+                                    title: "#\(tag)",
+                                    trailingSystemImage: "xmark",
+                                    isSelected: true
+                                )
                             }
                             .buttonStyle(.plain)
+                            .hoverEffect()
                             .accessibilityLabel("Remove tag \(tag)")
                         }
                         if tagsFocused {
                             ForEach(model.ledger.allTags, id: \.self) { tag in
                                 if !purchase.tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) {
-                                    Button {
+                                    BroFilterChip(
+                                        title: tag,
+                                        systemImage: "plus",
+                                        isSelected: false
+                                    ) {
                                         purchase.tags.append(tag)
-                                    } label: {
-                                        HStack(spacing: 3) {
-                                            Image(systemName: "plus")
-                                                .font(.system(size: 9, weight: .bold))
-                                            Text(tag)
-                                        }
-                                        .font(.caption.weight(.medium))
-                                        .foregroundStyle(.secondary)
-                                        .padding(.horizontal, 9)
-                                        .padding(.vertical, 5)
-                                        .background(Color.financePaper, in: Capsule())
                                     }
-                                    .buttonStyle(.plain)
                                 }
                             }
                         }
@@ -1118,7 +1043,7 @@ private struct ExpenseForm: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .registrySurface()
+        .broSurface()
         .onChange(of: activeTrayField) { _, field in
             if field != nil { tagsFocused = false }
         }
@@ -1170,7 +1095,7 @@ private struct ExpenseForm: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .registrySurface()
+        .broSurface()
     }
 
     private var receiptsThumbnailsCard: some View {
@@ -1183,12 +1108,7 @@ private struct ExpenseForm: View {
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("\(receiptTracker.attachments.count)")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(Color.financeAccent)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(Color.financeAccent.opacity(0.14), in: Capsule())
+                BroStatusPill("\(receiptTracker.attachments.count)")
             }
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -1237,7 +1157,7 @@ private struct ExpenseForm: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .registrySurface()
+        .broSurface()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("expense.receipts.card")
     }

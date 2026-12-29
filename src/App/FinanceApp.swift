@@ -42,7 +42,7 @@ struct FinanceApp: App {
             .environment(fxSync)
             .environment(autoBackup)
             .preferredColorScheme(appearance.mode.colorScheme)
-            .registryTheme(.finance(appearance: appearance, styleDebug: styleDebug))
+            .broTheme(.finance(appearance: appearance, styleDebug: styleDebug))
             .tint(appearance.resolvedAccent(styleDebug: styleDebug))
         }
     }
@@ -60,7 +60,7 @@ struct FinanceApp: App {
                 Text(error.localizedDescription)
             } actions: {
                 Button("Try again") { launch = Result { try AppModel.open() } }
-                    .buttonStyle(.registry)
+                    .buttonStyle(.bro)
             }
             .padding()
         }

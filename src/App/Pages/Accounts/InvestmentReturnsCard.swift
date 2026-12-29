@@ -281,7 +281,7 @@ struct InvestmentReturnsCard: View {
             Label("Update Value", systemImage: "chart.line.uptrend.xyaxis")
                 .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.registry)
+        .buttonStyle(.bro)
         .accessibilityIdentifier("investment.updateValue")
     }
 

@@ -41,12 +41,7 @@ struct CategoryManagerView: View {
                                 .foregroundStyle(group.isDisabled ? .secondary : .primary)
                             Spacer()
                             if group.isDisabled {
-                                Text("Hidden")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2)
-                                    .background(Color.secondary.opacity(0.14), in: Capsule())
+                                BroStatusPill("Hidden", tint: BroColor.statusNeutral)
                             } else {
                                 Text(String(group.enabledSubcategories.count))
                                     .font(.subheadline)
@@ -148,12 +143,7 @@ private struct CategoryDetail: View {
                                     .foregroundStyle(isChildDisabled ? .secondary : .primary)
                                 Spacer()
                                 if isChildDisabled {
-                                    Text("Hidden")
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(.secondary)
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 2)
-                                        .background(Color.secondary.opacity(0.14), in: Capsule())
+                                    BroStatusPill("Hidden", tint: BroColor.statusNeutral)
                                 }
                                 Image(systemName: "pencil")
                                     .foregroundStyle(.secondary)
@@ -296,6 +286,7 @@ private struct CategoryNameEditor: View {
                             dismiss()
                         } catch { errorMessage = error.localizedDescription }
                     }
+                    .broConfirmToolbarStyle()
                     .accessibilityIdentifier("categories.save")
                 }
             }
