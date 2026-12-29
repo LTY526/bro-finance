@@ -296,11 +296,13 @@ enum BroColor {
     static let statusPositiveUIColor: UIColor = BroPalette.dynamic(light: 0x166534, dark: 0x4ADE80)
     static let statusWarningUIColor: UIColor = BroPalette.dynamic(light: 0x92400E, dark: 0xFBBF24)
     static let statusNegativeUIColor: UIColor = BroPalette.dynamic(light: 0xB91C1C, dark: 0xFCA5A5)
+    static let statusNeutralUIColor: UIColor = BroPalette.dynamic(light: 0x4B5563, dark: 0xCBD5E1)
     static let onNegativeUIColor: UIColor = BroPalette.dynamic(light: 0xFFFFFF, dark: 0x111316)
 
     static var statusPositive: Color { Color(uiColor: statusPositiveUIColor) }
     static var statusWarning: Color { Color(uiColor: statusWarningUIColor) }
     static var statusNegative: Color { Color(uiColor: statusNegativeUIColor) }
+    static var statusNeutral: Color { Color(uiColor: statusNeutralUIColor) }
     static var onNegative: Color { Color(uiColor: onNegativeUIColor) }
 
     static var border: Color { Color.primary.opacity(BroOpacity.border) }
@@ -311,7 +313,127 @@ enum BroColor {
         tint.opacity(colorScheme == .dark ? BroOpacity.statusPillDark : BroOpacity.statusPillLight)
     }
 
+    /// Resolves a WCAG 2.1 AA-safe (`>= 4.6:1`) foreground color for `BroStatusPill`
+    /// text drawn over `statusPillFill(for: tint)` composited against both `palette.paper`
+    /// and `palette.card`. Preserves `tint` unchanged whenever it already meets the target.
+    static func statusPillForeground(
+        for tint: Color,
+        colorScheme: ColorScheme,
+        palette: BroPalette
+    ) -> Color {
+        let style: UIUserInterfaceStyle = colorScheme == .dark ? .dark : .light
+        let traits = UITraitCollection(userInterfaceStyle: style)
+        let alpha = colorScheme == .dark ? BroOpacity.statusPillDark : BroOpacity.statusPillLight
+
+        let paperRGB = resolvedSRGB(palette.paperUIColor, traits: traits)
+        let cardRGB = resolvedSRGB(palette.cardUIColor, traits: traits)
+        let rawTint = resolvedSRGBWithAlpha(UIColor(tint), traits: traits)
+        let tintOnPaper = composite(fg: rawTint.rgb, alpha: rawTint.alpha, over: paperRGB)
+        let tintOnCard = composite(fg: rawTint.rgb, alpha: rawTint.alpha, over: cardRGB)
+
+        let fillOnPaper = composite(fg: tintOnPaper, alpha: alpha, over: paperRGB)
+        let fillOnCard = composite(fg: tintOnCard, alpha: alpha, over: cardRGB)
+
+        let minInitialRatio = min(
+            contrastRatio(tintOnPaper, fillOnPaper),
+            contrastRatio(tintOnCard, fillOnCard)
+        )
+        let targetRatio = 4.6
+        if minInitialRatio >= targetRatio {
+            return tint
+        }
+
+        let anchor: (r: Double, g: Double, b: Double) = colorScheme == .dark ? (1, 1, 1) : (0, 0, 0)
+        var low = 0.0
+        var high = 1.0
+        var best = anchor
+        for _ in 0..<14 {
+            let mid = (low + high) / 2.0
+            let candidate = (
+                r: tintOnPaper.r + (anchor.r - tintOnPaper.r) * mid,
+                g: tintOnPaper.g + (anchor.g - tintOnPaper.g) * mid,
+                b: tintOnPaper.b + (anchor.b - tintOnPaper.b) * mid
+            )
+            let ratio = min(
+                contrastRatio(candidate, fillOnPaper),
+                contrastRatio(candidate, fillOnCard)
+            )
+            if ratio >= targetRatio {
+                best = candidate
+                high = mid
+            } else {
+                low = mid
+            }
+        }
+        return Color(red: best.r, green: best.g, blue: best.b)
+    }
+
     static func glassTint(_ color: Color) -> Color {
         color.opacity(BroOpacity.glassTint)
+    }
+
+    // MARK: - WCAG 2.1 Contrast Helpers
+
+    private static func resolvedSRGB(
+        _ uiColor: UIColor,
+        traits: UITraitCollection
+    ) -> (r: Double, g: Double, b: Double) {
+        let resolved = resolvedSRGBWithAlpha(uiColor, traits: traits)
+        return resolved.rgb
+    }
+
+    private static func resolvedSRGBWithAlpha(
+        _ uiColor: UIColor,
+        traits: UITraitCollection
+    ) -> (rgb: (r: Double, g: Double, b: Double), alpha: Double) {
+        let resolved = uiColor.resolvedColor(with: traits)
+        var r: CGFloat = 0
+        var g: CGFloat = 0
+        var b: CGFloat = 0
+        var a: CGFloat = 0
+        if resolved.getRed(&r, green: &g, blue: &b, alpha: &a) {
+            return (
+                (
+                    min(max(Double(r), 0), 1),
+                    min(max(Double(g), 0), 1),
+                    min(max(Double(b), 0), 1)
+                ),
+                min(max(Double(a), 0), 1)
+            )
+        }
+        var white: CGFloat = 0
+        if resolved.getWhite(&white, alpha: &a) {
+            let w = min(max(Double(white), 0), 1)
+            return ((w, w, w), min(max(Double(a), 0), 1))
+        }
+        return ((0, 0, 0), 1)
+    }
+
+    private static func composite(
+        fg: (r: Double, g: Double, b: Double),
+        alpha: Double,
+        over bg: (r: Double, g: Double, b: Double)
+    ) -> (r: Double, g: Double, b: Double) {
+        (
+            r: fg.r * alpha + bg.r * (1.0 - alpha),
+            g: fg.g * alpha + bg.g * (1.0 - alpha),
+            b: fg.b * alpha + bg.b * (1.0 - alpha)
+        )
+    }
+
+    private static func relativeLuminance(_ rgb: (r: Double, g: Double, b: Double)) -> Double {
+        func linearize(_ channel: Double) -> Double {
+            channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linearize(rgb.r) + 0.7152 * linearize(rgb.g) + 0.0722 * linearize(rgb.b)
+    }
+
+    private static func contrastRatio(
+        _ a: (r: Double, g: Double, b: Double),
+        _ b: (r: Double, g: Double, b: Double)
+    ) -> Double {
+        let l1 = relativeLuminance(a)
+        let l2 = relativeLuminance(b)
+        return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
     }
 }

@@ -10,7 +10,7 @@ struct DueQueueBanner: View {
     @State private var expanded = false
 
     var body: some View {
-        let accent: Color = items.first?.status == .overdue ? .red : .financeAccent
+        let accent: Color = items.first?.status == .overdue ? BroColor.statusNegative : .financeAccent
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text("Due now")

@@ -4,11 +4,17 @@ import SwiftUI
 struct GoalMovementRow: View {
     @Environment(PrivacyLock.self) private var privacy
     @Environment(\.broTheme) private var theme
+    @Environment(\.broListDensity) private var density
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .body) private var diameter: CGFloat = 40
+    @ScaledMetric(relativeTo: .body) private var roomyDiameter: CGFloat = 40
+    @ScaledMetric(relativeTo: .body) private var compactDiameter: CGFloat = 36
 
     let movement: GoalMovement
     var showDate: Bool = true
+
+    private var diameter: CGFloat {
+        density == .roomy ? roomyDiameter : compactDiameter
+    }
 
     private var accentColor: Color {
         SavingsGoalPalette.color(for: movement.goalColorName)
@@ -29,8 +35,8 @@ struct GoalMovementRow: View {
     var body: some View {
         Group {
             if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: theme.metrics.standardSpacing) {
-                    HStack(spacing: theme.metrics.standardSpacing) {
+                VStack(alignment: .leading, spacing: density.iconToTextGap) {
+                    HStack(alignment: .top, spacing: density.iconToTextGap) {
                         movementIcon
                         movementLabels
                     }
@@ -38,7 +44,7 @@ struct GoalMovementRow: View {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             } else {
-                HStack(spacing: theme.metrics.standardSpacing) {
+                HStack(spacing: density.iconToTextGap) {
                     movementIcon
                     movementLabels
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -77,15 +83,26 @@ struct GoalMovementRow: View {
         VStack(alignment: .leading, spacing: theme.metrics.compactSpacing / 2) {
             Text(movement.routeTitle)
                 .font(.body.weight(.medium))
-                .lineLimit(1)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 .truncationMode(.tail)
-            HStack(spacing: 6) {
-                BroStatusPill("Pot", tint: accentColor)
-                Text(subtitleDetail)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) {
+                    BroStatusPill("Pot", tint: accentColor)
+                    Text(subtitleDetail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                HStack(spacing: 6) {
+                    BroStatusPill("Pot", tint: accentColor)
+                    Text(subtitleDetail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
             }
         }
     }

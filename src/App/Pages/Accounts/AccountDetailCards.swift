@@ -29,7 +29,7 @@ struct AccountGroupOrderSheet: View {
                             Spacer()
                             let count = model.ledger.activeAccounts.count { $0.kind == kind }
                             if count > 0 {
-                                BroStatusPill("\(count)", tint: .secondary)
+                                BroStatusPill("\(count)", tint: BroColor.statusNeutral)
                             }
                         }
                     }

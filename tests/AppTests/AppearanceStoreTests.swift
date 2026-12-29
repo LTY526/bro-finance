@@ -300,6 +300,73 @@ private func expectColor(_ color: Color, matchesLight lightHex: UInt32, dark dar
     #expect(BroListDensity.compact.dividerInset == 61)
 }
 
+private func srgbLuminance(_ rgba: RGBA) -> Double {
+    func lin(_ c: CGFloat) -> Double {
+        let v = Double(c)
+        return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * lin(rgba.r) + 0.7152 * lin(rgba.g) + 0.0722 * lin(rgba.b)
+}
+
+private func wcagContrast(_ a: RGBA, _ b: RGBA) -> Double {
+    let l1 = srgbLuminance(a)
+    let l2 = srgbLuminance(b)
+    return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+}
+
+private func alphaComposite(_ fg: RGBA, alpha: CGFloat, over bg: RGBA) -> RGBA {
+    RGBA(
+        r: fg.r * alpha + bg.r * (1 - alpha),
+        g: fg.g * alpha + bg.g * (1 - alpha),
+        b: fg.b * alpha + bg.b * (1 - alpha),
+        a: 1
+    )
+}
+
+@Test @MainActor func broStatusPillForegroundMeetsWCAGAAAcrossAllPresetsAndTints() {
+    let schemes: [(ColorScheme, UIUserInterfaceStyle, CGFloat)] = [
+        (.light, .light, CGFloat(BroOpacity.statusPillLight)),
+        (.dark, .dark, CGFloat(BroOpacity.statusPillDark))
+    ]
+
+    for preset in BroPreset.allCases {
+        let palette = preset.palette
+        let tints: [Color] = [
+            palette.accent,
+            BroColor.statusPositive,
+            BroColor.statusWarning,
+            BroColor.statusNegative,
+            BroColor.statusNeutral,
+            .teal,
+            .red,
+            .secondary
+        ]
+
+        for (scheme, uiStyle, pillAlpha) in schemes {
+            let paper = resolvedRGBA(palette.paper, style: uiStyle)
+            let card = resolvedRGBA(palette.card, style: uiStyle)
+
+            for tint in tints {
+                let rawTint = resolvedRGBA(tint, style: uiStyle)
+                let tintOnPaper = alphaComposite(rawTint, alpha: rawTint.a, over: paper)
+                let tintOnCard = alphaComposite(rawTint, alpha: rawTint.a, over: card)
+                let fillOnPaper = alphaComposite(tintOnPaper, alpha: pillAlpha, over: paper)
+                let fillOnCard = alphaComposite(tintOnCard, alpha: pillAlpha, over: card)
+
+                let fgColor = BroColor.statusPillForeground(for: tint, colorScheme: scheme, palette: palette)
+                let rawFg = resolvedRGBA(fgColor, style: uiStyle)
+                let fgOnPaper = alphaComposite(rawFg, alpha: rawFg.a, over: fillOnPaper)
+                let fgOnCard = alphaComposite(rawFg, alpha: rawFg.a, over: fillOnCard)
+
+                let ratioPaper = wcagContrast(fgOnPaper, fillOnPaper)
+                let ratioCard = wcagContrast(fgOnCard, fillOnCard)
+                #expect(ratioPaper >= 4.5, "WCAG AA failed on paper for \(preset.rawValue) \(scheme): \(ratioPaper)")
+                #expect(ratioCard >= 4.5, "WCAG AA failed on card for \(preset.rawValue) \(scheme): \(ratioCard)")
+            }
+        }
+    }
+}
+
 @Test @MainActor func appearanceCoordinatesCleanlyWithStyleDebugStore() {
     let (appearanceDefaults, appearanceSuite) = makeIsolatedDefaults()
     let (debugDefaults, debugSuite) = makeIsolatedDefaults()

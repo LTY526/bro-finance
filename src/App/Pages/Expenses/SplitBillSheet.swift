@@ -286,7 +286,7 @@ struct SplitBillSheet: View {
                 HStack(spacing: 6) {
                     Text("You")
                         .font(.body.weight(.semibold))
-                    BroStatusPill("Your share", tint: .secondary)
+                    BroStatusPill("Your share", tint: BroColor.statusNeutral)
                 }
                 Text("Paid bill")
                     .font(.caption)

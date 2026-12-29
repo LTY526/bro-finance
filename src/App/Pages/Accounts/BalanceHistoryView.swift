@@ -354,7 +354,7 @@ private struct HistoryChartCard: View {
                     .lineLimit(1)
                     .accessibilityIdentifier("history.periodLabel")
                 Spacer(minLength: 8)
-                BroStatusPill(selectedMetric.title, tint: .secondary)
+                BroStatusPill(selectedMetric.title, tint: BroColor.statusNeutral)
             }
 
             HStack(alignment: .firstTextBaseline, spacing: 10) {

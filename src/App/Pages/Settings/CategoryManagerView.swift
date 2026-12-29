@@ -41,7 +41,7 @@ struct CategoryManagerView: View {
                                 .foregroundStyle(group.isDisabled ? .secondary : .primary)
                             Spacer()
                             if group.isDisabled {
-                                BroStatusPill("Hidden", tint: .secondary)
+                                BroStatusPill("Hidden", tint: BroColor.statusNeutral)
                             } else {
                                 Text(String(group.enabledSubcategories.count))
                                     .font(.subheadline)
@@ -143,7 +143,7 @@ private struct CategoryDetail: View {
                                     .foregroundStyle(isChildDisabled ? .secondary : .primary)
                                 Spacer()
                                 if isChildDisabled {
-                                    BroStatusPill("Hidden", tint: .secondary)
+                                    BroStatusPill("Hidden", tint: BroColor.statusNeutral)
                                 }
                                 Image(systemName: "pencil")
                                     .foregroundStyle(.secondary)

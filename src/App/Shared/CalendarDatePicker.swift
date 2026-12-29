@@ -130,7 +130,7 @@ struct MoneyManagerCalendarView: View {
                         .foregroundStyle(Color.financeAccent)
                 }
                 .padding(.horizontal, 4)
-                .frame(minHeight: 38)
+                .frame(minHeight: BroLayoutMetrics.minimumHitSize)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -295,7 +295,8 @@ struct MoneyManagerCalendarView: View {
                             .foregroundStyle(Color.financeAccent)
                     }
                     .padding(.horizontal, 6)
-                    .frame(height: 32)
+                    .frame(minHeight: BroLayoutMetrics.minimumHitSize)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
 
@@ -317,12 +318,14 @@ struct MoneyManagerCalendarView: View {
                         .padding(.horizontal, 10)
                         .frame(height: 28)
                         .background(Color.financeAccent.opacity(0.12), in: Capsule())
+                        .frame(minHeight: BroLayoutMetrics.minimumHitSize)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(!canJumpThisMonth)
                 .accessibilityIdentifier("calendarPicker.thisMonth")
 
-                HStack(spacing: 6) {
+                HStack(spacing: 2) {
                     Button {
                         TrayHaptics.shared.selection()
                         pickerYear = max(minYear, pickerYear - 1)
@@ -330,8 +333,10 @@ struct MoneyManagerCalendarView: View {
                         Image(systemName: "chevron.left")
                             .font(.caption.weight(.bold))
                             .foregroundStyle(pickerYear > minYear ? Color.financeAccent : Color.secondary.opacity(0.3))
-                            .frame(width: 30, height: 30)
+                            .frame(width: 32, height: 32)
                             .background(Color.financePaper, in: Circle())
+                            .frame(minWidth: BroLayoutMetrics.minimumHitSize, minHeight: BroLayoutMetrics.minimumHitSize)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .disabled(pickerYear <= minYear)
@@ -345,8 +350,10 @@ struct MoneyManagerCalendarView: View {
                         Image(systemName: "chevron.right")
                             .font(.caption.weight(.bold))
                             .foregroundStyle(pickerYear < maxYear ? Color.financeAccent : Color.secondary.opacity(0.3))
-                            .frame(width: 30, height: 30)
+                            .frame(width: 32, height: 32)
                             .background(Color.financePaper, in: Circle())
+                            .frame(minWidth: BroLayoutMetrics.minimumHitSize, minHeight: BroLayoutMetrics.minimumHitSize)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .disabled(pickerYear >= maxYear)
@@ -543,7 +550,7 @@ struct CalendarDatePickerRow: View {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Today") {
                             TrayHaptics.shared.selection()
-                            selection = .now
+                            selection = todayPreservingTime(from: selection)
                             showingPicker = false
                         }
                         .disabled(!isTodaySelectable)
@@ -571,6 +578,20 @@ struct CalendarDatePickerRow: View {
         if let minDate, today < cal.startOfDay(for: minDate) { return false }
         if let maxDate, today > cal.startOfDay(for: maxDate) { return false }
         return true
+    }
+
+    private func todayPreservingTime(from existing: Date) -> Date {
+        let cal = Calendar.current
+        let timeComps = cal.dateComponents([.hour, .minute, .second], from: existing)
+        let dayComps = cal.dateComponents([.year, .month, .day], from: .now)
+        var merged = DateComponents()
+        merged.year = dayComps.year
+        merged.month = dayComps.month
+        merged.day = dayComps.day
+        merged.hour = timeComps.hour
+        merged.minute = timeComps.minute
+        merged.second = timeComps.second
+        return cal.date(from: merged) ?? .now
     }
 }
 

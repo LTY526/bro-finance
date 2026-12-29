@@ -193,7 +193,7 @@ struct ShortcutsCatalogView: View {
 
                         Spacer(minLength: 4)
 
-                        BroStatusPill(action.modeBadge, tint: .secondary)
+                        BroStatusPill(action.modeBadge, tint: BroColor.statusNeutral)
                     }
 
                     Text(action.summary)

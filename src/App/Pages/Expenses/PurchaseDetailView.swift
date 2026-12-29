@@ -465,7 +465,7 @@ struct PurchaseDetailView: View {
             editing = true
         } label: {
             HStack(spacing: 8) {
-                BroStatusPill("Uncategorized", systemImage: "questionmark.circle", tint: .secondary)
+                BroStatusPill("Uncategorized", systemImage: "questionmark.circle", tint: BroColor.statusNeutral)
                 Spacer()
                 Text("Choose category")
                     .font(.subheadline.weight(.semibold))
@@ -526,7 +526,7 @@ struct PurchaseDetailView: View {
             Text("You")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.primary)
-            BroStatusPill("Your share", tint: .secondary)
+            BroStatusPill("Your share", tint: BroColor.statusNeutral)
             Spacer(minLength: 8)
             privacy.amountText(MoneyInput.symbolDisplay(purchase.personalShare, currency: currency))
                 .font(.body.weight(.semibold).monospacedDigit())
@@ -775,7 +775,7 @@ struct PurchaseDetailView: View {
             BroStatusPill("Paid \(privacy.mask("+" + overpaidDisplay))", systemImage: "checkmark")
                 .accessibilityLabel("Paid in full, \(privacy.accessibilityAmount(overpaidDisplay)) extra")
         } else if remaining == 0 && share.isSettled && repaid < share.amount {
-            BroStatusPill("Settled", systemImage: "checkmark", tint: .teal)
+            BroStatusPill("Settled", systemImage: "checkmark", tint: BroColor.statusPositive)
                 .accessibilityLabel("Settled")
         } else if remaining == 0 {
             BroStatusPill("Paid", systemImage: "checkmark")

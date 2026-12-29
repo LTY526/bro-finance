@@ -139,6 +139,35 @@ struct BroTableRowDivider: View {
     }
 }
 
+/// Applies `BroTableSection` + `BroListDensity` geometry (padding, hairline separator inset,
+/// and card surface) to native SwiftUI `List` rows on screens that require `List` for
+/// `.swipeActions` or `.onMove`.
+struct BroTableListRowModifier: ViewModifier {
+    let density: BroListDensity
+
+    func body(content: Content) -> some View {
+        content
+            .listRowInsets(
+                EdgeInsets(
+                    top: density.verticalPadding,
+                    leading: density.horizontalPadding,
+                    bottom: density.verticalPadding,
+                    trailing: density.horizontalPadding
+                )
+            )
+            .alignmentGuide(.listRowSeparatorLeading) { _ in
+                density.dividerInset - density.horizontalPadding
+            }
+            .listRowBackground(BroColor.card)
+    }
+}
+
+extension View {
+    func broTableListRow(density: BroListDensity) -> some View {
+        modifier(BroTableListRowModifier(density: density))
+    }
+}
+
 // MARK: - Card Container & Inset Sub-Card
 
 struct BroCardContainer<Content: View>: View {
@@ -372,6 +401,16 @@ struct BroFilterChipLabel: View {
 }
 
 /// Interactive Liquid Glass selectable chip (`D11` Decision 4B) with a guaranteed 44pt hit target.
+// MARK: - Interactive Selector Chips & Read-Only Status Pills
+
+/// Canonical interactive Liquid Glass filter/option chip (`D11` Decision 4B).
+///
+/// Selector grammar across Bro apps:
+/// - 2–3 mutually exclusive view/mode switches use native iOS 26 `.pickerStyle(.segmented)`.
+/// - Multi-option filter strips, currency strips, date quick-picks, and optional toggle chips
+///   use `BroFilterChip` (`.glassProminent` @ `0.92` tint when active, `.glass` when idle,
+///   `.controlSize(.regular)`, `>= 44pt` hit target).
+/// - Non-interactive status labels use `BroStatusPill` (soft-tinted WCAG 2.1 AA capsule).
 struct BroFilterChip: View {
     let title: String
     let systemImage: String?
@@ -486,7 +525,11 @@ struct BroStatusPill: View {
             : BroColor.statusPillFill(for: resolvedTint, colorScheme: colorScheme)
         let foreground: Color = filled
             ? (filledForeground ?? BroColor.onAccent)
-            : resolvedTint
+            : BroColor.statusPillForeground(
+                for: resolvedTint,
+                colorScheme: colorScheme,
+                palette: BroActivePalette.shared.palette
+            )
 
         HStack(spacing: BroSpacing.xs) {
             if let systemImage {

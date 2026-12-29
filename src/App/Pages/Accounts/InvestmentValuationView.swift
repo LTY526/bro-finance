@@ -524,7 +524,7 @@ struct InvestmentValuationView: View {
                 } label: {
                     Image(systemName: "chevron.left")
                         .font(.subheadline.weight(.semibold))
-                        .frame(minWidth: 36, minHeight: 34)
+                        .frame(minWidth: BroLayoutMetrics.minimumHitSize, minHeight: BroLayoutMetrics.minimumHitSize)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -538,7 +538,7 @@ struct InvestmentValuationView: View {
                 } label: {
                     Image(systemName: "chevron.right")
                         .font(.subheadline.weight(.semibold))
-                        .frame(minWidth: 36, minHeight: 34)
+                        .frame(minWidth: BroLayoutMetrics.minimumHitSize, minHeight: BroLayoutMetrics.minimumHitSize)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -546,8 +546,7 @@ struct InvestmentValuationView: View {
                 .disabled(nextDisabled)
                 .accessibilityLabel("Next field")
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
+            .padding(.horizontal, 4)
             .glassEffect(.regular.interactive(), in: .capsule)
 
             Spacer()
@@ -560,7 +559,7 @@ struct InvestmentValuationView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.financeAccent)
                     .padding(.horizontal, 16)
-                    .frame(minHeight: 40)
+                    .frame(minHeight: BroLayoutMetrics.minimumHitSize)
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)

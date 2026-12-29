@@ -121,7 +121,7 @@ struct SavingsGoalsSection: View {
                         .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 4)
-                .frame(minHeight: 36)
+                .frame(minHeight: BroLayoutMetrics.minimumHitSize)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

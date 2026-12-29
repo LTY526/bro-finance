@@ -37,6 +37,7 @@ struct AuditLogView: View {
     @Environment(AppModel.self) private var model
     @Environment(PrivacyLock.self) private var privacy
     @Environment(\.broTheme) private var theme
+    @Environment(\.broListDensity) private var listDensity
 
     @State private var filter: FilterKind = .all
     @State private var query = ""
@@ -58,8 +59,8 @@ struct AuditLogView: View {
     }
 
     var body: some View {
-        List {
-            Section {
+        ScrollView {
+            VStack(alignment: .leading, spacing: BroLayoutMetrics.sectionSpacing) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: BroSpacing.sm) {
                         ForEach(FilterKind.allCases) { item in
@@ -72,43 +73,53 @@ struct AuditLogView: View {
                             .accessibilityIdentifier("auditLog.filter.\(item.rawValue)")
                         }
                     }
+                    .padding(.horizontal, BroLayoutMetrics.screenHorizontalPadding)
                 }
                 .accessibilityIdentifier("auditLog.filter")
-            }
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
 
-            Section {
-                if filteredEntries.isEmpty {
-                    ContentUnavailableView(
-                        entries.isEmpty ? "No audit history yet" : "No matching entries",
-                        systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90",
-                        description: Text(entries.isEmpty
-                            ? "Changes to transactions, accounts, loans, exchange rates and backups will appear here automatically."
-                            : "Try another filter or search term.")
-                    )
-                    .listRowBackground(Color.financeCard)
-                } else {
-                    ForEach(Array(filteredEntries.prefix(visibleLimit).enumerated()), id: \.element.id) { index, entry in
-                        auditRow(entry)
-                            .accessibilityIdentifier("auditLog.entry.\(index)")
-                            .listRowBackground(Color.financeCard)
-                    }
-                    if filteredEntries.count > visibleLimit {
-                        Button("Load older entries") {
-                            visibleLimit += 100
+                BroTableSection(
+                    "Entries (\(filteredEntries.count))",
+                    footer: "Audit entries are append-only and bundled inside ZIP backups. Amounts hide automatically when “Hide balances” is enabled; exported files include unmasked amounts."
+                ) {
+                    if filteredEntries.isEmpty {
+                        ContentUnavailableView(
+                            entries.isEmpty ? "No audit history yet" : "No matching entries",
+                            systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90",
+                            description: Text(entries.isEmpty
+                                ? "Changes to transactions, accounts, loans, exchange rates and backups will appear here automatically."
+                                : "Try another filter or search term.")
+                        )
+                        .padding(.vertical, 24)
+                        .frame(maxWidth: .infinity)
+                    } else {
+                        let visible = Array(filteredEntries.prefix(visibleLimit))
+                        ForEach(Array(visible.enumerated()), id: \.element.id) { index, entry in
+                            if index > 0 {
+                                Divider()
+                                    .padding(.leading, listDensity.horizontalPadding)
+                            }
+                            auditRow(entry)
+                                .padding(.horizontal, listDensity.horizontalPadding)
+                                .padding(.vertical, listDensity.verticalPadding)
+                                .accessibilityIdentifier("auditLog.entry.\(index)")
                         }
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .listRowBackground(Color.financeCard)
+                        if filteredEntries.count > visibleLimit {
+                            Divider()
+                            Button("Load older entries") {
+                                visibleLimit += 100
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.financeAccent)
+                            .frame(maxWidth: .infinity, minHeight: BroLayoutMetrics.minimumHitSize)
+                            .contentShape(Rectangle())
+                        }
                     }
                 }
-            } header: {
-                Text("Entries (\(filteredEntries.count))")
-            } footer: {
-                Text("Audit entries are append-only and bundled inside ZIP backups. Amounts hide automatically when “Hide balances” is enabled; exported files include unmasked amounts.")
+                .padding(.horizontal, BroLayoutMetrics.screenHorizontalPadding)
             }
+            .padding(.top, 8)
+            .padding(.bottom, 24)
         }
-        .scrollContentBackground(.hidden)
         .background(Color.financePaper)
         .tint(Color.financeAccent)
         .navigationTitle("Audit Log")

@@ -408,7 +408,7 @@ private struct ExpenseForm: View {
                 } label: {
                     Image(systemName: "chevron.left")
                         .font(.subheadline.weight(.semibold))
-                        .frame(minWidth: 36, minHeight: 34)
+                        .frame(minWidth: BroLayoutMetrics.minimumHitSize, minHeight: BroLayoutMetrics.minimumHitSize)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -423,7 +423,7 @@ private struct ExpenseForm: View {
                 } label: {
                     Image(systemName: "chevron.right")
                         .font(.subheadline.weight(.semibold))
-                        .frame(minWidth: 36, minHeight: 34)
+                        .frame(minWidth: BroLayoutMetrics.minimumHitSize, minHeight: BroLayoutMetrics.minimumHitSize)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -432,8 +432,7 @@ private struct ExpenseForm: View {
                 .accessibilityLabel("Next field")
                 .accessibilityIdentifier("keyboard.next")
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
+            .padding(.horizontal, 4)
             .glassEffect(.regular.interactive(), in: .capsule)
 
             Spacer()
@@ -447,7 +446,7 @@ private struct ExpenseForm: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.financeAccent)
                     .padding(.horizontal, 16)
-                    .frame(minHeight: 40)
+                    .frame(minHeight: BroLayoutMetrics.minimumHitSize)
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -593,7 +592,7 @@ private struct ExpenseForm: View {
                 }
             } label: {
                 HStack(alignment: .center, spacing: 8) {
-                    BroStatusPill(selectedCurrency, tint: locked ? .secondary : BroColor.accent)
+                    BroStatusPill(selectedCurrency, tint: locked ? BroColor.statusNeutral : BroColor.accent)
 
                     HStack(spacing: 2) {
                         Text("\(prefix)\(calculator.displayText)")

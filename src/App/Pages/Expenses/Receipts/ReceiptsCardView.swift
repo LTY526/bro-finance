@@ -167,7 +167,7 @@ struct ReceiptsCardView: View {
             }
             addMenu
         }
-        .frame(minHeight: 36)
+        .frame(minHeight: BroLayoutMetrics.minimumHitSize)
     }
 
     private var compactChipMenu: some View {

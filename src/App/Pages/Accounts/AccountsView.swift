@@ -149,6 +149,7 @@ struct AccountsView: View {
         Section {
             ForEach(group.items) { item in
                 compactAccountRow(item)
+                    .broTableListRow(density: listDensity)
             }
             .onMove { source, destination in
                 moveAccounts(in: group.kind, from: source, to: destination, summary: summary)
@@ -156,14 +157,15 @@ struct AccountsView: View {
         } header: {
             groupHeader(group: group)
         }
-        .listRowBackground(Color.financeCard)
     }
 
     private func investmentsSection(group: AccountGroupSection, summary: AccountSummary, portfolio: InvestmentsPortfolioSummary) -> some View {
         Section {
             portfolioSummaryRow(portfolio)
+                .listRowBackground(Color.financeCard)
             ForEach(group.items) { item in
                 investmentAccountRow(item, investmentSummary: portfolio.accountSummaries[item.id])
+                    .broTableListRow(density: listDensity)
             }
             .onMove { source, destination in
                 moveAccounts(in: .investment, from: source, to: destination, summary: summary)
@@ -171,7 +173,6 @@ struct AccountsView: View {
         } header: {
             groupHeader(group: group)
         }
-        .listRowBackground(Color.financeCard)
     }
 
     private func groupHeader(group: AccountGroupSection) -> some View {
@@ -192,12 +193,14 @@ struct AccountsView: View {
     }
 
     private func archivedSection(summary: AccountSummary) -> some View {
-        Section("Archived") {
+        Section {
             ForEach(summary.archivedBalances) { item in
                 accountRow(item)
+                    .broTableListRow(density: listDensity)
             }
+        } header: {
+            BroSectionHeader("Archived")
         }
-        .listRowBackground(Color.financeCard)
     }
 
     // MARK: - Rows & Metrics
@@ -222,7 +225,7 @@ struct AccountsView: View {
                         .minimumScaleFactor(0.7)
                 }
                 Spacer(minLength: 8)
-                BroStatusPill(portfolio.baseCurrencyCode, tint: .secondary)
+                BroStatusPill(portfolio.baseCurrencyCode, tint: BroColor.statusNeutral)
             }
 
             Divider()
@@ -637,6 +640,7 @@ private struct AccountHistoryView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.calendar) private var calendar
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.broListDensity) private var listDensity
     @State private var search = ""
     @State private var editing = false
     @State private var showingBalanceHistory = false
@@ -1067,6 +1071,7 @@ private struct AccountHistoryView: View {
                 Section {
                     ForEach(group.items, id: \.element.id) { index, entry in
                         activityRow(entry: entry, index: index)
+                            .broTableListRow(density: listDensity)
                     }
                 } header: {
                     TransactionDateSectionHeader(
@@ -1075,7 +1080,6 @@ private struct AccountHistoryView: View {
                         subtotalTone: subtotal?.tone ?? .neutral
                     )
                 }
-                .listRowBackground(Color.financeCard)
             }
         }
     }

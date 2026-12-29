@@ -714,7 +714,9 @@ private struct FXEditor: View {
                     conversion.setRate(defaultRate)
                     prepareInput()
                 } label: {
-                    Image(systemName: "arrow.clockwise").frame(width: 40, height: 40)
+                    Image(systemName: "arrow.clockwise")
+                        .frame(width: BroLayoutMetrics.minimumHitSize, height: BroLayoutMetrics.minimumHitSize)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Reset rate")
                 .accessibilityIdentifier("fx.rate.reset")
@@ -752,7 +754,7 @@ private struct FXEditor: View {
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .padding(.horizontal, 10)
-            .frame(height: 36)
+            .frame(minHeight: BroLayoutMetrics.minimumHitSize)
             .background(editingRate == rate ? Color.financeAccent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 10))
             .contentShape(Rectangle())
         }
