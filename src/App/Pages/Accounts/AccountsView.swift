@@ -8,6 +8,7 @@ struct AccountsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.calendar) private var calendar
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.broListDensity) private var listDensity
     @State private var adding = false
     @State private var showingGroupReorder = false
     @State private var showingNetWorthHistory = false
@@ -176,15 +177,17 @@ struct AccountsView: View {
     private func groupHeader(group: AccountGroupSection) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(group.kind.pluralTitle)
-                .font(.footnote.weight(.semibold))
+                .font(BroTypography.sectionHeader)
+                .tracking(0.8)
                 .foregroundStyle(.secondary)
                 .textCase(.uppercase)
             Spacer()
             privacy.amountText(model.money(group.subtotalBaseCents))
                 .font(.caption.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.financeAccent)
                 .textCase(nil)
         }
+        .padding(.horizontal, BroLayoutMetrics.headerHorizontalInset)
         .accessibilityElement(children: .combine)
     }
 
@@ -219,12 +222,7 @@ struct AccountsView: View {
                         .minimumScaleFactor(0.7)
                 }
                 Spacer(minLength: 8)
-                Text(portfolio.baseCurrencyCode)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.financePaper, in: Capsule())
+                BroStatusPill(portfolio.baseCurrencyCode, tint: .secondary)
             }
 
             Divider()
@@ -312,11 +310,11 @@ struct AccountsView: View {
         return NavigationLink {
             AccountHistoryView(accountID: item.id)
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: listDensity.iconToTextGap) {
                 Image(systemName: account.kind.icon)
                     .font(.body.weight(.semibold))
                     .foregroundStyle(account.includeInTotals ? Color.financeAccent : .secondary)
-                    .frame(width: 40, height: 40)
+                    .frame(width: listDensity.iconSize, height: listDensity.iconSize)
                     .background((account.includeInTotals ? Color.financeAccent : Color.secondary).opacity(0.12), in: Circle())
                     .accessibilityHidden(true)
 
@@ -445,18 +443,18 @@ struct AccountsView: View {
             AccountHistoryView(accountID: item.id)
         } label: {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 11) {
+                HStack(spacing: listDensity.iconToTextGap) {
                     Image(systemName: account.kind.icon)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.body.weight(.semibold))
                         .foregroundStyle(account.includeInTotals ? Color.financeAccent : .secondary)
-                        .frame(width: 32, height: 32)
+                        .frame(width: listDensity.iconSize, height: listDensity.iconSize)
                         .background((account.includeInTotals ? Color.financeAccent : Color.secondary).opacity(0.12), in: Circle())
                         .accessibilityHidden(true)
 
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(alignment: .firstTextBaseline, spacing: 5) {
                             Text(account.name)
-                                .font(.subheadline.weight(.semibold))
+                                .font(.body.weight(.medium))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
@@ -470,7 +468,7 @@ struct AccountsView: View {
                         }
                         if !metaParts.isEmpty {
                             Text(metaParts.joined(separator: " · "))
-                                .font(.caption)
+                                .font(.footnote)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
@@ -482,7 +480,7 @@ struct AccountsView: View {
 
                     VStack(alignment: .trailing, spacing: 1) {
                         privacy.amountText(amountText)
-                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .font(.body.weight(.semibold).monospacedDigit())
                             .foregroundStyle((item.owed > 0 || item.balance < 0) ? negativeColor : .primary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
@@ -506,7 +504,7 @@ struct AccountsView: View {
                         heldFraction: ccStatus.heldFraction,
                         height: 5
                     )
-                    .padding(.leading, 43)
+                    .padding(.leading, listDensity.iconSize + listDensity.iconToTextGap)
                 }
             }
             .padding(.vertical, 2)
@@ -883,7 +881,7 @@ private struct AccountHistoryView: View {
                 amount: privacy.amountText(entry.amount > 0 ? "+\(formattedAmount)" : formattedAmount),
                 systemImage: "arrow.triangle.2.circlepath"
             )
-            .registryTone(.neutral)
+            .broTone(.neutral)
             .accessibilityIdentifier("account.entry.\(index)")
         } else if let purchaseID = entry.purchaseID {
             let formattedAmount = MoneyInput.display(entry.amount, currency: entry.currencyCode)
@@ -896,7 +894,7 @@ private struct AccountHistoryView: View {
                     amount: privacy.amountText(entry.amount > 0 ? "+\(formattedAmount)" : formattedAmount),
                     systemImage: entry.amount > 0 ? "arrow.down.left" : CategoryCatalog.icon(for: entry.category, in: model.ledger, kind: .expense)
                 )
-                .registryTone(entry.amount > 0 ? .positive : .negative)
+                .broTone(entry.amount > 0 ? .positive : .negative)
             }
             .accessibilityIdentifier("account.entry.\(index)")
         }

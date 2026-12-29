@@ -183,12 +183,7 @@ struct SavingsGoalDetailView: View {
     }
 
     private func statusBadge(_ text: String, color: Color) -> some View {
-        Text(text)
-            .font(.caption.weight(.bold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(color.opacity(0.14), in: Capsule())
+        BroStatusPill(text, tint: color)
     }
 
     private func actionsSection(goal: SavingsGoal) -> some View {
@@ -200,7 +195,7 @@ struct SavingsGoalDetailView: View {
                     Label("Top up", systemImage: "plus")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.registry)
+                .buttonStyle(.bro)
                 .accessibilityIdentifier("goal.detail.topUp")
 
                 Button {
@@ -209,7 +204,7 @@ struct SavingsGoalDetailView: View {
                     Label("Withdraw", systemImage: "minus")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.registryOutline)
+                .buttonStyle(.broOutline)
                 .disabled(goal.savedCents == 0)
                 .accessibilityIdentifier("goal.detail.withdraw")
             }

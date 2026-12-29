@@ -52,7 +52,10 @@ struct SavingsGoalsSection: View {
         HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Savings Goals")
-                    .font(.title3.bold())
+                    .font(BroTypography.sectionHeader)
+                    .tracking(0.8)
+                    .textCase(.uppercase)
+                    .foregroundStyle(.secondary)
                     .accessibilityAddTraits(.isHeader)
                 if hasActive && totalReserved > 0 {
                     Text("\(privacy.amountText(model.money(totalReserved))) reserved")
@@ -71,15 +74,13 @@ struct SavingsGoalsSection: View {
                     Image(systemName: "plus")
                 }
                 .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(Color.financeAccent.opacity(0.1), in: Capsule())
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
             }
+            .buttonStyle(.glass)
+            .controlSize(.regular)
             .accessibilityLabel("Add savings goal")
             .accessibilityIdentifier("insights.addGoal")
         }
+        .padding(.horizontal, BroLayoutMetrics.headerHorizontalInset)
     }
 
     private var emptyCard: some View {
@@ -100,7 +101,7 @@ struct SavingsGoalsSection: View {
             Spacer(minLength: 0)
         }
         .padding(16)
-        .registrySurface()
+        .broSurface()
     }
 
     private func closedArchiveSection(_ closed: [SavingsGoal]) -> some View {
@@ -184,13 +185,7 @@ private struct SavingsGoalPotTile: View {
             }
 
             if goal.isGoalReached {
-                Text("Goal Reached")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(color)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(color.opacity(0.14), in: Capsule())
-                    .fixedSize()
+                BroStatusPill("Goal Reached", tint: color)
             } else {
                 Text("\(pct)%")
                     .font(.caption.weight(.bold).monospacedDigit())
@@ -200,7 +195,7 @@ private struct SavingsGoalPotTile: View {
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 12)
         .padding(.vertical, 14)
-        .registrySurface()
+        .broSurface()
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(goal.name), \(privacy.accessibilityAmount(saved)) of \(privacy.accessibilityAmount(target)), \(pct) percent\(goal.isGoalReached ? ", Goal Reached" : "")")
@@ -245,13 +240,7 @@ private struct ClosedSavingsGoalRow: View {
 
             // Row 2: Non-wrapping status pill + release summary (single line, tail truncation)
             HStack(spacing: 8) {
-                Text(statusText)
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(pillColor)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(pillColor.opacity(0.14), in: Capsule())
-                    .fixedSize()
+                BroStatusPill(statusText, tint: pillColor)
                     .layoutPriority(1)
                 Text(summary)
                     .font(.caption)
@@ -264,7 +253,7 @@ private struct ClosedSavingsGoalRow: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .registrySurface()
+        .broSurface()
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(goal.name), \(statusText), \(privacy.accessibilityAmount(amount)), \(summary)")

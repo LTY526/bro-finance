@@ -532,6 +532,7 @@ struct AccountEditor: View {
                             errorMessage = error.localizedDescription
                         }
                     }
+                    .broConfirmToolbarStyle(enabled: draft.result != nil)
                     .disabled(draft.result == nil)
                     .accessibilityIdentifier("account.save")
                 }

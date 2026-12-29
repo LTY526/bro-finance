@@ -70,6 +70,7 @@ struct SavingsGoalEditorSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
+                        .broConfirmToolbarStyle(enabled: canSave)
                         .disabled(!canSave)
                         .accessibilityIdentifier("goal.editor.save")
                 }

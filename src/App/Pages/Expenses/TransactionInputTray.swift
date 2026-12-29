@@ -29,7 +29,7 @@ final class TrayHaptics {
 }
 
 enum TrayLayout {
-    static let headerHeight: CGFloat = 42
+    static let headerHeight: CGFloat = 52
 }
 
 enum TransactionTrayField: Hashable, Sendable {
@@ -72,7 +72,7 @@ struct TransactionInputTray: View {
     @Environment(AppModel.self) private var model
     @Environment(StyleDebugStore.self) private var styleDebug
     @Environment(\.calendar) private var calendar
-    @Environment(\.registryTheme) private var theme
+    @Environment(\.broTheme) private var theme
 
     let activeField: TransactionTrayField
     @Binding var purchase: Purchase
@@ -130,22 +130,23 @@ struct TransactionInputTray: View {
             )
 
             trayBody
-                .frame(height: styleDebug.trayHeight)
+                .frame(height: activeField == .date ? max(styleDebug.trayHeight, 344) : styleDebug.trayHeight)
+                .clipped()
         }
         .background {
             let sheetShape = UnevenRoundedRectangle(
-                topLeadingRadius: 24,
+                topLeadingRadius: BroRadius.card,
                 bottomLeadingRadius: 0,
                 bottomTrailingRadius: 0,
-                topTrailingRadius: 24,
+                topTrailingRadius: BroRadius.card,
                 style: .continuous
             )
             sheetShape
                 .fill(Color.financeCard)
-                .shadow(color: .black.opacity(0.14), radius: 18, y: -4)
+                .shadow(color: .black.opacity(0.08), radius: 10, y: -3)
                 .overlay(alignment: .top) {
                     sheetShape
-                        .stroke(Color.primary.opacity(0.08), lineWidth: 0.75)
+                        .stroke(BroColor.border, lineWidth: 1)
                         .ignoresSafeArea(edges: .bottom)
                 }
                 .ignoresSafeArea(edges: .bottom)
@@ -227,24 +228,19 @@ struct TransactionInputTray: View {
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(codes, id: \.self) { code in
-                    let selected = code == selectedCurrency
-                    Button {
+                    BroFilterChip(
+                        title: code,
+                        isSelected: code == selectedCurrency
+                    ) {
                         TrayHaptics.shared.selection()
                         onCurrency(code)
-                    } label: {
-                        Text(code).font(.subheadline.bold())
-                            .foregroundStyle(selected ? theme.onAccent : Color.primary)
-                            .padding(.horizontal, 12).frame(height: 32)
-                            .background(selected ? Color.financeAccent : Color.financePaper, in: Capsule())
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityIdentifier("fx.currency.\(code)")
                 }
             }
             .padding(.horizontal, 10)
         }
-        .padding(.top, 6)
+        .padding(.top, 2)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -272,39 +268,32 @@ struct TransactionInputTray: View {
                         onSelectAccount(account.id)
                     } label: {
                         VStack(spacing: 6) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(selected ? Color.financeAccent : Color.financeCard)
-                                    .frame(width: 30, height: 30)
-                                Image(systemName: account.kind.icon)
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(selected ? theme.onAccent : Color.secondary)
-                            }
+                            BroIconBadge(
+                                systemName: account.kind.icon,
+                                active: selected,
+                                size: 32,
+                                idleBackground: BroColor.card
+                            )
                             Text(account.name)
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
                         }
-                        .frame(maxWidth: .infinity, minHeight: 68)
+                        .frame(maxWidth: .infinity, minHeight: 74)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 8)
                         .background(
-                            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                .fill(selected ? Color.financeAccent.opacity(0.13) : Color.financePaper)
+                            RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
+                                .fill(selected ? Color.financeAccent.opacity(0.12) : Color.financePaper)
                         )
                         .overlay(
-                            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                .stroke(selected ? Color.financeAccent : Color.clear, lineWidth: 1.5)
+                            RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
+                                .stroke(selected ? Color.financeAccent : BroColor.border, lineWidth: selected ? 1.5 : 1)
                         )
                         .overlay(alignment: .topTrailing) {
                             if let badge {
-                                Text(badge)
-                                    .font(.system(size: 9.5, weight: .bold))
-                                    .foregroundStyle(Color.financeAccent)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(Color.financeAccent.opacity(0.14), in: Capsule())
+                                BroStatusPill(badge)
                                     .padding(5)
                             }
                         }
@@ -320,9 +309,9 @@ struct TransactionInputTray: View {
                 } label: {
                     VStack(spacing: 6) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(Color.financeAccent.opacity(0.14))
-                                .frame(width: 30, height: 30)
+                            Circle()
+                                .fill(Color.financeAccent.opacity(0.13))
+                                .frame(width: 32, height: 32)
                             Image(systemName: "plus")
                                 .font(.footnote.weight(.bold))
                                 .foregroundStyle(Color.financeAccent)
@@ -331,16 +320,16 @@ struct TransactionInputTray: View {
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(Color.financeAccent)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 68)
+                    .frame(maxWidth: .infinity, minHeight: 74)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 8)
                     .background(
-                        RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
                             .fill(Color.clear)
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 15, style: .continuous)
-                            .stroke(Color.financeAccent.opacity(0.32), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                        RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
+                            .stroke(Color.financeAccent.opacity(0.38), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
                     )
                 }
                 .buttonStyle(.plain)
@@ -428,16 +417,14 @@ struct TransactionInputTray: View {
                 onCategoryCommitted()
             }
         } label: {
-            VStack(spacing: 5) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(isSelected ? Color.financeAccent : Color.financeCard)
-                        .frame(width: 30, height: 30)
-                    Image(systemName: group.icon)
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(isSelected ? theme.onAccent : Color.secondary)
-                }
-                HStack(spacing: 2) {
+            VStack(spacing: 6) {
+                BroIconBadge(
+                    systemName: group.icon,
+                    active: isSelected,
+                    size: 32,
+                    idleBackground: BroColor.card
+                )
+                HStack(spacing: 3) {
                     Text(group.name)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.primary)
@@ -450,16 +437,16 @@ struct TransactionInputTray: View {
                     }
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 64)
+            .frame(maxWidth: .infinity, minHeight: 74)
             .padding(.horizontal, 6)
             .padding(.vertical, 6)
             .background(
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .fill(isSelected ? Color.financeAccent.opacity(0.13) : Color.financePaper)
+                RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
+                    .fill(isSelected ? Color.financeAccent.opacity(0.12) : Color.financePaper)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .stroke(isSelected ? Color.financeAccent : Color.clear, lineWidth: 1.5)
+                RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
+                    .stroke(isSelected ? Color.financeAccent : BroColor.border, lineWidth: isSelected ? 1.5 : 1)
             )
         }
         .buttonStyle(.plain)
@@ -488,15 +475,15 @@ struct TransactionInputTray: View {
                         .foregroundStyle(isSelected ? Color.financeAccent : Color.primary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity, minHeight: 38)
+                        .frame(maxWidth: .infinity, minHeight: 40)
                         .padding(.horizontal, 6)
                         .background(
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .fill(isSelected ? Color.financeAccent.opacity(0.15) : Color.financePaper)
+                            RoundedRectangle(cornerRadius: BroRadius.subTile, style: .continuous)
+                                .fill(isSelected ? Color.financeAccent.opacity(0.13) : Color.financeCard)
                         )
                         .overlay(
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .stroke(isSelected ? Color.financeAccent : Color.clear, lineWidth: 1.5)
+                            RoundedRectangle(cornerRadius: BroRadius.subTile, style: .continuous)
+                                .stroke(isSelected ? Color.financeAccent : BroColor.border, lineWidth: isSelected ? 1.5 : 1)
                         )
                 }
                 .buttonStyle(.plain)
@@ -506,12 +493,12 @@ struct TransactionInputTray: View {
         }
         .padding(8)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.financeCard)
+            RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
+                .fill(Color.financePaper)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.financeAccent.opacity(0.28), lineWidth: 1)
+            RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
+                .stroke(BroColor.border, lineWidth: 1)
         )
     }
 
@@ -543,7 +530,7 @@ struct TrayHeaderBar: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(title)
-                .font(.subheadline.weight(.bold))
+                .font(.headline.weight(.bold))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .padding(.leading, 4)
@@ -551,73 +538,65 @@ struct TrayHeaderBar: View {
             if let onEditCategories {
                 Button(action: onEditCategories) {
                     Image(systemName: "pencil")
-                        .font(.footnote.weight(.semibold))
+                        .font(.body.weight(.semibold))
                         .foregroundStyle(.secondary)
-                        .frame(width: 30, height: 30)
-                        .background(Color.financePaper, in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .circle)
                 .accessibilityLabel("Edit categories")
                 .accessibilityIdentifier("tray.category.edit")
             }
 
             if let badgeHint {
-                Text(badgeHint)
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(Color.financeAccent)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.financeAccent.opacity(0.14), in: Capsule())
+                BroStatusPill(badgeHint)
             }
 
             Spacer()
 
             if let onToday {
-                Button {
+                Button("Today") {
                     TrayHaptics.shared.selection()
                     onToday()
-                } label: {
-                    Text("Today")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(Color.financeAccent)
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 30)
-                        .background(Color.financeAccent.opacity(0.14), in: Capsule())
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.glass)
+                .controlSize(.regular)
                 .accessibilityIdentifier(todayIdentifier ?? "\(identifierPrefix).today")
             }
 
-            GlassEffectContainer(spacing: 6) {
-                HStack(spacing: 6) {
-                    HStack(spacing: 2) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    HStack(spacing: 0) {
                         Button {
                             TrayHaptics.shared.selection()
                             onPrevious()
                         } label: {
                             Image(systemName: "chevron.left")
-                                .font(.caption.weight(.bold))
-                                .frame(width: 32, height: 30)
+                                .font(.body.weight(.semibold))
+                                .frame(width: 46, height: 44)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .foregroundStyle(canStepPrevious ? Color.primary : Color.secondary.opacity(0.35))
+                        .foregroundStyle(canStepPrevious ? Color.primary : Color.secondary.opacity(0.32))
                         .disabled(!canStepPrevious)
                         .accessibilityLabel("Previous field")
                         .accessibilityIdentifier("\(identifierPrefix).prev")
+
+                        Divider().frame(height: 20)
 
                         Button {
                             TrayHaptics.shared.selection()
                             onNext()
                         } label: {
                             Image(systemName: "chevron.right")
-                                .font(.caption.weight(.bold))
-                                .frame(width: 32, height: 30)
+                                .font(.body.weight(.semibold))
+                                .frame(width: 46, height: 44)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .foregroundStyle(canStepNext ? Color.primary : Color.secondary.opacity(0.35))
+                        .foregroundStyle(canStepNext ? Color.primary : Color.secondary.opacity(0.32))
                         .disabled(!canStepNext)
                         .accessibilityLabel("Next field")
                         .accessibilityIdentifier("\(identifierPrefix).next")
@@ -630,8 +609,8 @@ struct TrayHeaderBar: View {
                         onClose()
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.caption.weight(.bold))
-                            .frame(width: 30, height: 30)
+                            .font(.body.weight(.semibold))
+                            .frame(width: 44, height: 44)
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
@@ -642,8 +621,8 @@ struct TrayHeaderBar: View {
                 }
             }
         }
-        .padding(.horizontal, 12)
-        .frame(height: TrayLayout.headerHeight)
+        .padding(.horizontal, 14)
+        .frame(minHeight: TrayLayout.headerHeight)
     }
 }
 
@@ -687,16 +666,22 @@ struct CalculatorTrayView: View {
             .frame(height: styleDebug.trayHeight)
         }
         .background {
-            UnevenRoundedRectangle(
-                topLeadingRadius: 24,
+            let sheetShape = UnevenRoundedRectangle(
+                topLeadingRadius: BroRadius.card,
                 bottomLeadingRadius: 0,
                 bottomTrailingRadius: 0,
-                topTrailingRadius: 24,
+                topTrailingRadius: BroRadius.card,
                 style: .continuous
             )
-            .fill(Color.financeCard)
-            .shadow(color: .black.opacity(0.14), radius: 18, y: -4)
-            .ignoresSafeArea(edges: .bottom)
+            sheetShape
+                .fill(Color.financeCard)
+                .shadow(color: .black.opacity(0.08), radius: 10, y: -3)
+                .overlay(alignment: .top) {
+                    sheetShape
+                        .stroke(BroColor.border, lineWidth: 1)
+                        .ignoresSafeArea(edges: .bottom)
+                }
+                .ignoresSafeArea(edges: .bottom)
         }
         .onAppear {
             TrayHaptics.shared.prepare()
@@ -794,7 +779,7 @@ private struct FXEditor: View {
 
 struct CalculatorKeypadView: View {
     @Environment(StyleDebugStore.self) private var styleDebug
-    @Environment(\.registryTheme) private var theme
+    @Environment(\.broTheme) private var theme
     @Environment(\.colorScheme) private var scheme
 
     @Binding var calculator: CalculatorEngine

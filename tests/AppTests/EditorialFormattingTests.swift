@@ -111,27 +111,30 @@ import Testing
     #expect(EditorialDateFormat.dayMonthYear(lateUtc, calendar: klCalendar, locale: locale) == "16 Dec 2026")
 }
 
-@Test func editorialLayoutMetricsConcentricRadiusClampsAcrossCardRadiusRange() {
+@Test func broLayoutMetricsConcentricRadiusClampsAcrossCardRadiusRange() {
     let range = StyleDebugStore.Ranges.cardCornerRadius
     let lower = Int(range.lowerBound)
     let upper = Int(range.upperBound)
 
+    #expect(BroLayoutMetrics.outerCardPadding == 12)
+    #expect(BroLayoutMetrics.headerHorizontalInset == 6)
+
     for radius in lower...upper {
         let cardRadius = CGFloat(radius)
-        let inner = EditorialLayoutMetrics.innerCornerRadius(for: cardRadius)
-        let expected = max(CGFloat(10), cardRadius - EditorialLayoutMetrics.outerCardPadding)
+        let inner = BroLayoutMetrics.innerCornerRadius(for: cardRadius)
+        let expected = max(CGFloat(10), cardRadius - BroLayoutMetrics.outerCardPadding)
         #expect(inner == expected)
         #expect(inner >= 10)
         #expect(inner <= cardRadius)
     }
 
-    #expect(EditorialLayoutMetrics.innerCornerRadius(for: CGFloat(StyleDebugStore.Defaults.cardCornerRadius)) == 12)
-    #expect(EditorialLayoutMetrics.innerCornerRadius(for: CGFloat(range.lowerBound)) == 10)
-    #expect(EditorialLayoutMetrics.innerCornerRadius(for: 22) == 10)
-    #expect(EditorialLayoutMetrics.innerCornerRadius(for: 24) == 12)
-    #expect(EditorialLayoutMetrics.innerCornerRadius(for: CGFloat(range.upperBound)) == 22)
-    #expect(EditorialLayoutMetrics.innerCornerRadius(for: 0) == 10)
-    #expect(EditorialLayoutMetrics.innerCornerRadius(for: -5) == 10)
+    #expect(BroLayoutMetrics.innerCornerRadius(for: CGFloat(StyleDebugStore.Defaults.cardCornerRadius)) == 12)
+    #expect(BroLayoutMetrics.innerCornerRadius(for: CGFloat(range.lowerBound)) == 10)
+    #expect(BroLayoutMetrics.innerCornerRadius(for: 22) == 10)
+    #expect(BroLayoutMetrics.innerCornerRadius(for: 24) == 12)
+    #expect(BroLayoutMetrics.innerCornerRadius(for: CGFloat(range.upperBound)) == 22)
+    #expect(BroLayoutMetrics.innerCornerRadius(for: 0) == 10)
+    #expect(BroLayoutMetrics.innerCornerRadius(for: -5) == 10)
 }
 
 @Test func transactionTraySequenceMatchesNativeOrder() {

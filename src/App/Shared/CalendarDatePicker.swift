@@ -6,7 +6,7 @@ import SwiftUI
 struct MoneyManagerCalendarView: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.registryTheme) private var theme
+    @Environment(\.broTheme) private var theme
     @Environment(StyleDebugStore.self) private var styleDebug
 
     @Binding var selection: Date
@@ -84,11 +84,7 @@ struct MoneyManagerCalendarView: View {
     }
 
     var body: some View {
-        VStack(spacing: 4) {
-            if showsHeader {
-                standaloneHeader
-                Divider().opacity(0.5)
-            }
+        VStack(spacing: 6) {
             if showingMonthPicker {
                 inlineMonthPicker
                     .transition(.opacity)
@@ -98,9 +94,9 @@ struct MoneyManagerCalendarView: View {
                 calendarGrid
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.top, showsHeader ? 0 : 4)
-        .padding(.bottom, showsHeader ? 10 : max(6, styleDebug.trayBottomPadding - 8))
+        .padding(.horizontal, 14)
+        .padding(.top, 4)
+        .padding(.bottom, showsHeader ? 12 : max(6, styleDebug.trayBottomPadding - 8))
         .background(Color.financeCard.ignoresSafeArea(edges: .bottom))
         .onAppear {
             syncDisplayedMonth(to: clampedMonth(for: selection))
@@ -114,51 +110,6 @@ struct MoneyManagerCalendarView: View {
         }
     }
 
-    // MARK: - Standalone Sheet Header
-
-    private var standaloneHeader: some View {
-        HStack(spacing: 8) {
-            Text(headerTitle)
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(.primary)
-            Spacer()
-            Button {
-                TrayHaptics.shared.selection()
-                jumpToToday()
-            } label: {
-                Text("Today")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(canSelectToday ? Color.financeAccent : Color.secondary.opacity(0.4))
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 30)
-                    .background(Color.financeAccent.opacity(canSelectToday ? 0.14 : 0.05), in: Capsule())
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!canSelectToday)
-            .accessibilityIdentifier(todayIdentifier)
-
-            if let onClose {
-                Button {
-                    TrayHaptics.shared.selection()
-                    onClose()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 30, height: 30)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .circle)
-                .accessibilityLabel("Close date picker")
-                .accessibilityIdentifier("calendarPicker.close")
-            }
-        }
-        .padding(.horizontal, 2)
-        .frame(height: 44)
-    }
-
     // MARK: - Month Header & Grid
 
     private var monthHeader: some View {
@@ -170,16 +121,16 @@ struct MoneyManagerCalendarView: View {
                     showingMonthPicker = true
                 }
             } label: {
-                HStack(spacing: 5) {
+                HStack(spacing: 6) {
                     Text(displayedMonth.formatted(.dateTime.month(.wide).year()))
-                        .font(.subheadline.weight(.bold))
+                        .font(.headline.weight(.bold))
                         .foregroundStyle(.primary)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.caption.weight(.bold))
                         .foregroundStyle(Color.financeAccent)
                 }
-                .padding(.horizontal, 6)
-                .frame(height: 32)
+                .padding(.horizontal, 4)
+                .frame(minHeight: 38)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -188,16 +139,17 @@ struct MoneyManagerCalendarView: View {
 
             Spacer()
 
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Button {
                     TrayHaptics.shared.selection()
                     shiftMonth(by: -1)
                 } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(canGoPreviousMonth ? Color.financeAccent : Color.secondary.opacity(0.3))
-                        .frame(width: 30, height: 30)
+                    Image(systemName: "chevron.up")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(canGoPreviousMonth ? Color.primary : Color.secondary.opacity(0.3))
+                        .frame(width: 42, height: 42)
                         .background(Color.financePaper, in: Circle())
+                        .overlay(Circle().stroke(BroColor.border, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .disabled(!canGoPreviousMonth)
@@ -208,11 +160,12 @@ struct MoneyManagerCalendarView: View {
                     TrayHaptics.shared.selection()
                     shiftMonth(by: 1)
                 } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(canGoNextMonth ? Color.financeAccent : Color.secondary.opacity(0.3))
-                        .frame(width: 30, height: 30)
+                    Image(systemName: "chevron.down")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(canGoNextMonth ? Color.primary : Color.secondary.opacity(0.3))
+                        .frame(width: 42, height: 42)
                         .background(Color.financePaper, in: Circle())
+                        .overlay(Circle().stroke(BroColor.border, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .disabled(!canGoNextMonth)
@@ -221,7 +174,7 @@ struct MoneyManagerCalendarView: View {
             }
         }
         .padding(.horizontal, 2)
-        .frame(height: 34)
+        .frame(minHeight: 44)
     }
 
     private var weekdayRow: some View {
@@ -286,19 +239,19 @@ struct MoneyManagerCalendarView: View {
                 if selected {
                     Circle()
                         .fill(Color.financeAccent)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 40, height: 40)
                 } else if isToday {
                     Circle()
                         .strokeBorder(Color.financeAccent.opacity(0.55), lineWidth: 1.5)
                         .background(Circle().fill(Color.financeAccent.opacity(0.08)))
-                        .frame(width: 32, height: 32)
+                        .frame(width: 40, height: 40)
                 }
 
                 Text("\(cell.dayNumber)")
                     .font(.subheadline.weight(selected || isToday ? .bold : .medium).monospacedDigit())
                     .foregroundStyle(textColor)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 40, maxHeight: .infinity)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -574,18 +527,50 @@ struct CalendarDatePickerRow: View {
         .buttonStyle(.plain)
         .modifier(OptionalIdentifierModifier(identifier: identifier))
         .sheet(isPresented: $showingPicker) {
-            MoneyManagerCalendarView(
-                selection: $selection,
-                minDate: minDate,
-                maxDate: maxDate,
-                showsHeader: true,
-                headerTitle: title,
-                onSelect: { showingPicker = false },
-                onClose: { showingPicker = false }
-            )
-            .presentationDetents([.height(410)])
-            .presentationDragIndicator(.hidden)
+            NavigationStack {
+                MoneyManagerCalendarView(
+                    selection: $selection,
+                    minDate: minDate,
+                    maxDate: maxDate,
+                    showsHeader: false,
+                    headerTitle: title,
+                    onSelect: { showingPicker = false },
+                    onClose: { showingPicker = false }
+                )
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Today") {
+                            TrayHaptics.shared.selection()
+                            selection = .now
+                            showingPicker = false
+                        }
+                        .disabled(!isTodaySelectable)
+                        .accessibilityIdentifier("tray.date.today")
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") {
+                            TrayHaptics.shared.selection()
+                            showingPicker = false
+                        }
+                        .broConfirmToolbarStyle()
+                        .accessibilityIdentifier("calendarPicker.close")
+                    }
+                }
+            }
+            .tint(Color.financeAccent)
+            .presentationDetents([.height(470)])
+            .presentationDragIndicator(.visible)
         }
+    }
+
+    private var isTodaySelectable: Bool {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: .now)
+        if let minDate, today < cal.startOfDay(for: minDate) { return false }
+        if let maxDate, today > cal.startOfDay(for: maxDate) { return false }
+        return true
     }
 }
 

@@ -180,19 +180,9 @@ struct AutoBackupsView: View {
                         .font(.body.weight(.semibold))
                         .foregroundStyle(.primary)
                     if snapshot.pinned {
-                        Text("Pinned")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(Color.financeAccent)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.financeAccent.opacity(0.14), in: Capsule())
+                        BroStatusPill("Pinned")
                     } else if snapshot.trigger.isSafety {
-                        Text("Safety")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.orange.opacity(0.14), in: Capsule())
+                        BroStatusPill("Safety", tint: BroColor.statusWarning)
                     }
                 }
                 Text("\(snapshot.createdAt.formatted(date: .abbreviated, time: .shortened)) · \(snapshot.accountCount) accounts · \(snapshot.purchaseCount) txns")

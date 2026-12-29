@@ -4,17 +4,24 @@ struct AppearanceView: View {
     @Environment(AppearanceStore.self) private var appearance
     @Environment(StyleDebugStore.self) private var styleDebug
 
-    private let presetColumns = [
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12)
-    ]
-
     var body: some View {
         let activeAccent = appearance.resolvedAccent(styleDebug: styleDebug)
         let activeOnAccent = appearance.resolvedOnAccent(styleDebug: styleDebug)
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            BroAppearancePicker(
+                mode: Bindable(appearance).mode,
+                preset: Bindable(appearance).preset,
+                activeAccent: activeAccent,
+                onSelectMode: { mode in
+                    TrayHaptics.shared.selection()
+                    appearance.mode = mode
+                },
+                onSelectPreset: { preset in
+                    TrayHaptics.shared.selection()
+                    appearance.selectPreset(preset, styleDebug: styleDebug)
+                }
+            ) {
                 AppearancePreviewCard(
                     preset: appearance.preset,
                     mode: appearance.mode,
@@ -22,8 +29,6 @@ struct AppearanceView: View {
                     onAccentColor: activeOnAccent,
                     cornerRadius: styleDebug.cardCornerRadius
                 )
-                modeSection(activeAccent: activeAccent)
-                presetSection
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)
@@ -33,48 +38,6 @@ struct AppearanceView: View {
         .tint(activeAccent)
         .navigationTitle("Appearance")
         .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func modeSection(activeAccent: Color) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Mode")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-
-            HStack(spacing: 10) {
-                ForEach(AppearanceMode.allCases) { mode in
-                    AppearanceModeTile(
-                        mode: mode,
-                        isSelected: appearance.mode == mode,
-                        accentColor: activeAccent
-                    ) {
-                        guard appearance.mode != mode else { return }
-                        TrayHaptics.shared.selection()
-                        appearance.mode = mode
-                    }
-                }
-            }
-        }
-    }
-
-    private var presetSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Color Theme")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-
-            LazyVGrid(columns: presetColumns, spacing: 12) {
-                ForEach(ThemePreset.allCases) { preset in
-                    ThemePresetTile(
-                        preset: preset,
-                        isSelected: appearance.preset == preset
-                    ) {
-                        TrayHaptics.shared.selection()
-                        appearance.selectPreset(preset, styleDebug: styleDebug)
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -151,123 +114,5 @@ private struct AppearancePreviewCard: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Theme preview: \(preset.displayName), \(mode.displayName) mode")
         .accessibilityIdentifier("appearance.preview")
-    }
-}
-
-private struct AppearanceModeTile: View {
-    let mode: AppearanceMode
-    let isSelected: Bool
-    let accentColor: Color
-    let action: () -> Void
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-
-        Button(action: action) {
-            VStack(spacing: 8) {
-                Image(systemName: mode.systemImage)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(isSelected ? accentColor : .secondary)
-                    .frame(height: 24)
-                Text(mode.displayName)
-                    .font(.subheadline.weight(isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? .primary : .secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .padding(.horizontal, 8)
-            .background(
-                isSelected ? accentColor.opacity(0.12) : Color.financeCard,
-                in: shape
-            )
-            .overlay {
-                shape.stroke(
-                    isSelected ? accentColor : Color.primary.opacity(0.06),
-                    lineWidth: isSelected ? 2 : 1
-                )
-            }
-            .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(mode.displayName)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityIdentifier("appearance.mode.\(mode.rawValue)")
-    }
-}
-
-private struct ThemePresetTile: View {
-    let preset: ThemePreset
-    let isSelected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(preset.heroSurfaceColor)
-                        .frame(height: 36)
-                        .overlay(alignment: .leading) {
-                            HStack(spacing: 6) {
-                                Capsule()
-                                    .fill(preset.heroHighlightColor)
-                                    .frame(width: 22, height: 6)
-                                Circle()
-                                    .fill(preset.accentColor)
-                                    .frame(width: 12, height: 12)
-                                    .overlay {
-                                        Circle().stroke(.white.opacity(0.35), lineWidth: 1)
-                                    }
-                            }
-                            .padding(.horizontal, 10)
-                        }
-                }
-
-                HStack(alignment: .center, spacing: 6) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(preset.displayName)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        Text(preset.subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-
-                    Spacer(minLength: 4)
-
-                    if isSelected {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(preset.accentColor)
-                            .accessibilityHidden(true)
-                    } else {
-                        Circle()
-                            .stroke(Color.primary.opacity(0.16), lineWidth: 1.5)
-                            .frame(width: 18, height: 18)
-                            .accessibilityHidden(true)
-                    }
-                }
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.financeCard, in: shape)
-            .overlay {
-                shape.stroke(
-                    isSelected ? preset.accentColor : Color.primary.opacity(0.06),
-                    lineWidth: isSelected ? 2 : 1
-                )
-            }
-            .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(preset.displayName), \(preset.subtitle)")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityIdentifier("appearance.preset.\(preset.rawValue)")
     }
 }

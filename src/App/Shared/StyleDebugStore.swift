@@ -6,7 +6,7 @@ import UIKit
 @MainActor
 @Observable
 final class StyleDebugStore {
-    static let shared = StyleDebugStore()
+    static let shared = StyleDebugStore(defaults: .standard, syncsActivePalette: true)
 
     enum AccentPreset: String, CaseIterable, Identifiable, Codable, Sendable {
         case evergreen
@@ -108,6 +108,7 @@ final class StyleDebugStore {
     }
 
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let syncsActivePalette: Bool
     @ObservationIgnored private var isPersisting = true
 
     var isPanelOpen: Bool = false
@@ -115,6 +116,7 @@ final class StyleDebugStore {
     var showOverlay: Bool {
         didSet {
             if !showOverlay { isPanelOpen = false }
+            syncActivePaletteOverrides()
             defaults.set(showOverlay, forKey: Self.showOverlayStorageKey)
         }
     }
@@ -209,6 +211,7 @@ final class StyleDebugStore {
 
     var accentPreset: AccentPreset {
         didSet {
+            syncActivePaletteOverrides()
             guard isPersisting else { return }
             defaults.set(accentPreset.rawValue, forKey: StorageKey.accentPreset.rawValue)
         }
@@ -225,8 +228,9 @@ final class StyleDebugStore {
         environment["BRO_FINANCE_TEST_LEDGER"] == nil
     }
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, syncsActivePalette: Bool = false) {
         self.defaults = defaults
+        self.syncsActivePalette = syncsActivePalette
         self.showOverlay = defaults.bool(forKey: Self.showOverlayStorageKey)
         self.fieldLabelSize = Self.loadDouble(
             from: defaults,
@@ -281,6 +285,18 @@ final class StyleDebugStore {
             self.accentPreset = preset
         } else {
             self.accentPreset = Defaults.accentPreset
+        }
+        syncActivePaletteOverrides()
+    }
+
+    private func syncActivePaletteOverrides() {
+        guard syncsActivePalette else { return }
+        if showOverlay && accentPreset != .evergreen {
+            BroActivePalette.shared.accentOverride = accentColor
+            BroActivePalette.shared.onAccentOverride = onAccentColor
+        } else {
+            BroActivePalette.shared.accentOverride = nil
+            BroActivePalette.shared.onAccentOverride = nil
         }
     }
 

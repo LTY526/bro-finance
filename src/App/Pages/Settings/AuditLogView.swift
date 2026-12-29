@@ -36,7 +36,7 @@ struct AuditLogView: View {
 
     @Environment(AppModel.self) private var model
     @Environment(PrivacyLock.self) private var privacy
-    @Environment(\.registryTheme) private var theme
+    @Environment(\.broTheme) private var theme
 
     @State private var filter: FilterKind = .all
     @State private var query = ""
@@ -61,33 +61,17 @@ struct AuditLogView: View {
         List {
             Section {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: BroSpacing.sm) {
                         ForEach(FilterKind.allCases) { item in
-                            let isSelected = filter == item
-                            Button {
+                            BroFilterChip(
+                                title: item.rawValue,
+                                isSelected: filter == item
+                            ) {
                                 filter = item
-                            } label: {
-                                Text(item.rawValue)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(isSelected ? theme.onAccent : .primary)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 7)
-                                    .background(
-                                        isSelected ? Color.financeAccent : Color.financeCard,
-                                        in: Capsule()
-                                    )
-                                    .overlay {
-                                        if !isSelected {
-                                            Capsule().stroke(theme.border, lineWidth: 1)
-                                        }
-                                    }
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(isSelected ? .isSelected : [])
                             .accessibilityIdentifier("auditLog.filter.\(item.rawValue)")
                         }
                     }
-                    .padding(.vertical, 2)
                 }
                 .accessibilityIdentifier("auditLog.filter")
             }

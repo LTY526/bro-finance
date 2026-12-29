@@ -18,27 +18,27 @@ struct RepaymentSheet: View {
                        ?? model.ledger.activeAccounts.first {
                     RepaymentForm(purchase: purchase, share: share, accountID: account.id)
                 } else {
-                    VStack(spacing: 0) {
-                        EditorialSheetHeader(
-                            title: "Record repayment",
-                            cancelIdentifier: "repayment.cancel",
-                            confirmTitle: "Save",
-                            confirmEnabled: false,
-                            confirmIdentifier: "repayment.save",
-                            onCancel: { dismiss() },
-                            onConfirm: {}
-                        )
-                        .padding(.horizontal, EditorialLayoutMetrics.screenHorizontalPadding)
-                        .padding(.top, 12)
-                        .padding(.bottom, 8)
-                        ContentUnavailableView("Repayment unavailable", systemImage: "receipt")
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                    .background(Color.financePaper)
+                    ContentUnavailableView("Repayment unavailable", systemImage: "receipt")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color.financePaper)
+                        .navigationTitle("Record repayment")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Cancel") { dismiss() }
+                                    .accessibilityIdentifier("repayment.cancel")
+                            }
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Save") {}
+                                    .broConfirmToolbarStyle(enabled: false)
+                                    .disabled(true)
+                                    .accessibilityIdentifier("repayment.save")
+                            }
+                        }
                 }
             }
-            .toolbar(.hidden, for: .navigationBar)
         }
+        .tint(Color.financeAccent)
         .withStyleDebugOverlay()
         .interactiveDismissDisabled()
     }
@@ -77,7 +77,7 @@ private struct RepaymentForm: View {
 
     @Environment(AppModel.self) private var model
     @Environment(StyleDebugStore.self) private var styleDebug
-    @Environment(\.registryTheme) private var theme
+    @Environment(\.broTheme) private var theme
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
     @Environment(\.timeZone) private var timeZone
@@ -152,22 +152,8 @@ private struct RepaymentForm: View {
         let state = validation
 
         VStack(spacing: 0) {
-            EditorialSheetHeader(
-                title: "Record repayment",
-                cancelIdentifier: "repayment.cancel",
-                confirmTitle: "Save",
-                confirmEnabled: !saved && state.valid,
-                confirmIdentifier: "repayment.save",
-                onCancel: { dismiss() },
-                onConfirm: { recordRepayment() }
-            )
-            .padding(.horizontal, EditorialLayoutMetrics.screenHorizontalPadding)
-            .padding(.top, 12)
-            .padding(.bottom, 8)
-            .background(Color.financePaper)
-
             ScrollView {
-                VStack(spacing: EditorialLayoutMetrics.sectionSpacing) {
+                VStack(spacing: BroLayoutMetrics.sectionSpacing) {
                     friendPill(remaining: state.remaining)
                         .padding(.top, 10)
 
@@ -181,19 +167,23 @@ private struct RepaymentForm: View {
                         settleRemainingCard(remaining: state.remaining, cents: cents)
                     }
 
-                    if isCrossCurrency {
-                        fxPillCard(
-                            creditedCents: state.creditedCents,
-                            conversionValid: state.conversionValid
-                        )
+                    BroCardContainer(title: "Details") {
+                        VStack(spacing: BroLayoutMetrics.insetRowSpacing) {
+                            if isCrossCurrency {
+                                fxPillCard(
+                                    creditedCents: state.creditedCents,
+                                    conversionValid: state.conversionValid
+                                )
+                            }
+
+                            receivedInPill
+
+                            dateChipsRow
+                        }
                     }
-
-                    receivedInPill
-
-                    dateChipsRow
                 }
-                .padding(.horizontal, EditorialLayoutMetrics.screenHorizontalPadding)
-                .padding(.bottom, EditorialLayoutMetrics.sectionSpacing)
+                .padding(.horizontal, BroLayoutMetrics.screenHorizontalPadding)
+                .padding(.bottom, BroLayoutMetrics.sectionSpacing)
             }
             .scrollIndicators(.hidden)
             .background(Color.financePaper)
@@ -204,6 +194,20 @@ private struct RepaymentForm: View {
             }
         }
         .background(Color.financePaper)
+        .navigationTitle("Record repayment")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") { dismiss() }
+                    .accessibilityIdentifier("repayment.cancel")
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") { recordRepayment() }
+                    .broConfirmToolbarStyle(enabled: !saved && state.valid)
+                    .disabled(saved || !state.valid)
+                    .accessibilityIdentifier("repayment.save")
+            }
+        }
         .onAppear {
             resetConversionForCurrency()
             TrayHaptics.shared.prepare()
@@ -285,21 +289,24 @@ private struct RepaymentForm: View {
                     activeTray = .amount
                 }
             } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text("+\(MoneyInput.heroSymbol(for: purchaseCurrency))")
-                        .font(.title2.weight(.bold))
-                        .foregroundStyle(Color.financeAccent.opacity(0.85))
-                    Text(calculator.displayText)
-                        .font(.system(size: 46, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(heroAmountColor(amountValid: amountValid))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.55)
-                    if activeTray == .amount {
-                        RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                            .fill(Color.financeAccent)
-                            .frame(width: 2.5, height: 36)
-                            .alignmentGuide(.firstTextBaseline) { d in d[.bottom] - 3 }
-                            .accessibilityHidden(true)
+                HStack(alignment: .center, spacing: 8) {
+                    BroStatusPill(purchaseCurrency)
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text("+")
+                            .font(.title2.weight(.bold))
+                            .foregroundStyle(Color.financeAccent.opacity(0.85))
+                        Text(calculator.displayText)
+                            .font(.system(size: 38, weight: .bold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(heroAmountColor(amountValid: amountValid))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.55)
+                        if activeTray == .amount {
+                            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                                .fill(Color.financeAccent)
+                                .frame(width: 2.5, height: 30)
+                                .alignmentGuide(.firstTextBaseline) { d in d[.bottom] - 3 }
+                                .accessibilityHidden(true)
+                        }
                     }
                 }
                 .padding(.horizontal, 12)
@@ -360,7 +367,7 @@ private struct RepaymentForm: View {
         .accessibilityIdentifier("repayment.settleRemaining")
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .registrySurface()
+        .broSurface()
     }
 
     private func fxPillCard(creditedCents: Int64?, conversionValid: Bool) -> some View {
@@ -375,9 +382,12 @@ private struct RepaymentForm: View {
             }
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: "arrow.triangle.2.circlepath")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
+                BroIconBadge(
+                    systemName: "arrow.triangle.2.circlepath",
+                    active: isActive,
+                    size: 32,
+                    idleBackground: BroColor.card
+                )
                 VStack(alignment: .leading, spacing: 2) {
                     if let creditedCents, conversionValid {
                         Text("Credits \(model.money(creditedCents, currency: receivingCurrency)) to \(model.accountName(accountID))")
@@ -397,13 +407,10 @@ private struct RepaymentForm: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Color.financeAccent)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, BroLayoutMetrics.insetRowHorizontalPadding)
             .padding(.vertical, 10)
-            .background(Color.financeCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(isActive ? Color.financeAccent : Color.primary.opacity(0.08), lineWidth: isActive ? 1.5 : 1)
-            )
+            .frame(minHeight: 48)
+            .broInsetSubCard(highlighted: isActive)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -419,17 +426,18 @@ private struct RepaymentForm: View {
                 activeTray = .account
             }
         } label: {
-            HStack(spacing: 12) {
-                Image(systemName: account?.kind.icon ?? "building.columns.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
-                    .frame(width: 34, height: 34)
-                    .background(Color.financeAccent.opacity(0.14), in: Circle())
+            HStack(spacing: 10) {
+                BroIconBadge(
+                    systemName: account?.kind.icon ?? "building.columns.fill",
+                    active: isActive,
+                    size: 32,
+                    idleBackground: BroColor.card
+                )
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Received in")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(isActive ? Color.financeAccent : .secondary)
                     Text("\(account?.name ?? "Select account") · \(receivingCurrency)")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
@@ -438,13 +446,10 @@ private struct RepaymentForm: View {
 
                 Spacer(minLength: 8)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, BroLayoutMetrics.insetRowHorizontalPadding)
             .padding(.vertical, 10)
-            .background(Color.financeCard, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .stroke(isActive ? Color.financeAccent : Color.primary.opacity(0.08), lineWidth: isActive ? 1.5 : 1)
-            )
+            .frame(minHeight: 48)
+            .broInsetSubCard(highlighted: isActive)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -503,31 +508,14 @@ private struct RepaymentForm: View {
     }
 
     private func dateChip(title: String, isSelected: Bool, id: String, action: @escaping () -> Void) -> some View {
-        Button {
+        BroFilterChip(
+            title: title,
+            isSelected: isSelected,
+            expandWidth: true
+        ) {
             TrayHaptics.shared.selection()
             action()
-        } label: {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .foregroundStyle(isSelected ? Color.financeAccent : .secondary)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 9)
-                .background(
-                    Capsule().fill(isSelected ? Color.financeAccent.opacity(0.14) : Color.financeCard)
-                )
-                .overlay(
-                    Capsule().stroke(
-                        isSelected ? Color.financeAccent : Color.primary.opacity(0.08),
-                        lineWidth: isSelected ? 1.5 : 1
-                    )
-                )
-                .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier(id)
     }
 
@@ -623,16 +611,22 @@ private struct RepaymentForm: View {
             content()
         }
         .background {
-            UnevenRoundedRectangle(
-                topLeadingRadius: 24,
+            let sheetShape = UnevenRoundedRectangle(
+                topLeadingRadius: BroRadius.card,
                 bottomLeadingRadius: 0,
                 bottomTrailingRadius: 0,
-                topTrailingRadius: 24,
+                topTrailingRadius: BroRadius.card,
                 style: .continuous
             )
-            .fill(Color.financeCard)
-            .shadow(color: .black.opacity(0.14), radius: 18, y: -4)
-            .ignoresSafeArea(edges: .bottom)
+            sheetShape
+                .fill(Color.financeCard)
+                .shadow(color: .black.opacity(0.08), radius: 10, y: -3)
+                .overlay(alignment: .top) {
+                    sheetShape
+                        .stroke(BroColor.border, lineWidth: 1)
+                        .ignoresSafeArea(edges: .bottom)
+                }
+                .ignoresSafeArea(edges: .bottom)
         }
     }
 
@@ -655,14 +649,12 @@ private struct RepaymentForm: View {
                         }
                     } label: {
                         VStack(spacing: 5) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(selected ? Color.financeAccent : Color.financeCard)
-                                    .frame(width: 30, height: 30)
-                                Image(systemName: account.kind.icon)
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(selected ? theme.onAccent : Color.secondary)
-                            }
+                            BroIconBadge(
+                                systemName: account.kind.icon,
+                                active: selected,
+                                size: 32,
+                                idleBackground: BroColor.card
+                            )
                             Text(account.name)
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.primary)
@@ -672,16 +664,16 @@ private struct RepaymentForm: View {
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.secondary)
                         }
-                        .frame(maxWidth: .infinity, minHeight: 72)
+                        .frame(maxWidth: .infinity, minHeight: 74)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 6)
                         .background(
-                            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                .fill(selected ? Color.financeAccent.opacity(0.13) : Color.financePaper)
+                            RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
+                                .fill(selected ? Color.financeAccent.opacity(0.12) : Color.financePaper)
                         )
                         .overlay(
-                            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                .stroke(selected ? Color.financeAccent : Color.clear, lineWidth: 1.5)
+                            RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
+                                .stroke(selected ? Color.financeAccent : BroColor.border, lineWidth: selected ? 1.5 : 1)
                         )
                     }
                     .buttonStyle(.plain)

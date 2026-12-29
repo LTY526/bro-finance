@@ -1,64 +1,43 @@
 import SwiftUI
 
+// Temporary thin forwarding aliases during T01; mechanical BroColor.* rename happens in T02.
 extension Color {
     @MainActor
-    static var financeAccent: Color {
-        AppearanceStore.shared.resolvedAccent(styleDebug: StyleDebugStore.shared)
-    }
+    static var financeAccent: Color { BroColor.accent }
     @MainActor
-    static var financeHeroSurface: Color {
-        AppearanceStore.shared.heroSurfaceColor
-    }
+    static var financeHeroSurface: Color { BroColor.heroSurface }
     @MainActor
-    static var financeHeroHighlight: Color {
-        AppearanceStore.shared.heroHighlightColor
-    }
+    static var financeHeroHighlight: Color { BroColor.heroHighlight }
     @MainActor
-    static var financePaper: Color {
-        AppearanceStore.shared.paperColor
-    }
+    static var financePaper: Color { BroColor.paper }
     @MainActor
-    static var financeCard: Color {
-        AppearanceStore.shared.cardColor
-    }
+    static var financeCard: Color { BroColor.card }
 }
 
-extension RegistryTheme {
+extension BroTheme {
     @MainActor
-    static var finance: RegistryTheme {
+    static var finance: BroTheme {
         finance(appearance: .shared, styleDebug: .shared)
     }
 
     @MainActor
-    static func finance(appearance: AppearanceStore, styleDebug: StyleDebugStore = .shared) -> RegistryTheme {
-        let accent = appearance.resolvedAccent(styleDebug: styleDebug)
-        return RegistryTheme(
-            accent: accent,
-            onAccent: appearance.resolvedOnAccent(styleDebug: styleDebug),
-            surface: appearance.cardColor,
-            border: .primary.opacity(0.06),
-            positive: accent,
-            metrics: RegistryMetrics(
-                controlRadius: 15,
-                cardRadius: CGFloat(styleDebug.cardCornerRadius)
-            ),
-            fontDesign: .rounded
+    static func finance(appearance: AppearanceStore, styleDebug: StyleDebugStore = .shared) -> BroTheme {
+        let usesOverride = styleDebug.showOverlay && styleDebug.accentPreset != .evergreen
+        return BroTheme.from(
+            palette: appearance.preset.palette,
+            accentOverride: usesOverride ? styleDebug.accentColor : nil,
+            onAccentOverride: usesOverride ? styleDebug.onAccentColor : nil,
+            cardRadius: CGFloat(styleDebug.cardCornerRadius)
         )
     }
 
     @MainActor
-    static func finance(using styleDebug: StyleDebugStore) -> RegistryTheme {
-        RegistryTheme(
-            accent: styleDebug.accentColor,
-            onAccent: styleDebug.onAccentColor,
-            surface: .financeCard,
-            border: .primary.opacity(0.06),
-            positive: styleDebug.accentColor,
-            metrics: RegistryMetrics(
-                controlRadius: 15,
-                cardRadius: CGFloat(styleDebug.cardCornerRadius)
-            ),
-            fontDesign: .rounded
+    static func finance(using styleDebug: StyleDebugStore) -> BroTheme {
+        BroTheme.from(
+            palette: BroActivePalette.shared.palette,
+            accentOverride: styleDebug.accentColor,
+            onAccentOverride: styleDebug.onAccentColor,
+            cardRadius: CGFloat(styleDebug.cardCornerRadius)
         )
     }
 }

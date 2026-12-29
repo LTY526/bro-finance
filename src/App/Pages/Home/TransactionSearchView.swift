@@ -55,11 +55,7 @@ struct TransactionSearchView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             PurchaseRow(item: item)
                             if let tag = item.tags.first {
-                                Text("#" + tag + (item.tags.count > 1 ? " +\(item.tags.count - 1)" : ""))
-                                    .font(.caption).lineLimit(1)
-                                    .padding(.horizontal, 8).padding(.vertical, 2)
-                                    .foregroundStyle(Color.financeAccent)
-                                    .background(Color.financeAccent.opacity(0.1), in: Capsule())
+                                BroStatusPill("#" + tag + (item.tags.count > 1 ? " +\(item.tags.count - 1)" : ""))
                             }
                         }
                     }
@@ -101,54 +97,78 @@ struct TransactionSearchView: View {
         let hasBounds = filter.startDate != nil || filter.endDate != nil || filter.minAmount != nil || filter.maxAmount != nil
         let isUncategorizedSelected = filter.category.map { Purchase.isUncategorizedCategory($0) } ?? false
         return ScrollView(.horizontal) {
-            HStack {
-                Button("All") { filter.kinds = [] }
-                    .tint(filter.kinds.isEmpty ? Color.financeAccent : .secondary)
+            HStack(spacing: BroSpacing.sm) {
+                BroFilterChip(title: "All", isSelected: filter.kinds.isEmpty) {
+                    typing = false
+                    filter.kinds = []
+                }
                 ForEach(Purchase.Kind.allCases, id: \.self) { kind in
-                    Button(kind.rawValue.capitalized) {
+                    BroFilterChip(
+                        title: kind.rawValue.capitalized,
+                        isSelected: filter.kinds.contains(kind)
+                    ) {
                         typing = false
                         filter.kinds = [kind]
                     }
-                    .tint(filter.kinds.contains(kind) ? Color.financeAccent : .secondary)
                     .accessibilityIdentifier("search.kind.\(kind.rawValue)")
                 }
-                Button {
+                BroFilterChip(
+                    title: "Uncategorized",
+                    systemImage: "questionmark.circle",
+                    isSelected: isUncategorizedSelected
+                ) {
                     typing = false
                     filter.category = isUncategorizedSelected ? nil : Purchase.uncategorizedCategory
-                } label: {
-                    Label("Uncategorized", systemImage: "questionmark.circle")
                 }
-                .tint(isUncategorizedSelected ? Color.financeAccent : .secondary)
-                .accessibilityAddTraits(isUncategorizedSelected ? .isSelected : [])
                 .accessibilityIdentifier("search.uncategorized")
-                Menu(account?.name ?? "Account") {
+                Menu {
                     Button("All accounts") { filter.accountIDs = [] }
                     ForEach(model.ledger.accounts) { item in
                         Button(item.name + (item.isDeleted ? " (deleted)" : "")) { filter.accountIDs = [item.id] }
                     }
+                } label: {
+                    BroFilterChipLabel(
+                        title: account?.name ?? "Account",
+                        trailingSystemImage: "chevron.down",
+                        isSelected: account != nil
+                    )
                 }
-                Menu(filter.category ?? "Category") {
+                Menu {
                     Button("All categories") { filter.category = nil }
                     ForEach(categories, id: \.self) { path in
                         Button(path) { filter.category = path }
                     }
+                } label: {
+                    BroFilterChipLabel(
+                        title: filter.category ?? "Category",
+                        trailingSystemImage: "chevron.down",
+                        isSelected: filter.category != nil && !isUncategorizedSelected
+                    )
                 }
                 if !tags.isEmpty {
-                    Menu(filter.tag.map { "#" + $0 } ?? "Tag") {
+                    Menu {
                         Button("All tags") { filter.tag = nil }
                         ForEach(tags, id: \.self) { tag in Button("#" + tag) { filter.tag = tag } }
+                    } label: {
+                        BroFilterChipLabel(
+                            title: filter.tag.map { "#" + $0 } ?? "Tag",
+                            trailingSystemImage: "chevron.down",
+                            isSelected: filter.tag != nil
+                        )
                     }
                 }
-                Button(hasBounds ? "Dates & amount ✓" : "Dates & amount") {
+                BroFilterChip(
+                    title: "Dates & amount",
+                    systemImage: hasBounds ? "checkmark" : "slider.horizontal.3",
+                    isSelected: hasBounds
+                ) {
+                    typing = false
                     draft = filter
                     minimum = filter.minAmount.map { MoneyInput.edit($0) } ?? ""
                     maximum = filter.maxAmount.map { MoneyInput.edit($0) } ?? ""
                     showingBounds = true
                 }
             }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            .controlSize(.small)
             .padding(.horizontal)
         }
         .scrollIndicators(.hidden)
@@ -202,6 +222,7 @@ struct TransactionSearchView: View {
                         filter = draft
                         showingBounds = false
                     }
+                    .broConfirmToolbarStyle(enabled: !invalidAmounts)
                     .disabled(invalidAmounts)
                 }
             }

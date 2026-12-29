@@ -64,7 +64,7 @@ struct ReceiptsCardView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
-                .registrySurface()
+                .broSurface()
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("expense.receipts.card")
             }
@@ -158,12 +158,7 @@ struct ReceiptsCardView: View {
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.primary)
             if !attachments.isEmpty {
-                Text("\(attachments.count)")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(Color.financeAccent.opacity(0.14), in: Capsule())
+                BroStatusPill("\(attachments.count)")
             }
             Spacer()
             if isImporting {
@@ -181,28 +176,11 @@ struct ReceiptsCardView: View {
             ? "Receipt"
             : (attachments.count == 1 ? "1 receipt" : "\(attachments.count) receipts")
         return captureMenu {
-            HStack(spacing: 5) {
-                if isImporting {
-                    ProgressView()
-                        .controlSize(.mini)
-                } else {
-                    Image(systemName: "doc.text")
-                        .font(.caption.weight(.semibold))
-                }
-                Text(title)
-                    .font(.caption.weight(.semibold))
-            }
-            .foregroundStyle(filled ? Color.financeAccent : .secondary)
-            .padding(.horizontal, 11)
-            .padding(.vertical, 6)
-            .frame(minHeight: 32)
-            .background(
-                Capsule()
-                    .fill(filled ? Color.financeAccent.opacity(0.14) : Color.financeCard)
-            )
-            .overlay(
-                Capsule()
-                    .stroke(filled ? Color.financeAccent.opacity(0.32) : Color.primary.opacity(0.08), lineWidth: 1)
+            BroFilterChipLabel(
+                title: isImporting ? "Importing…" : title,
+                systemImage: "doc.text",
+                isSelected: filled,
+                isDisabled: isImporting
             )
         }
         .accessibilityLabel("Add receipt")
@@ -258,18 +236,12 @@ struct ReceiptsCardView: View {
 
     private var addMenu: some View {
         captureMenu {
-            HStack(spacing: 4) {
-                Image(systemName: "plus")
-                    .font(.caption.weight(.bold))
-                Text("Add")
-                    .font(.subheadline.weight(.semibold))
-            }
-            .foregroundStyle(Color.financeAccent)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(Color.financeAccent.opacity(0.12), in: Capsule())
-            .frame(minHeight: 36)
-            .contentShape(Rectangle())
+            BroFilterChipLabel(
+                title: "Add",
+                systemImage: "plus",
+                isSelected: false,
+                isDisabled: isImporting
+            )
         }
         .accessibilityLabel("Add receipt")
         .accessibilityIdentifier("expense.receipts.add")
@@ -466,12 +438,12 @@ struct PurchaseDetailReceiptsSection: View {
             ? "\(missingCount) \(missingCount == 1 ? "file is" : "files are") missing in Files. Tap a missing receipt to unlink it."
             : nil
 
-        EditorialCardContainer(
+        BroCardContainer(
             title: receipts.count == 1 ? "RECEIPT" : "RECEIPTS (\(receipts.count))",
             trailing: "Tap to preview",
             footer: missingFooter
         ) {
-            VStack(spacing: EditorialLayoutMetrics.insetRowSpacing) {
+            VStack(spacing: BroLayoutMetrics.insetRowSpacing) {
                 ForEach(receipts) { attachment in
                     let missing = !store.fileExists(for: attachment)
                     Button {
@@ -495,8 +467,8 @@ struct PurchaseDetailReceiptsSection: View {
                                 .foregroundStyle(missing ? .orange : Color.financeAccent)
                                 .fixedSize()
                         }
-                        .padding(EditorialLayoutMetrics.insetRowHorizontalPadding)
-                        .editorialInsetSubCard()
+                        .padding(BroLayoutMetrics.insetRowHorizontalPadding)
+                        .broInsetSubCard()
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

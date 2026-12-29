@@ -27,7 +27,7 @@ public struct TransactionRow: View {
     }
 
     /// Sets the semantic tone. Defaults to neutral.
-    public func registryTone(_ tone: Tone) -> Self {
+    public func broTone(_ tone: Tone) -> Self {
         var copy = self
         copy.tone = tone
         return copy
@@ -45,7 +45,8 @@ public struct TransactionRow: View {
 }
 
 private struct TransactionRowContent: View {
-    @Environment(\.registryTheme) private var theme
+    @Environment(\.broTheme) private var theme
+    @Environment(\.broListDensity) private var density
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let title: Text
@@ -61,8 +62,8 @@ private struct TransactionRowContent: View {
     private var row: some View {
         Group {
             if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: theme.metrics.standardSpacing) {
-                    HStack(spacing: theme.metrics.standardSpacing) {
+                VStack(alignment: .leading, spacing: density.iconToTextGap) {
+                    HStack(spacing: density.iconToTextGap) {
                         TransactionIcon(systemImage: systemImage, tone: tone)
                         TransactionLabels(title: title, subtitle: subtitle)
                     }
@@ -70,7 +71,7 @@ private struct TransactionRowContent: View {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             } else {
-                HStack(spacing: theme.metrics.standardSpacing) {
+                HStack(spacing: density.iconToTextGap) {
                     TransactionIcon(systemImage: systemImage, tone: tone)
                     TransactionLabels(title: title, subtitle: subtitle)
                         .lineLimit(1)
@@ -102,11 +103,17 @@ private struct TransactionRowContent: View {
 }
 
 private struct TransactionIcon: View {
-    @Environment(\.registryTheme) private var theme
-    @ScaledMetric(relativeTo: .body) private var diameter: CGFloat = 40
+    @Environment(\.broTheme) private var theme
+    @Environment(\.broListDensity) private var density
+    @ScaledMetric(relativeTo: .body) private var roomyDiameter: CGFloat = 40
+    @ScaledMetric(relativeTo: .body) private var compactDiameter: CGFloat = 36
 
     let systemImage: String
     let tone: TransactionRow.Tone
+
+    private var diameter: CGFloat {
+        density == .roomy ? roomyDiameter : compactDiameter
+    }
 
     var body: some View {
         Image(systemName: systemImage)
@@ -123,7 +130,7 @@ private struct TransactionIcon: View {
 }
 
 private struct TransactionLabels: View {
-    @Environment(\.registryTheme) private var theme
+    @Environment(\.broTheme) private var theme
 
     let title: Text
     let subtitle: Text
@@ -140,7 +147,7 @@ private struct TransactionLabels: View {
 }
 
 private struct TransactionAmount: View {
-    @Environment(\.registryTheme) private var theme
+    @Environment(\.broTheme) private var theme
 
     let amount: Text
     let tone: TransactionRow.Tone
@@ -153,7 +160,7 @@ private struct TransactionAmount: View {
     }
 }
 
-private func color(for tone: TransactionRow.Tone, theme: RegistryTheme) -> Color {
+private func color(for tone: TransactionRow.Tone, theme: BroTheme) -> Color {
     switch tone {
     case .neutral:
         .secondary

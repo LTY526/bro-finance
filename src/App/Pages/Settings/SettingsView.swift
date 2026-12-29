@@ -444,6 +444,7 @@ private struct ExchangeRateEditorSheet: View {
                             errorMessage = error.localizedDescription
                         }
                     }
+                    .broConfirmToolbarStyle(enabled: parsedRate != nil)
                     .disabled(parsedRate == nil)
                     .accessibilityIdentifier("settings.rate.save")
                 }

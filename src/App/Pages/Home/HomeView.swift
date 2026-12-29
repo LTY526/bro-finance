@@ -248,25 +248,29 @@ struct HomeView: View {
             }
         } header: {
             let header = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading))
-                : AnyLayout(HStackLayout())
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
             header {
-                VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("Owed to you")
-                        .foregroundStyle(.primary)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("All months")
-                        .font(.footnote)
+                        .font(BroTypography.sectionHeader)
+                        .tracking(0.8)
+                        .textCase(.uppercase)
                         .foregroundStyle(.secondary)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("· All months")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .textCase(nil)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 privacy.amountText(model.money(model.ledger.outstanding))
+                    .font(.caption.weight(.semibold).monospacedDigit())
                     .foregroundStyle(Color.financeAccent)
-                    .monospacedDigit()
+                    .textCase(nil)
                     .accessibilityIdentifier("home.owed")
             }
-            .font(.title3.bold())
-            .textCase(nil)
+            .padding(.horizontal, BroLayoutMetrics.headerHorizontalInset)
         }
         .listRowBackground(Color.financeCard)
     }
@@ -434,10 +438,10 @@ struct HomeView: View {
                 .frame(maxWidth: 270)
             if selectedMonth != nil {
                 Button("Back to this month") { selectedMonth = nil }
-                    .buttonStyle(.registryOutline)
+                    .buttonStyle(.broOutline)
             } else {
                 Button("Add transaction") { adding = true }
-                    .buttonStyle(.registry)
+                    .buttonStyle(.bro)
                     .controlSize(.large)
                     .padding(.top, 6)
                     .accessibilityIdentifier("home.firstExpense")
@@ -501,7 +505,7 @@ private enum HomeFeedItem: Identifiable {
 
 private struct RepaymentFeedRow: View {
     @Environment(PrivacyLock.self) private var privacy
-    @Environment(\.registryTheme) private var theme
+    @Environment(\.broTheme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var diameter: CGFloat = 40
 
@@ -566,13 +570,7 @@ private struct RepaymentFeedRow: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
             HStack(spacing: 6) {
-                Text("Repaid")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(Color.financeAccent)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Color.financeAccent.opacity(0.13), in: Capsule())
-                    .fixedSize()
+                BroStatusPill("Repaid")
                 Text(detailText)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -649,7 +647,7 @@ struct PurchaseRow: View {
                     amount: privacy.amountText(amount > 0 ? "-\(formatted)" : formatted),
                     systemImage: CategoryCatalog.icon(for: item.category, in: model.ledger, kind: item.kind)
                 )
-                .registryTone(amount > 0 ? .negative : .neutral)
+                .broTone(amount > 0 ? .negative : .neutral)
                 if item.isUncategorized {
                     uncategorizedBadge
                 }
@@ -662,7 +660,7 @@ struct PurchaseRow: View {
                     amount: privacy.amountText("+\(formatted)"),
                     systemImage: CategoryCatalog.icon(for: item.category, in: model.ledger, kind: item.kind)
                 )
-                .registryTone(.positive)
+                .broTone(.positive)
                 if item.isUncategorized {
                     uncategorizedBadge
                 }
@@ -678,7 +676,7 @@ struct PurchaseRow: View {
                     amount: privacy.amountText("-\(formatted)"),
                     systemImage: CategoryCatalog.icon(for: category, in: model.ledger, kind: .expense)
                 )
-                .registryTone(.negative)
+                .broTone(.negative)
             case .income:
                 let destCurrency = item.destinationAccountID.map(model.accountCurrency) ?? currency
                 let credited = item.destinationTotal ?? item.total
@@ -689,7 +687,7 @@ struct PurchaseRow: View {
                     amount: privacy.amountText("+\(incomeFormatted)"),
                     systemImage: "arrow.left.arrow.right"
                 )
-                .registryTone(.positive)
+                .broTone(.positive)
             case .neutral:
                 TransactionRow(
                     title: Text(item.title),
@@ -702,12 +700,7 @@ struct PurchaseRow: View {
     }
 
     private var uncategorizedBadge: some View {
-        Label("Uncategorized", systemImage: "questionmark.circle")
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 2)
-            .background(Color.secondary.opacity(0.14), in: Capsule())
+        BroStatusPill("Uncategorized", systemImage: "questionmark.circle", tint: .secondary)
             .padding(.leading, 52)
             .accessibilityIdentifier("purchaseRow.uncategorizedBadge")
     }

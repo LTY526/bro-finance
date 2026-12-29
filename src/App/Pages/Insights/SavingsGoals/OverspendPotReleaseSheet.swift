@@ -103,6 +103,7 @@ struct OverspendPotReleaseSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(confirmButtonTitle, action: confirm)
+                        .broConfirmToolbarStyle(enabled: !committed && allValid)
                         .disabled(committed || !allValid)
                         .accessibilityIdentifier("overspend.confirm")
                 }
@@ -243,16 +244,13 @@ struct OverspendPotReleaseSheet: View {
                 Spacer(minLength: 4)
                 let needed = min(reservedCents, (current ?? 0) + remainingShortfall)
                 if needed > 0 && needed != (current ?? 0) {
-                    Button(needed == reservedCents ? "All" : "Cover") {
+                    BroFilterChip(
+                        title: needed == reservedCents ? "All" : "Cover",
+                        isSelected: false
+                    ) {
                         TrayHaptics.shared.selection()
                         inputs[key] = MoneyInput.edit(needed)
                     }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Color.financeAccent.opacity(0.12), in: Capsule())
-                    .buttonStyle(.plain)
                     .accessibilityIdentifier("overspend.pot.fill.\(goal.name)")
                 }
             }

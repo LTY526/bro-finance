@@ -32,7 +32,7 @@ struct InvestmentValuationView: View {
     @Environment(AppModel.self) private var model
     @Environment(PrivacyLock.self) private var privacy
     @Environment(StyleDebugStore.self) private var styleDebug
-    @Environment(\.registryTheme) private var theme
+    @Environment(\.broTheme) private var theme
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
     @Environment(\.timeZone) private var timeZone
@@ -180,6 +180,7 @@ struct InvestmentValuationView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { saveValuation() }
+                        .broConfirmToolbarStyle(enabled: canSave)
                         .disabled(!canSave)
                         .accessibilityIdentifier("valuation.save")
                 }
@@ -231,7 +232,7 @@ struct InvestmentValuationView: View {
                     Text(option.rawValue)
                         .font(.subheadline.bold())
                         .foregroundStyle(selected ? theme.onAccent : Color.primary)
-                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .frame(maxWidth: .infinity, minHeight: BroLayoutMetrics.minimumHitSize)
                         .background {
                             if selected {
                                 Capsule().fill(Color.financeAccent)
@@ -280,7 +281,7 @@ struct InvestmentValuationView: View {
                             Label("Delete valuation", systemImage: "trash")
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.registryOutline)
+                        .buttonStyle(.broOutline)
                         .accessibilityIdentifier("valuation.delete")
                     }
                 }
@@ -331,17 +332,12 @@ struct InvestmentValuationView: View {
                         TrayHaptics.shared.selection()
                         isNegativeReturn.toggle()
                     } label: {
-                        Text(isNegativeReturn ? "− Loss" : "+ Gain")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(isNegativeReturn ? negativeColor : positiveColor)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(
-                                (isNegativeReturn ? negativeColor : positiveColor).opacity(0.14),
-                                in: Capsule()
-                            )
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
+                        BroStatusPill(
+                            isNegativeReturn ? "− Loss" : "+ Gain",
+                            tint: isNegativeReturn ? negativeColor : positiveColor
+                        )
+                        .frame(minHeight: BroLayoutMetrics.minimumHitSize)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(isNegativeReturn ? "Loss, switch to gain" : "Gain, switch to loss")
@@ -354,7 +350,7 @@ struct InvestmentValuationView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
-        .registrySurface()
+        .broSurface()
     }
 
     private var noteRow: some View {
@@ -424,7 +420,7 @@ struct InvestmentValuationView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .registrySurface()
+        .broSurface()
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("valuation.preview")
     }

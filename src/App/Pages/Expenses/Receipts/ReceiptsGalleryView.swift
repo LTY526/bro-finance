@@ -103,12 +103,13 @@ struct ReceiptsGalleryView: View {
         Section {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
-                    Image(systemName: "folder.fill")
-                        .font(.title3)
-                        .foregroundStyle(Color.financeAccent)
-                        .frame(width: 36, height: 36)
-                        .background(Color.financeAccent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .accessibilityHidden(true)
+                    BroIconBadge(
+                        systemName: "folder.fill",
+                        active: false,
+                        size: 36,
+                        iconFont: .subheadline.weight(.semibold),
+                        idleBackground: BroColor.paper
+                    )
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Files Storage")
                             .font(.subheadline.weight(.semibold))
@@ -187,13 +188,7 @@ struct ReceiptsGalleryView: View {
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                             if missing {
-                                Text("Missing in Files")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.orange)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(Color.orange.opacity(0.14), in: Capsule())
-                                    .fixedSize()
+                                BroStatusPill("Missing in Files", tint: BroColor.statusWarning)
                             }
                         }
 

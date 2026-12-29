@@ -3,7 +3,7 @@ import SwiftUI
 
 struct GoalMovementRow: View {
     @Environment(PrivacyLock.self) private var privacy
-    @Environment(\.registryTheme) private var theme
+    @Environment(\.broTheme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var diameter: CGFloat = 40
 
@@ -80,13 +80,7 @@ struct GoalMovementRow: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
             HStack(spacing: 6) {
-                Text("Pot")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(accentColor)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(accentColor.opacity(0.13), in: Capsule())
-                    .fixedSize()
+                BroStatusPill("Pot", tint: accentColor)
                 Text(subtitleDetail)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
