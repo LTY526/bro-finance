@@ -35,7 +35,7 @@ struct SavingsGoalDetailView: View {
                     movementsSection(goal: goal, movements: movements)
                 }
                 .scrollContentBackground(.hidden)
-                .background(Color.financePaper)
+                .background(BroColor.paper)
                 .navigationTitle(goal.name)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -111,7 +111,7 @@ struct SavingsGoalDetailView: View {
                 ContentUnavailableView("Goal not found", systemImage: "target")
             }
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
     }
 
     private func heroSection(goal: SavingsGoal) -> some View {
@@ -135,7 +135,7 @@ struct SavingsGoalDetailView: View {
                     if !goal.isActive {
                         statusBadge(
                             goal.status == .completed ? "Completed" : "Cancelled",
-                            color: goal.status == .completed ? color : .secondary
+                            color: goal.status == .completed ? color : BroColor.statusNeutral
                         )
                     } else if goal.isGoalReached {
                         statusBadge("Goal Reached", color: color)
@@ -179,7 +179,7 @@ struct SavingsGoalDetailView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 
     private func statusBadge(_ text: String, color: Color) -> some View {
@@ -216,7 +216,7 @@ struct SavingsGoalDetailView: View {
             } label: {
                 HStack {
                     Image(systemName: goal.isGoalReached ? "checkmark.seal.fill" : "archivebox")
-                        .foregroundStyle(goal.isGoalReached ? Color.financeAccent : .secondary)
+                        .foregroundStyle(goal.isGoalReached ? BroColor.accent : .secondary)
                     Text(goal.isGoalReached ? "Target met · Close goal" : "Close / Cancel goal")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
@@ -229,7 +229,7 @@ struct SavingsGoalDetailView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("goal.detail.close")
-            .listRowBackground(Color.financeCard)
+            .listRowBackground(BroColor.card)
         }
     }
 
@@ -267,7 +267,7 @@ struct SavingsGoalDetailView: View {
                 .padding(.vertical, 2)
             }
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 
     private func movementsSection(goal: SavingsGoal, movements: [GoalMovement]) -> some View {
@@ -275,7 +275,7 @@ struct SavingsGoalDetailView: View {
             if let closeEvent = goal.events.last(where: { $0.kind == .closeRelease || $0.kind == .closeConsolidate }) {
                 HStack(spacing: 12) {
                     Image(systemName: goal.status == .completed ? "checkmark.circle.fill" : "xmark.circle.fill")
-                        .foregroundStyle(goal.status == .completed ? Color.financeAccent : .secondary)
+                        .foregroundStyle(goal.status == .completed ? BroColor.accent : .secondary)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(closeEvent.note.isEmpty ? "Goal closed" : closeEvent.note)
                             .font(.subheadline.weight(.medium))
@@ -317,7 +317,7 @@ struct SavingsGoalDetailView: View {
                 }
             }
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 }
 

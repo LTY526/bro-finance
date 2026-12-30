@@ -10,7 +10,7 @@ struct DueQueueBanner: View {
     @State private var expanded = false
 
     var body: some View {
-        let accent: Color = items.first?.status == .overdue ? BroColor.statusNegative : .financeAccent
+        let accent: Color = items.first?.status == .overdue ? BroColor.statusNegative : BroColor.accent
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text("Due now")
@@ -27,7 +27,7 @@ struct DueQueueBanner: View {
                         Image(systemName: "chevron.right").font(.caption2.bold())
                     }
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
+                    .foregroundStyle(BroColor.accent)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
@@ -43,7 +43,7 @@ struct DueQueueBanner: View {
                         HStack(spacing: 6) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .font(.caption)
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(BroColor.statusWarning)
                             Text("Auto-post paused · Release reserved savings goal funds in \(model.accountName(item.schedule.accountID)) to post.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -184,10 +184,10 @@ private struct ConfirmOccurrenceSheet: View {
                 } footer: {
                     Text("Changes apply to this transaction only.")
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
             }
             .scrollContentBackground(.hidden)
-            .background(Color.financePaper)
+            .background(BroColor.paper)
             .navigationTitle("Confirm transaction")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -228,7 +228,7 @@ private struct ConfirmOccurrenceSheet: View {
                 Button("OK", role: .cancel) {}
             } message: { Text(errorMessage ?? "") }
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled()
     }
@@ -331,7 +331,7 @@ struct UpcomingSchedulesBanner: View {
                         Image(systemName: "chevron.right").font(.caption2.bold())
                     }
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
+                    .foregroundStyle(BroColor.accent)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }

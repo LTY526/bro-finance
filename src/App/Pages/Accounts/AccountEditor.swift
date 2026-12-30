@@ -408,7 +408,7 @@ struct AccountEditor: View {
                         }
                     }
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
 
                 Section {
                     CalculatorAmountRow(
@@ -426,12 +426,12 @@ struct AccountEditor: View {
                 } footer: {
                     if draft.amount == nil {
                         Text("Enter a positive amount or zero with up to two decimal places.")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(BroColor.statusNegative)
                     } else {
                         Text("Enter the amount before any purchases or repayments recorded here.")
                     }
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
 
                 if draft.account.kind == .creditCard {
                     creditCardSection
@@ -462,7 +462,7 @@ struct AccountEditor: View {
                 } footer: {
                     Text("Optional opening date anchors when this account’s opening balance enters balance history.")
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
 
                 Section {
                     Toggle("Show in Apple Shortcuts", isOn: $draft.account.displayAtShortcut)
@@ -472,7 +472,7 @@ struct AccountEditor: View {
                 } footer: {
                     Text("Allow Siri, Apple Shortcuts, and the Action Button to log transactions or check this account.")
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
 
                 if !isNew {
                     let canDelete = model.ledger.canDeleteAccount(id: draft.account.id)
@@ -502,12 +502,12 @@ struct AccountEditor: View {
                             Text("Keep at least one active account.")
                         }
                     }
-                    .listRowBackground(Color.financeCard)
+                    .listRowBackground(BroColor.card)
                 }
             }
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            .background(Color.financePaper)
+            .background(BroColor.paper)
             .navigationTitle(isNew ? "Add account" : "Edit account")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
@@ -562,7 +562,7 @@ struct AccountEditor: View {
                 Text(errorMessage ?? "")
             }
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
     }
 
     // MARK: - Credit Card Section
@@ -623,12 +623,12 @@ struct AccountEditor: View {
         } footer: {
             if !draft.creditLimitIsValid {
                 Text("Enter a positive credit limit.")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(BroColor.statusNegative)
             } else {
                 Text("Pending installment plans on this card automatically display as held limit against your credit limit.")
             }
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 
     // MARK: - Loan Section
@@ -759,7 +759,7 @@ struct AccountEditor: View {
         } footer: {
             loanFooter
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 
     private var billingDayBinding: Binding<Int> {
@@ -784,18 +784,18 @@ struct AccountEditor: View {
         if draft.loanMethod != .simple {
             if draft.parsedLoanTenure == nil {
                 Text("Enter a loan period between 1 and 600 months.")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(BroColor.statusNegative)
             } else if !draft.loanPrincipalIsValid {
                 Text(draft.loanPrincipalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                      ? "Enter a positive original loan amount to calculate instalments."
                      : "Enter a positive loan amount within the supported range.")
-                    .foregroundStyle(draft.loanPrincipalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.secondary : Color.red)
+                    .foregroundStyle(draft.loanPrincipalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.secondary : BroColor.statusNegative)
             } else if draft.parsedLoanRate == nil {
                 Text("Enter an annual interest rate between 0% and 100%.")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(BroColor.statusNegative)
             } else if !draft.monthlyOverrideIsValid {
                 Text("Enter a positive monthly instalment within the supported range.")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(BroColor.statusNegative)
             } else {
                 switch draft.loanMethod {
                 case .simple:
@@ -841,7 +841,7 @@ struct AccountEditor: View {
         } footer: {
             Text("When enabled, transfers from everyday accounts into \(draft.account.name.isEmpty ? "this account" : draft.account.name) count toward Home spending, Insights, and matching budgets.")
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 
     private var openingLabel: String {

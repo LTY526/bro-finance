@@ -6,17 +6,11 @@ struct CashFlowCard: View {
     @Environment(AppModel.self) private var model
     @Environment(PrivacyLock.self) private var privacy
     @Environment(\.calendar) private var calendar
-    @Environment(\.colorScheme) private var scheme
     @State private var months = 6
     let month: Date
 
-    private var incomeColor: Color {
-        scheme == .dark ? .mint : Color(red: 0.06, green: 0.61, blue: 0.44)
-    }
-
-    private var spendingColor: Color {
-        scheme == .dark ? Color(red: 1, green: 0.5, blue: 0.46) : Color(red: 0.91, green: 0.34, blue: 0.31)
-    }
+    private var incomeColor: Color { BroColor.statusPositive }
+    private var spendingColor: Color { BroColor.statusNegative }
 
     var body: some View {
         let points = model.ledger.cashFlowTrend(endingIn: month, months: months, calendar: calendar)
@@ -54,7 +48,7 @@ struct CashFlowCard: View {
                     Spacer(minLength: 8)
                     privacy.amountText((net > 0 ? "+" : "") + model.money(net))
                         .font(.headline.monospacedDigit())
-                        .foregroundStyle(net < 0 ? spendingColor : Color.financeAccent)
+                        .foregroundStyle(net < 0 ? spendingColor : BroColor.accent)
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
                         .accessibilityIdentifier("insights.trendNet")
@@ -83,11 +77,11 @@ struct CashFlowCard: View {
             BarMark(x: .value("Month", point.label), y: .value("Amount", Double(point.income) / divisor))
                 .position(by: .value("Flow", "Income"))
                 .foregroundStyle(incomeColor)
-                .cornerRadius(3)
+                .cornerRadius(BroRadius.chartBar)
             BarMark(x: .value("Month", point.label), y: .value("Amount", Double(point.spent) / divisor))
                 .position(by: .value("Flow", "Spending"))
                 .foregroundStyle(spendingColor)
-                .cornerRadius(3)
+                .cornerRadius(BroRadius.chartBar)
         }
         .chartLegend(.hidden)
         .chartXAxis {

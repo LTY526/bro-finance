@@ -21,7 +21,7 @@ struct AccountGroupOrderSheet: View {
                     ForEach(order, id: \.self) { kind in
                         HStack(spacing: 12) {
                             Image(systemName: kind.icon)
-                                .foregroundStyle(Color.financeAccent)
+                                .foregroundStyle(BroColor.accent)
                                 .frame(width: 24)
                                 .accessibilityHidden(true)
                             Text(kind.pluralTitle)
@@ -39,11 +39,11 @@ struct AccountGroupOrderSheet: View {
                 } footer: {
                     Text("Drag to rearrange the order of account type sections on your Accounts screen.")
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
             }
             .environment(\.editMode, .constant(.active))
             .scrollContentBackground(.hidden)
-            .background(Color.financePaper)
+            .background(BroColor.paper)
             .navigationTitle("Reorder groups")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -72,21 +72,16 @@ struct AccountGroupOrderSheet: View {
                 Text(errorMessage ?? "")
             }
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
     }
 }
 
 // MARK: - Credit Card Segmented Limit Bar
 
 struct CreditCardLimitBar: View {
-    @Environment(\.colorScheme) private var scheme
     let usedFraction: Double
     let heldFraction: Double
     let height: CGFloat
-
-    private var usedColor: Color {
-        scheme == .dark ? Color(red: 1, green: 0.5, blue: 0.46) : Color(red: 0.91, green: 0.34, blue: 0.31)
-    }
 
     var body: some View {
         let safeUsed = usedFraction.isFinite ? max(0, min(1, usedFraction)) : 0
@@ -102,12 +97,12 @@ struct CreditCardLimitBar: View {
                 HStack(spacing: usedW > 0 && heldW > 0 ? 1 : 0) {
                     if usedW > 0 {
                         Rectangle()
-                            .fill(usedColor)
+                            .fill(BroColor.statusNegative)
                             .frame(width: usedW)
                     }
                     if heldW > 0 {
                         Rectangle()
-                            .fill(Color.orange)
+                            .fill(BroColor.statusWarning)
                             .frame(width: heldW)
                     }
                 }
@@ -123,14 +118,9 @@ struct CreditCardLimitBar: View {
 
 struct CreditCardDetailCard: View {
     @Environment(PrivacyLock.self) private var privacy
-    @Environment(\.colorScheme) private var scheme
     let account: Account
     let status: CreditCardStatus
     let onConfigure: () -> Void
-
-    private var usedColor: Color {
-        scheme == .dark ? Color(red: 1, green: 0.5, blue: 0.46) : Color(red: 0.91, green: 0.34, blue: 0.31)
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -155,18 +145,18 @@ struct CreditCardDetailCard: View {
                     ccMetric(
                         title: "Used",
                         value: MoneyInput.display(status.usedCents, currency: account.currencyCode),
-                        dotColor: usedColor
+                        dotColor: BroColor.statusNegative
                     )
                     ccMetric(
                         title: "Installments",
                         value: MoneyInput.display(status.heldInstallmentsCents, currency: account.currencyCode),
-                        dotColor: .orange
+                        dotColor: BroColor.statusWarning
                     )
                     if let avail = status.availableLimitCents {
                         ccMetric(
                             title: "Available",
                             value: MoneyInput.display(avail, currency: account.currencyCode),
-                            dotColor: avail < 0 ? usedColor : Color.financeAccent
+                            dotColor: avail < 0 ? BroColor.statusNegative : BroColor.accent
                         )
                     }
                 }
@@ -178,13 +168,13 @@ struct CreditCardDetailCard: View {
                     Spacer()
                     privacy.amountText(MoneyInput.display(status.heldInstallmentsCents, currency: account.currencyCode))
                         .font(.subheadline.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(BroColor.statusWarning)
                 }
                 .accessibilityElement(children: .combine)
 
                 Button("Set credit limit & billing cycle") { onConfigure() }
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
+                    .foregroundStyle(BroColor.accent)
             } else {
                 let hasCycle = status.nextStatementDate != nil || status.nextDueDate != nil
                 HStack {
@@ -201,7 +191,7 @@ struct CreditCardDetailCard: View {
                     Button("Set up") { onConfigure() }
                         .font(.subheadline.weight(.semibold))
                         .buttonStyle(.glass)
-                        .tint(Color.financeAccent)
+                        .tint(BroColor.accent)
                         .controlSize(.regular)
                 }
             }
@@ -226,7 +216,7 @@ struct CreditCardDetailCard: View {
                                 .foregroundStyle(.secondary)
                             Text(due.formatted(date: .abbreviated, time: .omitted))
                                 .font(.footnote.weight(.semibold))
-                                .foregroundStyle(Color.financeAccent)
+                                .foregroundStyle(BroColor.accent)
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -275,7 +265,7 @@ struct TransferAsExpenseBadge: View {
             HStack(spacing: 8) {
                 Image(systemName: "arrow.left.arrow.right.circle.fill")
                     .font(.subheadline)
-                    .foregroundStyle(Color.financeAccent)
+                    .foregroundStyle(BroColor.accent)
                     .accessibilityHidden(true)
                 Text("Transfers in count as \(category)")
                     .font(.caption.weight(.medium))
@@ -334,7 +324,7 @@ struct LoanDetailCard: View {
             if summary.method != .simple {
                 VStack(alignment: .leading, spacing: 6) {
                     ProgressView(value: summary.progressFraction)
-                        .tint(Color.financeAccent)
+                        .tint(BroColor.accent)
                     HStack {
                         Text("\(Int((summary.progressFraction * 100).rounded()))% paid off")
                             .font(.caption.weight(.medium))
@@ -358,12 +348,12 @@ struct LoanDetailCard: View {
                     loanMetric(
                         title: "Next principal",
                         value: MoneyInput.display(summary.nextPaymentPrincipal, currency: account.currencyCode),
-                        tint: Color.financeAccent
+                        tint: BroColor.accent
                     )
                     loanMetric(
                         title: "Next interest",
                         value: MoneyInput.display(summary.nextPaymentInterest, currency: account.currencyCode),
-                        tint: .orange
+                        tint: BroColor.statusWarning
                     )
                 }
 
@@ -386,11 +376,11 @@ struct LoanDetailCard: View {
                     HStack(spacing: 6) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.caption2)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(BroColor.statusWarning)
                             .accessibilityHidden(true)
                         Text("Monthly payment does not cover monthly interest.")
                             .font(.caption)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(BroColor.statusWarning)
                     }
                 }
             } else {
@@ -417,7 +407,7 @@ struct LoanDetailCard: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glass)
-                .tint(Color.financeAccent)
+                .tint(BroColor.accent)
                 .controlSize(.regular)
                 .accessibilityIdentifier("loan.syncBalance")
 
@@ -557,8 +547,8 @@ struct LoanBalanceSyncSheet: View {
                                 .font(.title2.weight(.semibold))
                                 .foregroundStyle(.secondary)
                             Text(revealing ? calculator.displayText : "••••")
-                                .font(.system(size: 42, weight: .bold, design: .rounded).monospacedDigit())
-                                .foregroundStyle(isInvalid ? Color.red : .primary)
+                                .font(BroTypography.amountHeroLarge)
+                                .foregroundStyle(isInvalid ? BroColor.statusNegative : .primary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.45)
                                 .accessibilityLabel(revealing ? "\(account.currencyCode) \(calculator.displayText)" : "Hidden balance")
@@ -595,7 +585,7 @@ struct LoanBalanceSyncSheet: View {
                     sync()
                 }
                 .frame(height: styleDebug.trayHeight)
-                .background(Color.financeCard)
+                .background(BroColor.card)
                 .onChange(of: calculator.displayText) { _, _ in
                     if didPrefill {
                         didEdit = true
@@ -603,7 +593,7 @@ struct LoanBalanceSyncSheet: View {
                     }
                 }
             }
-            .background(Color.financePaper)
+            .background(BroColor.paper)
             .navigationTitle("Sync Loan Balance")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -634,7 +624,7 @@ struct LoanBalanceSyncSheet: View {
                 didPrefill = true
             }
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
     }
 
     private func sync() {
@@ -701,11 +691,11 @@ struct LoanRateUpdateSheet: View {
                 } footer: {
                     Text("Records a rate change in this loan’s history and updates future interest estimates.")
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
             }
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            .background(Color.financePaper)
+            .background(BroColor.paper)
             .navigationTitle("Update Interest Rate")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -737,6 +727,6 @@ struct LoanRateUpdateSheet: View {
                 Text(errorMessage ?? "")
             }
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
     }
 }

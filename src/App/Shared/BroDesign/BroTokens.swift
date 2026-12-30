@@ -15,6 +15,9 @@ enum BroSpacing {
 }
 
 enum BroRadius {
+    static let none: CGFloat = 0
+    static let chartBar: CGFloat = 3
+    static let chartSector: CGFloat = 4
     static let compact: CGFloat = 6
     static let sm: CGFloat = 8
     static let subTile: CGFloat = 10
@@ -45,6 +48,10 @@ enum BroTypography {
     static let cardTitle: Font = .headline.weight(.semibold)
     static let metricValue: Font = .headline.weight(.bold).monospacedDigit()
     static let heroValue: Font = .system(.title, design: .rounded, weight: .bold)
+    static let keypadDigit: Font = .system(size: 20, weight: .semibold, design: .rounded).monospacedDigit()
+    static let amountSheetDisplay: Font = .system(size: 32, weight: .bold, design: .rounded).monospacedDigit()
+    static let amountHero: Font = .system(size: 38, weight: .bold, design: .rounded).monospacedDigit()
+    static let amountHeroLarge: Font = .system(size: 42, weight: .bold, design: .rounded).monospacedDigit()
 }
 
 enum BroLayoutMetrics {
@@ -298,12 +305,34 @@ enum BroColor {
     static let statusNegativeUIColor: UIColor = BroPalette.dynamic(light: 0xB91C1C, dark: 0xFCA5A5)
     static let statusNeutralUIColor: UIColor = BroPalette.dynamic(light: 0x4B5563, dark: 0xCBD5E1)
     static let onNegativeUIColor: UIColor = BroPalette.dynamic(light: 0xFFFFFF, dark: 0x111316)
+    /// Soft negative red designed specifically for dark `BroColor.heroSurface` cards
+    /// (passes WCAG 2.1 AA >= 4.75:1 across all 6 presets in both Light and Dark modes).
+    static let heroNegativeUIColor: UIColor = BroPalette.dynamic(light: 0xFCA5A5, dark: 0xFCA5A5)
+    static let chartReservedUIColor: UIColor = BroPalette.dynamic(light: 0x4F46E5, dark: 0x818CF8)
 
     static var statusPositive: Color { Color(uiColor: statusPositiveUIColor) }
     static var statusWarning: Color { Color(uiColor: statusWarningUIColor) }
     static var statusNegative: Color { Color(uiColor: statusNegativeUIColor) }
     static var statusNeutral: Color { Color(uiColor: statusNeutralUIColor) }
     static var onNegative: Color { Color(uiColor: onNegativeUIColor) }
+    static var heroNegative: Color { Color(uiColor: heroNegativeUIColor) }
+    static var chartReserved: Color { Color(uiColor: chartReservedUIColor) }
+
+    /// Categorical palette for multi-series charts (e.g. Spending/Income donut breakdown).
+    @MainActor static var chartSeries: [Color] {
+        [
+            BroColor.accent,
+            Color(uiColor: BroPalette.dynamic(light: 0xE89E38, dark: 0xF5B552)),
+            Color(uiColor: BroPalette.dynamic(light: 0x5856D6, dark: 0x7D7AFF)),
+            Color(uiColor: BroPalette.dynamic(light: 0x3DADB8, dark: 0x5BC8D4)),
+            Color(uiColor: BroPalette.dynamic(light: 0xE11D48, dark: 0xFB7185)),
+            Color(uiColor: BroPalette.dynamic(light: 0x9333EA, dark: 0xC084FC)),
+            Color(uiColor: BroPalette.dynamic(light: 0x0D9488, dark: 0x2DD4BF)),
+            Color(uiColor: BroPalette.dynamic(light: 0x2563EB, dark: 0x60A5FA)),
+            Color(uiColor: BroPalette.dynamic(light: 0xEA580C, dark: 0xFB923C)),
+            Color(uiColor: BroPalette.dynamic(light: 0x92400E, dark: 0xD97706))
+        ]
+    }
 
     static var border: Color { Color.primary.opacity(BroOpacity.border) }
     static var borderStrong: Color { Color.primary.opacity(BroOpacity.borderStrong) }

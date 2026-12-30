@@ -51,7 +51,7 @@ struct SpendingCard: View {
                 metric(
                     "Balance",
                     value: balanceText,
-                    color: summary.balance > 0 ? Color.financeHeroHighlight : .white,
+                    color: summary.balance > 0 ? BroColor.heroHighlight : .white,
                     identifier: "home.balance"
                 )
             }
@@ -61,7 +61,7 @@ struct SpendingCard: View {
         .padding(.vertical, 14)
         .background {
             ZStack(alignment: .trailing) {
-                Color.financeHeroSurface
+                BroColor.heroSurface
                 Image(systemName: "chart.pie.fill")
                     .resizable()
                     .scaledToFit()
@@ -76,11 +76,11 @@ struct SpendingCard: View {
     }
 
     private var spendingColor: Color {
-        summary.spent > 0 ? Color(red: 1.0, green: 0.45, blue: 0.42) : .white
+        summary.spent > 0 ? BroColor.heroNegative : .white
     }
 
     private var incomeColor: Color {
-        summary.income > 0 ? Color.financeHeroHighlight : .white
+        summary.income > 0 ? BroColor.heroHighlight : .white
     }
 
     private var balanceText: String {

@@ -64,7 +64,7 @@ struct CalculatorAmountRow: View {
                     Spacer(minLength: 4)
                     Image(systemName: "keyboard")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.financeAccent.opacity(0.75))
+                        .foregroundStyle(BroColor.accent.opacity(0.75))
                         .accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
@@ -80,7 +80,7 @@ struct CalculatorAmountRow: View {
                     }
                     valueText
                         .font(.body.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(isPlaceholder ? Color.secondary.opacity(0.7) : Color.financeAccent)
+                        .foregroundStyle(isPlaceholder ? Color.secondary.opacity(0.7) : BroColor.accent)
                         .lineLimit(1)
                         .minimumScaleFactor(0.65)
                 }
@@ -173,10 +173,10 @@ struct CalculatorAmountSheet: View {
                     HStack(spacing: 8) {
                         Spacer(minLength: 0)
                         Text(revealing ? "\(currency) \(calculator.displayText)" : "\(currency) ••••")
-                            .font(.system(size: 32, weight: .bold, design: .rounded).monospacedDigit())
+                            .font(BroTypography.amountSheetDisplay)
                             .lineLimit(1)
                             .minimumScaleFactor(0.45)
-                            .foregroundStyle(isInvalid ? Color.red : .primary)
+                            .foregroundStyle(isInvalid ? BroColor.statusNegative : .primary)
                             .accessibilityLabel(revealing ? "\(currency) \(calculator.displayText)" : "Hidden amount")
                             .accessibilityIdentifier("calcSheet.display")
                         if maskWhenPrivate && privacy.hideBalances {
@@ -194,7 +194,7 @@ struct CalculatorAmountSheet: View {
                     if isInvalid, maxCents < CalculatorEngine.maxMoneyCents {
                         Text("Max \(MoneyInput.display(maxCents, currency: currency))")
                             .font(.caption)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(BroColor.statusNegative)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -211,12 +211,12 @@ struct CalculatorAmountSheet: View {
                     }
                 }
                 .frame(height: styleDebug.trayHeight)
-                .background(Color.financeCard)
+                .background(BroColor.card)
                 .onChange(of: calculator.displayText) { _, _ in
                     if !revealing { revealing = true }
                 }
             }
-            .background(Color.financePaper)
+            .background(BroColor.paper)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -232,7 +232,7 @@ struct CalculatorAmountSheet: View {
                 }
             }
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
     }
 }
 

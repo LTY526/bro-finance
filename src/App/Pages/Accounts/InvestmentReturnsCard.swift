@@ -32,7 +32,6 @@ struct InvestmentReturnsCard: View {
     }
 
     @Environment(PrivacyLock.self) private var privacy
-    @Environment(\.colorScheme) private var scheme
 
     let summary: InvestmentAccountSummary
     let onUpdateValue: () -> Void
@@ -40,13 +39,8 @@ struct InvestmentReturnsCard: View {
     @State private var cadence: Cadence = .monthly
     @State private var selectedPeriodID: String?
 
-    private var positiveColor: Color {
-        scheme == .dark ? .mint : Color(red: 0.06, green: 0.61, blue: 0.44)
-    }
-
-    private var negativeColor: Color {
-        scheme == .dark ? Color(red: 1, green: 0.5, blue: 0.46) : Color(red: 0.91, green: 0.34, blue: 0.31)
-    }
+    private var positiveColor: Color { BroColor.statusPositive }
+    private var negativeColor: Color { BroColor.statusNegative }
 
     private var activePeriods: [InvestmentReturnPeriod] {
         cadence == .monthly ? summary.monthlyPeriods : summary.yearlyPeriods
@@ -124,7 +118,7 @@ struct InvestmentReturnsCard: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(Color.financePaper, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(BroColor.paper, in: RoundedRectangle(cornerRadius: BroRadius.subTile, style: .continuous))
         .accessibilityIdentifier("investment.returns.selectedPeriod")
     }
 
@@ -163,7 +157,7 @@ struct InvestmentReturnsCard: View {
                     y: .value("Return", Double(period.gainCents) / divisor)
                 )
                 .foregroundStyle(barColor(for: period))
-                .cornerRadius(3)
+                .cornerRadius(BroRadius.chartBar)
                 .opacity(selectedPeriodID == nil || selectedPeriodID == period.id ? 1.0 : 0.4)
             }
         }
@@ -268,7 +262,7 @@ struct InvestmentReturnsCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(Color.financePaper, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(BroColor.paper, in: RoundedRectangle(cornerRadius: BroRadius.inner, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(identifier)
     }
@@ -306,18 +300,12 @@ struct InvestmentReturnsCard: View {
 
 struct InvestmentValuationRow: View {
     @Environment(PrivacyLock.self) private var privacy
-    @Environment(\.colorScheme) private var scheme
 
     let item: ResolvedInvestmentValuation
     let currencyCode: String
 
-    private var positiveColor: Color {
-        scheme == .dark ? .mint : Color(red: 0.06, green: 0.61, blue: 0.44)
-    }
-
-    private var negativeColor: Color {
-        scheme == .dark ? Color(red: 1, green: 0.5, blue: 0.46) : Color(red: 0.91, green: 0.34, blue: 0.31)
-    }
+    private var positiveColor: Color { BroColor.statusPositive }
+    private var negativeColor: Color { BroColor.statusNegative }
 
     private var gainColor: Color {
         if item.gainCents > 0 { return positiveColor }

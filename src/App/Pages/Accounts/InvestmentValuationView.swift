@@ -36,7 +36,6 @@ struct InvestmentValuationView: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
     @Environment(\.timeZone) private var timeZone
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
 
     @Namespace private var modeAnimation
@@ -73,13 +72,8 @@ struct InvestmentValuationView: View {
 
     private var editing: Bool { existing != nil }
 
-    private var positiveColor: Color {
-        scheme == .dark ? .mint : Color(red: 0.06, green: 0.61, blue: 0.44)
-    }
-
-    private var negativeColor: Color {
-        scheme == .dark ? Color(red: 1, green: 0.5, blue: 0.46) : Color(red: 0.91, green: 0.34, blue: 0.31)
-    }
+    private var positiveColor: Color { BroColor.statusPositive }
+    private var negativeColor: Color { BroColor.statusNegative }
 
     private var effectiveDate: Date {
         if let existing, !didModifyDate {
@@ -161,11 +155,11 @@ struct InvestmentValuationView: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
                     .padding(.bottom, 6)
-                    .background(Color.financePaper)
+                    .background(BroColor.paper)
 
                 formContent
             }
-            .background(Color.financePaper)
+            .background(BroColor.paper)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if noteFocused {
                     floatingKeyboardBar
@@ -213,7 +207,7 @@ struct InvestmentValuationView: View {
                 Text(saveError ?? "")
             }
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
         .interactiveDismissDisabled()
     }
 
@@ -235,7 +229,7 @@ struct InvestmentValuationView: View {
                         .frame(maxWidth: .infinity, minHeight: BroLayoutMetrics.minimumHitSize)
                         .background {
                             if selected {
-                                Capsule().fill(Color.financeAccent)
+                                Capsule().fill(BroColor.accent)
                                     .matchedGeometryEffect(id: "valuationMode", in: modeAnimation)
                             }
                         }
@@ -247,8 +241,8 @@ struct InvestmentValuationView: View {
             }
         }
         .padding(4)
-        .background(Color.financeCard, in: Capsule())
-        .overlay(Capsule().stroke(Color.primary.opacity(0.08)))
+        .background(BroColor.card, in: Capsule())
+        .overlay(Capsule().stroke(BroColor.border))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("valuation.mode")
     }
@@ -264,7 +258,7 @@ struct InvestmentValuationView: View {
                     if case .invalid(let message) = resolution {
                         Text(message)
                             .font(.footnote)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(BroColor.statusNegative)
                             .padding(.horizontal, 4)
                             .accessibilityIdentifier("valuation.hint")
                     }
@@ -289,11 +283,11 @@ struct InvestmentValuationView: View {
                 .padding(.top, 6)
                 .padding(.bottom, 16)
             }
-            .background(Color.financePaper)
+            .background(BroColor.paper)
 
             bottomTray
         }
-        .background(Color.financePaper)
+        .background(BroColor.paper)
     }
 
     private var inputCard: some View {
@@ -359,7 +353,7 @@ struct InvestmentValuationView: View {
             HStack(spacing: 12) {
                 Text("Note")
                     .font(.system(size: styleDebug.fieldLabelSize, weight: .medium))
-                    .foregroundStyle(isActive ? Color.financeAccent : .secondary)
+                    .foregroundStyle(isActive ? BroColor.accent : .secondary)
                     .lineLimit(1)
                     .frame(width: trayLabelWidth, alignment: .leading)
                 TextField("Optional note (e.g. Monthly statement)", text: $note)
@@ -374,7 +368,7 @@ struct InvestmentValuationView: View {
             }
             .frame(minHeight: styleDebug.formRowHeight)
             Rectangle()
-                .fill(isActive ? Color.financeAccent : Color.clear)
+                .fill(isActive ? BroColor.accent : Color.clear)
                 .frame(height: isActive ? 2 : 0)
         }
     }
@@ -507,7 +501,7 @@ struct InvestmentValuationView: View {
             .accessibilityIdentifier("valuation.date.picker")
         }
         .background {
-            Color.financeCard
+            BroColor.card
                 .ignoresSafeArea(edges: .bottom)
         }
     }
@@ -557,7 +551,7 @@ struct InvestmentValuationView: View {
             } label: {
                 Text("Done")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
+                    .foregroundStyle(BroColor.accent)
                     .padding(.horizontal, 16)
                     .frame(minHeight: BroLayoutMetrics.minimumHitSize)
                     .contentShape(Capsule())
@@ -575,7 +569,7 @@ struct InvestmentValuationView: View {
     private var amountForegroundColor: Color {
         switch resolution {
         case .valid: .primary
-        case .invalid: .red
+        case .invalid: BroColor.statusNegative
         }
     }
 
@@ -598,7 +592,7 @@ struct InvestmentValuationView: View {
                 HStack(spacing: 12) {
                     Text(label)
                         .font(.system(size: styleDebug.fieldLabelSize, weight: .medium))
-                        .foregroundStyle(isActive ? Color.financeAccent : .secondary)
+                        .foregroundStyle(isActive ? BroColor.accent : .secondary)
                         .lineLimit(1)
                         .frame(width: trayLabelWidth, alignment: .leading)
                     value()
@@ -617,7 +611,7 @@ struct InvestmentValuationView: View {
 
     private func trayDivider(isActive: Bool) -> some View {
         Rectangle()
-            .fill(isActive ? Color.financeAccent : Color.primary.opacity(0.1))
+            .fill(isActive ? BroColor.accent : BroColor.border)
             .frame(height: isActive ? 2 : 1)
     }
 

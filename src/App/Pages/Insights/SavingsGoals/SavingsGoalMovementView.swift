@@ -127,11 +127,11 @@ struct SavingsGoalMovementView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 8)
                         .padding(.bottom, 6)
-                        .background(Color.financePaper)
+                        .background(BroColor.paper)
 
                     movementForm(goal: goal)
                 }
-                .background(Color.financePaper)
+                .background(BroColor.paper)
                 .navigationTitle(goal.name)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -170,7 +170,7 @@ struct SavingsGoalMovementView: View {
                 }
             }
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
         .interactiveDismissDisabled()
     }
 
@@ -190,7 +190,7 @@ struct SavingsGoalMovementView: View {
                         .frame(maxWidth: .infinity, minHeight: BroLayoutMetrics.minimumHitSize)
                         .background {
                             if selected {
-                                Capsule().fill(Color.financeAccent)
+                                Capsule().fill(BroColor.accent)
                                     .matchedGeometryEffect(id: "goalMode", in: modeAnimation)
                             }
                         }
@@ -202,8 +202,8 @@ struct SavingsGoalMovementView: View {
             }
         }
         .padding(4)
-        .background(Color.financeCard, in: Capsule())
-        .overlay(Capsule().stroke(Color.primary.opacity(0.08)))
+        .background(BroColor.card, in: Capsule())
+        .overlay(Capsule().stroke(BroColor.border))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("goal.movement.mode")
     }
@@ -240,7 +240,7 @@ struct SavingsGoalMovementView: View {
                     if let validationError {
                         Text(validationError)
                             .font(.footnote.weight(.medium))
-                            .foregroundStyle(.red)
+                            .foregroundStyle(BroColor.statusNegative)
                             .padding(.horizontal, 4)
                     } else if let accountID = resolvedAccountID {
                         let limitLabel = mode == .topUp ? "Available in \(model.accountName(accountID))" : "Reserved in \(model.accountName(accountID))"
@@ -260,7 +260,7 @@ struct SavingsGoalMovementView: View {
                 .padding(.top, 6)
                 .padding(.bottom, 16)
             }
-            .background(Color.financePaper)
+            .background(BroColor.paper)
 
             if let field = activeTrayField, field != .note {
                 activeTray(for: field, goal: goal)
@@ -301,7 +301,7 @@ struct SavingsGoalMovementView: View {
                 HStack(spacing: 6) {
                     Image(systemName: account.kind.icon)
                         .font(.system(size: styleDebug.fieldValueSize, weight: .semibold))
-                        .foregroundStyle(Color.financeAccent)
+                        .foregroundStyle(BroColor.accent)
                     Text(account.name)
                         .font(.system(size: styleDebug.fieldValueSize, weight: .medium))
                         .lineLimit(1)
@@ -320,7 +320,7 @@ struct SavingsGoalMovementView: View {
 
     private var amountForegroundColor: Color {
         if calculator.isEmpty { return .secondary }
-        if validationError != nil || calculator.evaluatedCents == nil { return .red }
+        if validationError != nil || calculator.evaluatedCents == nil { return BroColor.statusNegative }
         return .primary
     }
 
@@ -342,14 +342,14 @@ struct SavingsGoalMovementView: View {
                 HStack(spacing: 12) {
                     Text(label)
                         .font(.system(size: styleDebug.fieldLabelSize, weight: .medium))
-                        .foregroundStyle(isActive ? Color.financeAccent : .secondary)
+                        .foregroundStyle(isActive ? BroColor.accent : .secondary)
                         .frame(width: trayLabelWidth, alignment: .leading)
                     content()
                     Spacer(minLength: 0)
                 }
                 .frame(minHeight: styleDebug.formRowHeight)
                 Rectangle()
-                    .fill(isActive ? Color.financeAccent : Color.primary.opacity(0.1))
+                    .fill(isActive ? BroColor.accent : BroColor.border)
                     .frame(height: isActive ? 2 : 1)
             }
             .contentShape(Rectangle())
@@ -364,7 +364,7 @@ struct SavingsGoalMovementView: View {
             HStack(spacing: 12) {
                 Text("Note")
                     .font(.system(size: styleDebug.fieldLabelSize, weight: .medium))
-                    .foregroundStyle(isActive ? Color.financeAccent : .secondary)
+                    .foregroundStyle(isActive ? BroColor.accent : .secondary)
                     .frame(width: trayLabelWidth, alignment: .leading)
                 TextField("Optional note", text: $note)
                     .font(.system(size: styleDebug.fieldValueSize, weight: .medium))
@@ -378,7 +378,7 @@ struct SavingsGoalMovementView: View {
             }
             .frame(minHeight: styleDebug.formRowHeight)
             Rectangle()
-                .fill(isActive ? Color.financeAccent : Color.clear)
+                .fill(isActive ? BroColor.accent : Color.clear)
                 .frame(height: isActive ? 2 : 0)
         }
     }
@@ -404,7 +404,7 @@ struct SavingsGoalMovementView: View {
                 dateTrayBody
                     .frame(height: styleDebug.trayHeight)
             }
-            .background { Color.financeCard.ignoresSafeArea(edges: .bottom) }
+            .background { BroColor.card.ignoresSafeArea(edges: .bottom) }
         case .account:
             VStack(spacing: 0) {
                 Divider()
@@ -421,7 +421,7 @@ struct SavingsGoalMovementView: View {
                 accountTrayBody(goal: goal)
                     .frame(height: styleDebug.trayHeight)
             }
-            .background { Color.financeCard.ignoresSafeArea(edges: .bottom) }
+            .background { BroColor.card.ignoresSafeArea(edges: .bottom) }
         case .amount:
             CalculatorTrayView(
                 title: field.title,
@@ -496,11 +496,11 @@ struct SavingsGoalMovementView: View {
                             .padding(.vertical, 6)
                             .background(
                                 RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
-                                    .fill(selected ? Color.financeAccent.opacity(0.12) : Color.financePaper)
+                                    .fill(selected ? BroColor.accent.opacity(0.12) : BroColor.paper)
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
-                                    .stroke(selected ? Color.financeAccent : BroColor.border, lineWidth: selected ? 1.5 : 1)
+                                    .stroke(selected ? BroColor.accent : BroColor.border, lineWidth: selected ? 1.5 : 1)
                             )
                         }
                         .buttonStyle(.plain)

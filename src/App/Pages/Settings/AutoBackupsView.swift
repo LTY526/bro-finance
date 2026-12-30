@@ -53,7 +53,7 @@ struct AutoBackupsView: View {
             } footer: {
                 Text("Snapshots run automatically on app launch and backgrounding when your ledger changes (excluding receipt photos). Private copies stay inside app storage with iOS Data Protection. Enabling “Also mirror to Files” writes unencrypted JSON copies to Files → On My iPhone → bro-finance/AutoBackups, which are included in iOS device backups.")
             }
-            .listRowBackground(Color.financeCard)
+            .listRowBackground(BroColor.card)
 
             Section {
                 if snapshots.isEmpty {
@@ -62,7 +62,7 @@ struct AutoBackupsView: View {
                         systemImage: "externaldrive.badge.timemachine",
                         description: Text("Tap “Back up now” or keep Daily backups enabled to save local recovery points.")
                     )
-                    .listRowBackground(Color.financeCard)
+                    .listRowBackground(BroColor.card)
                 } else {
                     ForEach(Array(snapshots.enumerated()), id: \.element.id) { index, snapshot in
                         Button {
@@ -83,9 +83,9 @@ struct AutoBackupsView: View {
                             Button("Export", systemImage: "square.and.arrow.up") {
                                 exportSnapshot(snapshot)
                             }
-                            .tint(Color.financeAccent)
+                            .tint(BroColor.accent)
                         }
-                        .listRowBackground(Color.financeCard)
+                        .listRowBackground(BroColor.card)
                     }
                 }
             } header: {
@@ -103,12 +103,12 @@ struct AutoBackupsView: View {
                     }
                     .accessibilityIdentifier("autoBackups.deleteAll")
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Color.financePaper)
-        .tint(Color.financeAccent)
+        .background(BroColor.paper)
+        .tint(BroColor.accent)
         .navigationTitle("Auto Backups")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { reloadSnapshots() }

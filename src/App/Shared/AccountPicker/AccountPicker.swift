@@ -90,11 +90,11 @@ struct AccountPicker: View {
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 8)
                                 .background(
-                                    tileShape.fill(selected ? Color.financeAccent.opacity(0.12) : Color.financePaper)
+                                    tileShape.fill(selected ? BroColor.accent.opacity(0.12) : BroColor.paper)
                                 )
                                 .overlay(
                                     tileShape.stroke(
-                                        selected ? Color.financeAccent : BroColor.border,
+                                        selected ? BroColor.accent : BroColor.border,
                                         lineWidth: selected ? 1.5 : 1
                                     )
                                 )
@@ -106,7 +106,7 @@ struct AccountPicker: View {
                     }
                     .padding(BroLayoutMetrics.screenHorizontalPadding)
                 }
-                .background(Color.financeCard)
+                .background(BroColor.card)
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -116,7 +116,7 @@ struct AccountPicker: View {
                     }
                 }
             }
-            .tint(Color.financeAccent)
+            .tint(BroColor.accent)
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }

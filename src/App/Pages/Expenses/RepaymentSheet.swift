@@ -20,7 +20,7 @@ struct RepaymentSheet: View {
                 } else {
                     ContentUnavailableView("Repayment unavailable", systemImage: "receipt")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color.financePaper)
+                        .background(BroColor.paper)
                         .navigationTitle("Record repayment")
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
@@ -38,7 +38,7 @@ struct RepaymentSheet: View {
                 }
             }
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
         .withStyleDebugOverlay()
         .interactiveDismissDisabled()
     }
@@ -186,14 +186,14 @@ private struct RepaymentForm: View {
                 .padding(.bottom, BroLayoutMetrics.sectionSpacing)
             }
             .scrollIndicators(.hidden)
-            .background(Color.financePaper)
+            .background(BroColor.paper)
 
             if let activeTray {
                 bottomTray(for: activeTray)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .background(Color.financePaper)
+        .background(BroColor.paper)
         .navigationTitle("Record repayment")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -259,7 +259,7 @@ private struct RepaymentForm: View {
                 .font(.caption2.weight(.bold))
                 .foregroundStyle(theme.onAccent)
                 .frame(width: 22, height: 22)
-                .background(Color.financeAccent, in: Circle())
+                .background(BroColor.accent, in: Circle())
                 .accessibilityHidden(true)
 
             Text(share.name)
@@ -272,13 +272,13 @@ private struct RepaymentForm: View {
 
             Text(remaining > 0 ? "Pending \(MoneyInput.symbolDisplay(remaining, currency: purchaseCurrency))" : "Paid in full")
                 .font(.caption.weight(.medium))
-                .foregroundStyle(remaining > 0 ? .secondary : Color.financeAccent)
+                .foregroundStyle(remaining > 0 ? .secondary : BroColor.accent)
                 .lineLimit(1)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 7)
-        .background(Color.financeCard, in: Capsule())
-        .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 1))
+        .background(BroColor.card, in: Capsule())
+        .overlay(Capsule().stroke(BroColor.border, lineWidth: 1))
     }
 
     private func amountHero(remaining: Int64, cents: Int64?, amountValid: Bool) -> some View {
@@ -294,15 +294,15 @@ private struct RepaymentForm: View {
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Text("+")
                             .font(.title2.weight(.bold))
-                            .foregroundStyle(Color.financeAccent.opacity(0.85))
+                            .foregroundStyle(BroColor.accent.opacity(0.85))
                         Text(calculator.displayText)
-                            .font(.system(size: 38, weight: .bold, design: .rounded).monospacedDigit())
+                            .font(BroTypography.amountHero)
                             .foregroundStyle(heroAmountColor(amountValid: amountValid))
                             .lineLimit(1)
                             .minimumScaleFactor(0.55)
                         if activeTray == .amount {
-                            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                                .fill(Color.financeAccent)
+                            Capsule()
+                                .fill(BroColor.accent)
                                 .frame(width: 2.5, height: 30)
                                 .alignmentGuide(.firstTextBaseline) { d in d[.bottom] - 3 }
                                 .accessibilityHidden(true)
@@ -328,7 +328,7 @@ private struct RepaymentForm: View {
 
     private func heroAmountColor(amountValid: Bool) -> Color {
         if calculator.isEmpty { return .secondary }
-        return amountValid ? Color.financeAccent : .red
+        return amountValid ? BroColor.accent : BroColor.statusNegative
     }
 
     @ViewBuilder
@@ -343,7 +343,7 @@ private struct RepaymentForm: View {
             }
         } else if let cents, cents > remaining {
             Text("Includes \(MoneyInput.symbolDisplay(cents - remaining, currency: purchaseCurrency)) extra · reduces your cost")
-                .foregroundStyle(Color.financeAccent)
+                .foregroundStyle(BroColor.accent)
         } else if let cents, cents < remaining {
             Text("\(purchase.title) · \(MoneyInput.symbolDisplay(remaining - cents, currency: purchaseCurrency)) remaining")
                 .foregroundStyle(.secondary)
@@ -363,7 +363,7 @@ private struct RepaymentForm: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
         .accessibilityIdentifier("repayment.settleRemaining")
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -396,7 +396,7 @@ private struct RepaymentForm: View {
                     } else {
                         Text("Enter a positive credited amount and rate")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.red)
+                            .foregroundStyle(BroColor.statusNegative)
                     }
                     Text("1 \(purchaseCurrency) = \(RateFormat.edit(conversion.rate)) \(receivingCurrency)")
                         .font(.caption.monospacedDigit())
@@ -405,7 +405,7 @@ private struct RepaymentForm: View {
                 Spacer(minLength: 4)
                 Text("Edit FX")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
+                    .foregroundStyle(BroColor.accent)
             }
             .padding(.horizontal, BroLayoutMetrics.insetRowHorizontalPadding)
             .padding(.vertical, 10)
@@ -437,7 +437,7 @@ private struct RepaymentForm: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Received in")
                         .font(.caption)
-                        .foregroundStyle(isActive ? Color.financeAccent : .secondary)
+                        .foregroundStyle(isActive ? BroColor.accent : .secondary)
                     Text("\(account?.name ?? "Select account") · \(receivingCurrency)")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
@@ -613,13 +613,13 @@ private struct RepaymentForm: View {
         .background {
             let sheetShape = UnevenRoundedRectangle(
                 topLeadingRadius: BroRadius.card,
-                bottomLeadingRadius: 0,
-                bottomTrailingRadius: 0,
+                bottomLeadingRadius: BroRadius.none,
+                bottomTrailingRadius: BroRadius.none,
                 topTrailingRadius: BroRadius.card,
                 style: .continuous
             )
             sheetShape
-                .fill(Color.financeCard)
+                .fill(BroColor.card)
                 .shadow(color: .black.opacity(0.08), radius: 10, y: -3)
                 .overlay(alignment: .top) {
                     sheetShape
@@ -669,11 +669,11 @@ private struct RepaymentForm: View {
                         .padding(.vertical, 6)
                         .background(
                             RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
-                                .fill(selected ? Color.financeAccent.opacity(0.12) : Color.financePaper)
+                                .fill(selected ? BroColor.accent.opacity(0.12) : BroColor.paper)
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
-                                .stroke(selected ? Color.financeAccent : BroColor.border, lineWidth: selected ? 1.5 : 1)
+                                .stroke(selected ? BroColor.accent : BroColor.border, lineWidth: selected ? 1.5 : 1)
                         )
                     }
                     .buttonStyle(.plain)
@@ -756,7 +756,7 @@ private struct RepaymentForm: View {
             .minimumScaleFactor(0.7)
             .padding(.horizontal, 10)
             .frame(height: 36)
-            .background(editingFXRate == isRate ? Color.financeAccent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 10))
+            .background(editingFXRate == isRate ? BroColor.accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: BroRadius.subTile, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

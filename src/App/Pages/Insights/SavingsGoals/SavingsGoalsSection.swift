@@ -87,9 +87,9 @@ struct SavingsGoalsSection: View {
         HStack(spacing: 14) {
             Image(systemName: "target")
                 .font(.title2.weight(.medium))
-                .foregroundStyle(Color.financeAccent)
+                .foregroundStyle(BroColor.accent)
                 .frame(width: 46, height: 46)
-                .background(Color.financeAccent.opacity(0.1), in: Circle())
+                .background(BroColor.accent.opacity(0.1), in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Create a savings pot").font(.headline)
@@ -209,7 +209,7 @@ private struct ClosedSavingsGoalRow: View {
     var body: some View {
         let color = SavingsGoalPalette.color(for: goal.colorName)
         let isCompleted = goal.status == .completed
-        let pillColor: Color = isCompleted ? color : .secondary
+        let pillColor: Color = isCompleted ? color : BroColor.statusNeutral
         let statusText = isCompleted ? "Completed" : "Cancelled"
         let amount = MoneyInput.display(goal.finalSavedCents, currency: goal.currencyCode)
         let summary = goal.closedSummary ?? (isCompleted ? "Target met" : "Closed")

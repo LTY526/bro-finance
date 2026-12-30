@@ -16,7 +16,6 @@ struct BalanceHistoryView: View {
     @Environment(AppModel.self) private var model
     @Environment(PrivacyLock.self) private var privacy
     @Environment(\.calendar) private var calendar
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.broTheme) private var theme
 
     @State private var granularity: HistoryGranularity = .month
@@ -40,13 +39,8 @@ struct BalanceHistoryView: View {
         return "Account History"
     }
 
-    private var positiveColor: Color {
-        scheme == .dark ? .mint : Color(red: 0.06, green: 0.61, blue: 0.44)
-    }
-
-    private var negativeColor: Color {
-        scheme == .dark ? Color(red: 1, green: 0.5, blue: 0.46) : Color(red: 0.91, green: 0.34, blue: 0.31)
-    }
+    private var positiveColor: Color { BroColor.statusPositive }
+    private var negativeColor: Color { BroColor.statusNegative }
 
     var body: some View {
         let series = model.balanceHistory(
@@ -132,7 +126,7 @@ struct BalanceHistoryView: View {
             .padding(.top, 12)
             .padding(.bottom, 28)
         }
-        .background(Color.financePaper)
+        .background(BroColor.paper)
         .navigationTitle(navigationTitleText)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -326,11 +320,11 @@ private struct HistoryChartCard: View {
     private var chartColor: Color {
         switch selectedMetric {
         case .netWorth, .balance, .available:
-            activeValue < 0 ? negativeColor : Color.financeAccent
+            activeValue < 0 ? negativeColor : BroColor.accent
         case .debt:
             negativeColor
         case .reserved:
-            Color.indigo
+            BroColor.chartReserved
         case .cashFlow:
             activeValue < 0 ? negativeColor : positiveColor
         }
@@ -474,7 +468,7 @@ private struct HistoryChartCard: View {
                                 .foregroundStyle(.primary)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
-                                .background(Color.financeCard, in: Capsule())
+                                .background(BroColor.card, in: Capsule())
                                 .overlay(Capsule().stroke(chartColor.opacity(0.45), lineWidth: 1))
                         }
                     }
@@ -487,11 +481,12 @@ private struct HistoryChartCard: View {
                 .foregroundStyle(chartColor)
                 .annotation(position: .overlay) {
                     Circle()
-                        .stroke(Color.financeCard, lineWidth: 2)
+                        .stroke(BroColor.card, lineWidth: 2)
                         .frame(width: 10, height: 10)
                 }
             }
         }
+        .id("\(BroActivePalette.shared.preset.rawValue)-\(BroActivePalette.shared.accentOverride != nil)")
         .chartLegend(.hidden)
         .chartXScale(domain: firstIdx...xDomainUpper)
         .chartYScale(domain: lowerBound...upperBound)
@@ -606,7 +601,7 @@ private struct HistoryPeriodBar: View {
                 Image(systemName: "chevron.left")
                     .font(.subheadline.weight(.semibold))
                     .frame(width: 34, height: 34)
-                    .background(Color.financeCard, in: Circle())
+                    .background(BroColor.card, in: Circle())
                     .overlay(Circle().stroke(theme.border, lineWidth: 1))
                     .frame(minWidth: BroLayoutMetrics.minimumHitSize, minHeight: BroLayoutMetrics.minimumHitSize)
                     .contentShape(Rectangle())
@@ -654,7 +649,7 @@ private struct HistoryPeriodBar: View {
                 Image(systemName: "chevron.right")
                     .font(.subheadline.weight(.semibold))
                     .frame(width: 34, height: 34)
-                    .background(Color.financeCard, in: Circle())
+                    .background(BroColor.card, in: Circle())
                     .overlay(Circle().stroke(theme.border, lineWidth: 1))
                     .frame(minWidth: BroLayoutMetrics.minimumHitSize, minHeight: BroLayoutMetrics.minimumHitSize)
                     .contentShape(Rectangle())
@@ -816,7 +811,7 @@ private struct HistoryCategoryBreakdownSection: View {
     private func categoryRowView(row: HistoryCategoryRow, tint: Color, kind: Purchase.Kind) -> some View {
         let isExpanded = expandedCategoryID == row.id
         let isUncategorized = CategoryCatalog.isUncategorized(row.parent)
-        let rowTint: Color = isUncategorized ? Color(.systemGray) : tint
+        let rowTint: Color = isUncategorized ? BroColor.statusNeutral : tint
         let shareText = row.shareOfTotal.formatted(.percent.precision(.fractionLength(0...1)))
         let countText = row.transactionCount == 1 ? "1 transaction" : "\(row.transactionCount) transactions"
         let amountFormatted = MoneyInput.display(row.amount, currency: currencyCode)
@@ -905,7 +900,7 @@ private struct HistoryCategoryBreakdownSection: View {
                 .buttonStyle(.plain)
             }
         }
-        .background(Color.financePaper.opacity(0.65), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(BroColor.paper.opacity(0.65), in: RoundedRectangle(cornerRadius: BroRadius.inner, style: .continuous))
         .padding(.horizontal, 12)
         .padding(.bottom, 12)
     }

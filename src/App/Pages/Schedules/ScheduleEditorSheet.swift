@@ -102,7 +102,7 @@ struct ScheduleEditorSheet: View {
                         }
                     }
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
 
                 timing
 
@@ -123,11 +123,11 @@ struct ScheduleEditorSheet: View {
                          : "Review each payment on Home before it posts. You can adjust the amount and date or skip it.")
                     if draft.reminderLeadDays != nil { Text("Reminders arrive at 9 AM local time.") }
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
             }
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            .background(Color.financePaper)
+            .background(BroColor.paper)
             .navigationTitle(editing ? "Edit schedule" : "New schedule")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -173,7 +173,7 @@ struct ScheduleEditorSheet: View {
                 Button("OK", role: .cancel) {}
             } message: { Text(errorMessage ?? "") }
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
         .interactiveDismissDisabled()
     }
 
@@ -270,7 +270,7 @@ struct ScheduleEditorSheet: View {
                 )
             }
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 
     private func updateDestination() {
@@ -330,7 +330,7 @@ struct ScheduleAmountButton: View {
                 Spacer(minLength: 8)
                 privacy.amountText("\(currency) \(MoneyInput.edit(amount))")
                     .font(.body.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(Color.financeAccent)
+                    .foregroundStyle(BroColor.accent)
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
             }
@@ -346,7 +346,7 @@ struct ScheduleAmountButton: View {
                             .font(.title.bold().monospacedDigit())
                             .lineLimit(1)
                             .minimumScaleFactor(0.5)
-                            .foregroundStyle(!calculator.isEmpty && calculator.evaluatedCents == nil ? Color.red : .primary)
+                            .foregroundStyle(!calculator.isEmpty && calculator.evaluatedCents == nil ? BroColor.statusNegative : .primary)
                         if privacy.hideBalances {
                             Button(revealing ? "Hide amount" : "Show amount",
                                    systemImage: revealing ? "eye.slash" : "eye") { revealing.toggle() }
@@ -362,9 +362,9 @@ struct ScheduleAmountButton: View {
                         entering = false
                     }
                     .frame(height: styleDebug.trayHeight)
-                    .background(Color.financeCard.ignoresSafeArea(edges: .bottom))
+                    .background(BroColor.card.ignoresSafeArea(edges: .bottom))
                 }
-                .background(Color.financePaper)
+                .background(BroColor.paper)
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

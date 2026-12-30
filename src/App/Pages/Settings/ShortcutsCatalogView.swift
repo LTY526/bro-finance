@@ -98,8 +98,8 @@ struct ShortcutsCatalogView: View {
             accountVisibilitySection
         }
         .scrollContentBackground(.hidden)
-        .background(Color.financePaper)
-        .tint(Color.financeAccent)
+        .background(BroColor.paper)
+        .tint(BroColor.accent)
         .navigationTitle("Shortcuts")
         .navigationBarTitleDisplayMode(.inline)
         .alert("Couldn’t update Shortcuts settings", isPresented: Binding(
@@ -128,7 +128,7 @@ struct ShortcutsCatalogView: View {
         } footer: {
             Text("Choose Ask Each Time to pick an account whenever you run Quick Expense, or pick a default account for one-tap logging.")
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 
     private var openShortcutsSection: some View {
@@ -139,7 +139,7 @@ struct ShortcutsCatalogView: View {
         } footer: {
             Text("Open Apple Shortcuts to assign Quick Expense to your iPhone Action Button, Lock Screen, or custom automations.")
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 
     private var prebuiltShortcutsSection: some View {
@@ -159,7 +159,7 @@ struct ShortcutsCatalogView: View {
                             .font(.headline)
                         Text(item.phrase)
                             .font(.caption.weight(.medium))
-                            .foregroundStyle(Color.financeAccent)
+                            .foregroundStyle(BroColor.accent)
                         Text(item.summary)
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -170,7 +170,7 @@ struct ShortcutsCatalogView: View {
                 .accessibilityIdentifier("shortcuts.prebuilt.\(item.id)")
             }
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 
     private var actionCatalogSection: some View {
@@ -217,7 +217,7 @@ struct ShortcutsCatalogView: View {
         } footer: {
             Text("Combine these actions in Apple Shortcuts to build custom workflows. Optional parameters are marked with “?”.")
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 
     private var accountVisibilitySection: some View {
@@ -235,7 +235,7 @@ struct ShortcutsCatalogView: View {
                 )) {
                     HStack(spacing: 10) {
                         Image(systemName: account.kind.icon)
-                            .foregroundStyle(account.displayAtShortcut ? Color.financeAccent : .secondary)
+                            .foregroundStyle(account.displayAtShortcut ? BroColor.accent : .secondary)
                             .frame(width: 24)
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
@@ -254,6 +254,6 @@ struct ShortcutsCatalogView: View {
         } footer: {
             Text("Only active accounts enabled here appear in Siri and Apple Shortcuts prompts. Disabling your default account resets it to Ask Each Time.")
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 }

@@ -56,14 +56,14 @@ struct ReceiptsGalleryView: View {
                             galleryRow(entry)
                         }
                     }
-                    .listRowBackground(Color.financeCard)
+                    .listRowBackground(BroColor.card)
                 }
             }
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color.financePaper)
-        .tint(Color.financeAccent)
+        .background(BroColor.paper)
+        .tint(BroColor.accent)
         .navigationTitle("Receipts Gallery")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $selectedPurchaseID) { purchaseID in
@@ -150,13 +150,13 @@ struct ReceiptsGalleryView: View {
                             systemImage: "exclamationmark.triangle.fill"
                         )
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(BroColor.statusWarning)
                         Spacer()
                         Button("Unlink all") {
                             confirmingUnlinkAllMissing = true
                         }
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(BroColor.statusWarning)
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("receipts.gallery.unlinkAllMissing")
                     }
@@ -166,7 +166,7 @@ struct ReceiptsGalleryView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("receipts.gallery.summary")
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 
     private func galleryRow(_ entry: ReceiptGalleryEntry) -> some View {

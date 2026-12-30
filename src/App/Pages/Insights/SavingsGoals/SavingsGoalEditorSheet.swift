@@ -60,7 +60,7 @@ struct SavingsGoalEditorSheet: View {
             }
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            .background(Color.financePaper)
+            .background(BroColor.paper)
             .navigationTitle(isEditing ? "Edit savings goal" : "New savings goal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -84,7 +84,7 @@ struct SavingsGoalEditorSheet: View {
                 Text(errorMessage ?? "")
             }
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
         .interactiveDismissDisabled()
     }
 
@@ -110,7 +110,7 @@ struct SavingsGoalEditorSheet: View {
                 Text("Only liquid accounts in \(currencyCode) can fund this pot.")
             }
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 
     private var targetSection: some View {
@@ -135,12 +135,12 @@ struct SavingsGoalEditorSheet: View {
         } footer: {
             if !targetText.isEmpty && parsedTarget == nil {
                 Text("Enter a positive target amount with up to two decimal places.")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(BroColor.statusNegative)
             } else {
                 Text("You can continue topping up past your target once reached.")
             }
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 
     private var appearanceSection: some View {
@@ -200,7 +200,7 @@ struct SavingsGoalEditorSheet: View {
             }
             .padding(.vertical, 4)
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 
     private func save() {

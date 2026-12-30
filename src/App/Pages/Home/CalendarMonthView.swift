@@ -63,10 +63,10 @@ struct CalendarMonthView: View {
                 Text(number == 1 && model.ledger.monthStartDay != 1
                      ? day.formatted(.dateTime.day().month(.abbreviated)) : String(number))
                     .font(.subheadline.weight(today || selected ? .bold : .regular))
-                    .foregroundStyle(today ? Color.financeAccent : .primary)
+                    .foregroundStyle(today ? BroColor.accent : .primary)
                 if let summary {
-                    if summary.spent > 0 { compact(summary.spent, sign: "−", color: .red) }
-                    if summary.income > 0 { compact(summary.income, sign: "+", color: .green) }
+                    if summary.spent > 0 { compact(summary.spent, sign: "−", color: BroColor.statusNegative) }
+                    if summary.income > 0 { compact(summary.income, sign: "+", color: BroColor.statusPositive) }
                     if summary.income == 0 && summary.spent == 0 {
                         Circle().fill(.secondary).frame(width: 4, height: 4)
                     }
@@ -74,8 +74,8 @@ struct CalendarMonthView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .top)
             .padding(.top, 3)
-            .background(Color.financeAccent.opacity(selected ? 0.16 : 0), in: RoundedRectangle(cornerRadius: 8))
-            .overlay { if today { RoundedRectangle(cornerRadius: 8).stroke(Color.financeAccent) } }
+            .background(BroColor.accent.opacity(selected ? 0.16 : 0), in: RoundedRectangle(cornerRadius: BroRadius.sm, style: .continuous))
+            .overlay { if today { RoundedRectangle(cornerRadius: BroRadius.sm, style: .continuous).stroke(BroColor.accent) } }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
