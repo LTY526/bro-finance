@@ -71,6 +71,37 @@ private func expectColor(_ color: Color, matchesLight lightHex: UInt32, dark dar
     expectColor(store.cardColor, matchesLight: 0xFFFFFF, dark: 0x1B2723)
 }
 
+@Test @MainActor func broDesignDefaultPresetMatchesAccentColorAssetResolvedRGBA() throws {
+    #expect(BroDesignDefaults.defaultPreset == .evergreen)
+    #expect(AppearanceStore.Defaults.preset == BroDesignDefaults.defaultPreset)
+
+    let assetColor = try #require(
+        UIColor(named: "AccentColor", in: .main, compatibleWith: nil),
+        "AccentColor.colorset must be bundled in bro-finance.app"
+    )
+    let presetPalette = BroDesignDefaults.defaultPreset.palette
+    let tolerance: CGFloat = 0.005
+
+    for style in [UIUserInterfaceStyle.light, .dark] {
+        let assetResolved = resolvedRGBA(Color(uiColor: assetColor), style: style)
+        let swiftUIResolved = resolvedRGBA(Color("AccentColor"), style: style)
+        let tokenResolved = resolvedRGBA(Color(uiColor: presetPalette.accentUIColor), style: style)
+
+        #expect(abs(assetResolved.r - tokenResolved.r) <= tolerance)
+        #expect(abs(assetResolved.g - tokenResolved.g) <= tolerance)
+        #expect(abs(assetResolved.b - tokenResolved.b) <= tolerance)
+        #expect(abs(assetResolved.a - tokenResolved.a) <= tolerance)
+
+        #expect(abs(swiftUIResolved.r - tokenResolved.r) <= tolerance)
+        #expect(abs(swiftUIResolved.g - tokenResolved.g) <= tolerance)
+        #expect(abs(swiftUIResolved.b - tokenResolved.b) <= tolerance)
+        #expect(abs(swiftUIResolved.a - tokenResolved.a) <= tolerance)
+    }
+
+    expectColor(Color(uiColor: assetColor), matchesLight: 0x126451, dark: 0x98DFB9)
+    expectColor(BroDesignDefaults.defaultPreset.accentColor, matchesLight: 0x126451, dark: 0x98DFB9)
+}
+
 @Test @MainActor func appearanceModesAndThemePresetsMetadataAndDynamicColors() {
     #expect(AppearanceMode.allCases.map(\.rawValue) == ["system", "light", "dark"])
     #expect(AppearanceMode.system.colorScheme == nil)

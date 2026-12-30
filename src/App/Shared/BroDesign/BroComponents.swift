@@ -1,3 +1,6 @@
+// GENERATED FILE — DO NOT EDIT DIRECTLY.
+// Source: LTY526/bro-design (tokens.json + swift/)
+// Regenerate via `npm run build` in bro-design and sync via `scripts/sync.mjs`.
 import Foundation
 import SwiftUI
 import UIKit
@@ -75,7 +78,7 @@ extension BroSectionHeader where Trailing == EmptyView {
     }
 }
 
-// MARK: - Display / Ledger Table Section
+// MARK: - Display / Data Table Section
 
 /// Tier 1 scannable data/display list container (`D11` Decision 5): uppercase section
 /// header sits cleanly above a single `24pt` `BroColor.card` with flat hairline-divided rows.
@@ -175,6 +178,7 @@ struct BroCardContainer<Content: View>: View {
     let trailing: String?
     let trailingColor: Color?
     let footer: String?
+    let headerInset: CGFloat
     private let content: Content
 
     init(
@@ -182,18 +186,20 @@ struct BroCardContainer<Content: View>: View {
         trailing: String? = nil,
         trailingColor: Color? = nil,
         footer: String? = nil,
+        headerInset: CGFloat = 0,
         @ViewBuilder content: () -> Content
     ) {
         self.title = title
         self.trailing = trailing
         self.trailingColor = trailingColor
         self.footer = footer
+        self.headerInset = headerInset
         self.content = content()
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            BroSectionHeader(title) {
+            BroSectionHeader(title, horizontalInset: headerInset) {
                 if let trailing, !trailing.isEmpty {
                     Text(trailing)
                         .font(BroTypography.chipLabel)
@@ -208,7 +214,7 @@ struct BroCardContainer<Content: View>: View {
                 Text(footer)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, BroLayoutMetrics.headerHorizontalInset)
+                    .padding(.horizontal, headerInset)
                     .padding(.top, 2)
             }
         }
@@ -234,7 +240,7 @@ struct BroInsetSubCardModifier: ViewModifier {
         } else {
             BroColor.border
         }
-        let lineWidth: CGFloat = (borderColor != nil || highlighted) ? 1.5 : 1
+        let lineWidth: CGFloat = (borderColor != nil || highlighted) ? BroBorder.highlighted : BroBorder.standard
 
         content
             .background(fill, in: shape)
@@ -303,7 +309,7 @@ struct BroSummaryTile: View {
         .overlay(
             shape.stroke(
                 accented ? BroColor.accent.opacity(0.28) : BroColor.border,
-                lineWidth: 1
+                lineWidth: BroBorder.standard
             )
         )
         .accessibilityElement(children: .combine)
@@ -400,7 +406,6 @@ struct BroFilterChipLabel: View {
     }
 }
 
-/// Interactive Liquid Glass selectable chip (`D11` Decision 4B) with a guaranteed 44pt hit target.
 // MARK: - Interactive Selector Chips & Read-Only Status Pills
 
 /// Canonical interactive Liquid Glass filter/option chip (`D11` Decision 4B).
@@ -653,7 +658,7 @@ struct BroInlineStatusBanner: View {
         .padding(.vertical, BroSpacing.sm)
         .background(BroColor.statusPillFill(for: tintColor, colorScheme: colorScheme), in: shape)
         .overlay {
-            shape.strokeBorder(tintColor.opacity(0.28), lineWidth: 1)
+            shape.strokeBorder(tintColor.opacity(0.28), lineWidth: BroBorder.standard)
         }
     }
 
@@ -741,7 +746,7 @@ struct BroHeroBanner<Accessory: View>: View {
         .padding(BroSpacing.lg)
         .background(BroColor.heroSurface, in: shape)
         .overlay {
-            shape.stroke(BroColor.heroHighlight.opacity(0.22), lineWidth: 1)
+            shape.stroke(BroColor.heroHighlight.opacity(0.22), lineWidth: BroBorder.standard)
         }
         .accessibilityElement(children: .combine)
     }

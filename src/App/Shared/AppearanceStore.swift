@@ -16,7 +16,7 @@ final class AppearanceStore {
 
     enum Defaults {
         static let mode: AppearanceMode = .system
-        static let preset: ThemePreset = .evergreen
+        static let preset: ThemePreset = BroDesignDefaults.defaultPreset
     }
 
     enum StorageKey: String, CaseIterable {

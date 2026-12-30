@@ -1,3 +1,6 @@
+// GENERATED FILE — DO NOT EDIT DIRECTLY.
+// Source: LTY526/bro-design (tokens.json + swift/)
+// Regenerate via `npm run build` in bro-design and sync via `scripts/sync.mjs`.
 import Foundation
 import SwiftUI
 
@@ -169,7 +172,7 @@ private struct BroAppearanceModeTile: View {
             .overlay {
                 shape.stroke(
                     isSelected ? accentColor : Color.primary.opacity(BroOpacity.cardBorder),
-                    lineWidth: isSelected ? 2 : 1
+                    lineWidth: isSelected ? BroBorder.emphasized : BroBorder.standard
                 )
             }
             .contentShape(shape)
@@ -188,7 +191,7 @@ private struct BroPresetTile: View {
     let action: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: BroRadius.presetTile, style: .continuous)
 
         Button(action: action) {
             VStack(alignment: .leading, spacing: BroSpacing.md) {
@@ -205,7 +208,7 @@ private struct BroPresetTile: View {
                                     .fill(preset.accentColor)
                                     .frame(width: 12, height: 12)
                                     .overlay {
-                                        Circle().stroke(.white.opacity(0.35), lineWidth: 1)
+                                        Circle().stroke(.white.opacity(0.35), lineWidth: BroBorder.standard)
                                     }
                             }
                             .padding(.horizontal, 10)
@@ -233,7 +236,7 @@ private struct BroPresetTile: View {
                             .accessibilityHidden(true)
                     } else {
                         Circle()
-                            .stroke(BroColor.borderStrong, lineWidth: 1.5)
+                            .stroke(BroColor.borderStrong, lineWidth: BroBorder.highlighted)
                             .frame(width: 18, height: 18)
                             .accessibilityHidden(true)
                     }
@@ -245,7 +248,7 @@ private struct BroPresetTile: View {
             .overlay {
                 shape.stroke(
                     isSelected ? preset.accentColor : Color.primary.opacity(BroOpacity.cardBorder),
-                    lineWidth: isSelected ? 2 : 1
+                    lineWidth: isSelected ? BroBorder.emphasized : BroBorder.standard
                 )
             }
             .contentShape(shape)

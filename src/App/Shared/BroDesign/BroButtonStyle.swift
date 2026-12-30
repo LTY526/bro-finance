@@ -1,8 +1,11 @@
+// GENERATED FILE — DO NOT EDIT DIRECTLY.
+// Source: LTY526/bro-design (tokens.json + swift/)
+// Regenerate via `npm run build` in bro-design and sync via `scripts/sync.mjs`.
 import SwiftUI
 
 /// Accessible iOS 26 Liquid Glass button style for Bro Apps controls.
 ///
-/// Portions derived from SweetUI (MIT License; see `SweetUI-LICENSE.txt`).
+/// Portions derived from SweetUI (MIT License; see `THIRD_PARTY_NOTICES.md`).
 struct BroButtonStyle: ButtonStyle {
     enum Variant: Sendable, CaseIterable {
         case primary

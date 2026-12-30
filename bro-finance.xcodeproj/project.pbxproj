@@ -20,6 +20,7 @@
 		11CD0B0303E47D7F7BB07D64 /* InsightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBDDA5121C6C14E27BA746EE /* InsightsView.swift */; };
 		12BDD0A47E155FA89A264F03 /* SchedulesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 446CC5FB189B92D81797925D /* SchedulesView.swift */; };
 		156747E202C18039EE1FB577 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD885FA8DB7A6DC92029FC5A /* SettingsView.swift */; };
+		16B77B460E80B4663C92B9B9 /* BroDesignDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3221A00B8F27AD73813FFA18 /* BroDesignDefaults.swift */; };
 		1C27DB044EEDF333FC99A6D5 /* V4AccountLoanCategorySessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B83615E0E5F0CD087349608 /* V4AccountLoanCategorySessionTests.swift */; };
 		229D45C3DD0B43A49D21FB14 /* BudgetEditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC97DECCBA911E925B604C39 /* BudgetEditorSheet.swift */; };
 		22BCC71AC713DF72463ACE2A /* SplitDraftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 565D929CC4B350633CE54C2E /* SplitDraftTests.swift */; };
@@ -168,6 +169,7 @@
 		2C5A3666AE25DEA9FDF96407 /* CalendarDatePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarDatePicker.swift; sourceTree = "<group>"; };
 		30708D7DD0B52C98E6F45FB7 /* ReceiptFileStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiptFileStore.swift; sourceTree = "<group>"; };
 		316DA4A40C6EB39F7EEE5540 /* bro-finance.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "bro-finance.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		3221A00B8F27AD73813FFA18 /* BroDesignDefaults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BroDesignDefaults.swift; sourceTree = "<group>"; };
 		32F09E9A83C5C16E3F4E801F /* MoneyManagerImporterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyManagerImporterTests.swift; sourceTree = "<group>"; };
 		349528DBD3A6B7A21A2B8015 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		35B377B477315CFA984C1A3D /* AuditLogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuditLogView.swift; sourceTree = "<group>"; };
@@ -580,6 +582,7 @@
 				C8D0EE8F31A4A36217CCD209 /* BroAppearance.swift */,
 				F8F2E7B2B5AC7F788908C6F7 /* BroButtonStyle.swift */,
 				24FEABF85F8819573AF4BE61 /* BroComponents.swift */,
+				3221A00B8F27AD73813FFA18 /* BroDesignDefaults.swift */,
 				4BAD52F28ADF8580605DC056 /* BroTheme.swift */,
 				0F5997A3D169285CCA68DD2C /* BroTokens.swift */,
 			);
@@ -776,6 +779,7 @@
 				8BF60DFA7B269E2853002BD9 /* BroAppearance.swift in Sources */,
 				93E50A3CBEC9AD33119DE574 /* BroButtonStyle.swift in Sources */,
 				A864A4556D3CF9FA251D5F7F /* BroComponents.swift in Sources */,
+				16B77B460E80B4663C92B9B9 /* BroDesignDefaults.swift in Sources */,
 				E0DE17296C41776A0491C53C /* BroFinanceIntents.swift in Sources */,
 				3D10C715A92A4110774325F1 /* BroTheme.swift in Sources */,
 				4F352C6F25BC001F64FA9B86 /* BroTokens.swift in Sources */,
