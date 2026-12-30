@@ -16,17 +16,17 @@ struct ReceiptThumbnailView: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(isMissing ? Color.orange.opacity(0.12) : Color.primary.opacity(0.06))
+            RoundedRectangle(cornerRadius: BroRadius.inner, style: .continuous)
+                .fill(isMissing ? BroColor.statusWarning.opacity(0.12) : BroColor.surfaceSubtle)
 
             if isMissing {
                 VStack(spacing: 3) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: size * 0.28, weight: .semibold))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(BroColor.statusWarning)
                     Text("Missing")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.orange)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(BroColor.statusWarning)
                 }
                 .padding(4)
             } else if let thumbnail {
@@ -44,10 +44,10 @@ struct ReceiptThumbnailView: View {
                 VStack(spacing: 4) {
                     Image(systemName: "doc.richtext.fill")
                         .font(.system(size: size * 0.34, weight: .medium))
-                        .foregroundStyle(Color.financeAccent)
+                        .foregroundStyle(BroColor.accent)
                     Text("PDF")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Color.financeAccent)
+                        .font(BroTypography.pillLabel)
+                        .foregroundStyle(BroColor.accent)
                 }
             } else {
                 Image(systemName: "photo")
@@ -56,10 +56,10 @@ struct ReceiptThumbnailView: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: BroRadius.inner, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(isMissing ? Color.orange.opacity(0.45) : Color.primary.opacity(0.08), lineWidth: 1)
+            RoundedRectangle(cornerRadius: BroRadius.inner, style: .continuous)
+                .stroke(isMissing ? BroColor.statusWarning.opacity(0.45) : BroColor.border, lineWidth: 1)
         )
         .accessibilityLabel(accessibilityDescription)
         .task(id: attachment.relativePath) {
@@ -69,7 +69,7 @@ struct ReceiptThumbnailView: View {
 
     private var pdfBadge: some View {
         Text("PDF")
-            .font(.system(size: 9, weight: .bold))
+            .font(BroTypography.pillLabel)
             .foregroundStyle(.white)
             .padding(.horizontal, 5)
             .padding(.vertical, 2)
@@ -145,7 +145,7 @@ struct ReceiptPreviewSheet: View {
                     missingContent
                 }
             }
-            .background(Color.financePaper)
+            .background(BroColor.paper)
             .navigationTitle(attachment.fileName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -172,7 +172,7 @@ struct ReceiptPreviewSheet: View {
                 }
             }
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
     }
 
     private var missingContent: some View {

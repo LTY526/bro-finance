@@ -79,7 +79,7 @@ struct SplitBillSheet: View {
                     }
                     .scrollIndicators(.hidden)
                     .scrollDismissesKeyboard(.interactively)
-                    .background(Color.financePaper)
+                    .background(BroColor.paper)
                     .safeAreaInset(edge: .bottom, alignment: .trailing) {
                         if focus == .name {
                             KeyboardDismissButton { focus = nil }
@@ -119,7 +119,7 @@ struct SplitBillSheet: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .background(Color.financePaper)
+            .background(BroColor.paper)
             .navigationTitle("Split bill")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -145,7 +145,7 @@ struct SplitBillSheet: View {
                 }
             }
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
         .withStyleDebugOverlay()
         .interactiveDismissDisabled()
     }
@@ -159,15 +159,15 @@ struct SplitBillSheet: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
-                .background(Color.financeCard, in: Capsule())
-                .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                .background(BroColor.card, in: Capsule())
+                .overlay(Capsule().stroke(BroColor.border, lineWidth: 1))
 
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(MoneyInput.heroSymbol(for: currency))
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Text(MoneyInput.edit(purchase.total))
-                    .font(.system(size: 42, weight: .bold, design: .rounded).monospacedDigit())
+                    .font(BroTypography.amountHeroLarge)
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.55)
@@ -233,7 +233,7 @@ struct SplitBillSheet: View {
             HStack(spacing: 8) {
                 Image(systemName: "person.badge.plus")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(focus == .name ? Color.financeAccent : .secondary)
+                    .foregroundStyle(focus == .name ? BroColor.accent : .secondary)
                 TextField("Friend’s name", text: $draft.pendingName)
                     .textContentType(.name)
                     .autocorrectionDisabled()
@@ -319,7 +319,7 @@ struct SplitBillSheet: View {
                 if hasRepayments {
                     Text("Has recorded repayment")
                         .font(.caption2)
-                        .foregroundStyle(Color.financeAccent)
+                        .foregroundStyle(BroColor.accent)
                 }
             }
             Spacer(minLength: 8)
@@ -353,11 +353,11 @@ struct SplitBillSheet: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(friend.name)
                                 .font(.body.weight(.semibold))
-                                .foregroundStyle(isActive ? Color.financeAccent : .primary)
+                                .foregroundStyle(isActive ? BroColor.accent : .primary)
                                 .lineLimit(1)
                             Text(isActive ? "Editing share" : "Tap to edit")
                                 .font(.caption2)
-                                .foregroundStyle(isActive ? Color.financeAccent : .secondary)
+                                .foregroundStyle(isActive ? BroColor.accent : .secondary)
                         }
                     }
                     if !typeSize.isAccessibilitySize {
@@ -413,10 +413,10 @@ struct SplitBillSheet: View {
     private func avatarCircle(initial: String, accented: Bool) -> some View {
         Text(initial)
             .font(.caption.weight(.bold))
-            .foregroundStyle(accented ? Color.financeAccent : .primary)
+            .foregroundStyle(accented ? BroColor.accent : .primary)
             .frame(width: 30, height: 30)
             .background(
-                Circle().fill(accented ? Color.financeAccent.opacity(0.16) : Color.primary.opacity(0.08))
+                Circle().fill(accented ? BroColor.accent.opacity(0.16) : BroColor.border)
             )
             .accessibilityHidden(true)
     }
@@ -436,10 +436,10 @@ struct SplitBillSheet: View {
     private func customAmountColor(for friend: SplitDraft.Friend, isActive: Bool) -> Color {
         if isActive {
             if calculator.isEmpty { return .secondary }
-            return calculator.evaluatedCents == nil ? .red : Color.financeAccent
+            return calculator.evaluatedCents == nil ? BroColor.statusNegative : BroColor.accent
         }
         if friend.amount.isEmpty { return .secondary }
-        guard let cents = MoneyInput.parse(friend.amount), cents > 0 else { return .red }
+        guard let cents = MoneyInput.parse(friend.amount), cents > 0 else { return BroColor.statusNegative }
         return .primary
     }
 

@@ -98,26 +98,25 @@ struct SpendingBreakdownCard: View {
 
     private func color(for parent: String, at index: Int) -> Color {
         if CategoryCatalog.isUncategorized(parent) {
-            return Color(.systemGray)
+            return BroColor.statusNeutral
         }
-        let colors: [Color] = [
-            .financeAccent, Color(red: 0.91, green: 0.62, blue: 0.22), .indigo,
-            Color(red: 0.24, green: 0.68, blue: 0.74), .pink, .purple, .mint, .blue, .orange, .brown
-        ]
+        let colors = BroColor.chartSeries
         return colors[index % colors.count]
     }
 
     private var donut: some View {
-        Chart(activeCategories.enumerated(), id: \.element.id) { index, item in
+        let palette = BroActivePalette.shared
+        return Chart(activeCategories.enumerated(), id: \.element.id) { index, item in
             SectorMark(
                 angle: .value("Share", item.shareOfTotal),
                 innerRadius: .ratio(0.72),
                 angularInset: activeCategories.count > 1 ? 1.2 : 0
             )
-            .cornerRadius(activeCategories.count > 1 ? 4 : 0)
+            .cornerRadius(activeCategories.count > 1 ? BroRadius.chartSector : BroRadius.none)
             .foregroundStyle(color(for: item.parent, at: index))
             .opacity(expanded == nil || expanded == item.parent ? 1 : 0.4)
         }
+        .id("\(palette.preset.rawValue)-\(palette.accentOverride != nil)")
         .chartLegend(.hidden)
         .frame(width: 208, height: 208)
         // Category rows expose the same segments without the chart's automatic numeric values.
@@ -212,7 +211,7 @@ struct SpendingBreakdownCard: View {
                 HStack {
                     Text(category.transactionCount == 1 ? "View transaction" : "View all \(category.transactionCount) transactions")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.financeAccent)
+                        .foregroundStyle(BroColor.accent)
                     Spacer()
                     chevron
                 }
@@ -223,7 +222,7 @@ struct SpendingBreakdownCard: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
-        .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 16))
+        .background(BroColor.surfaceSubtle, in: RoundedRectangle(cornerRadius: BroRadius.summaryTile, style: .continuous))
         .padding(.bottom, 12)
         .buttonStyle(.plain)
     }
@@ -287,7 +286,7 @@ private struct CategoryTransactions: View {
                         subtotalTone: tone
                     )
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
             }
         }
         .overlay {
@@ -299,7 +298,7 @@ private struct CategoryTransactions: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Color.financePaper)
+        .background(BroColor.paper)
         .navigationTitle(child == parent ? "No subcategory" : child.flatMap { CategoryCatalog.parse($0).sub } ?? parent)
         .navigationBarTitleDisplayMode(.inline)
     }

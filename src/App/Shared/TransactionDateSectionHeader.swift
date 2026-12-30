@@ -32,7 +32,6 @@ struct DatedSection<Item>: Identifiable {
 struct TransactionDateSectionHeader: View {
     @Environment(PrivacyLock.self) private var privacy
     @Environment(\.calendar) private var calendar
-    @Environment(\.colorScheme) private var scheme
 
     let day: Date
     let subtotalText: String?
@@ -49,9 +48,9 @@ struct TransactionDateSectionHeader: View {
         case .neutral:
             .secondary
         case .positive:
-            scheme == .dark ? .mint : Color(red: 0.06, green: 0.61, blue: 0.44)
+            BroColor.statusPositive
         case .negative:
-            scheme == .dark ? Color(red: 1, green: 0.5, blue: 0.46) : Color(red: 0.91, green: 0.34, blue: 0.31)
+            BroColor.statusNegative
         }
     }
 

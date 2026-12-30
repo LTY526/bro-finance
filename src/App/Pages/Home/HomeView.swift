@@ -75,7 +75,7 @@ struct HomeView: View {
                 Section {
                     CalendarMonthView(month: month, purchases: summary.purchases, selectedDay: $selectedDay)
                         .listRowInsets(EdgeInsets(top: 10, leading: 6, bottom: 10, trailing: 6))
-                        .listRowBackground(Color.financeCard)
+                        .listRowBackground(BroColor.card)
                 }
             } else if !outstanding.isEmpty {
                 collections(outstanding)
@@ -87,7 +87,7 @@ struct HomeView: View {
                     Section {
                         Text("No transactions on this day")
                             .foregroundStyle(.secondary)
-                            .listRowBackground(Color.financeCard)
+                            .listRowBackground(BroColor.card)
                     }
                 } else {
                     transactions(items)
@@ -108,7 +108,7 @@ struct HomeView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .contentMargins(.bottom, 88, for: .scrollContent)
-        .background(Color.financePaper)
+        .background(BroColor.paper)
         .overlay(alignment: .bottomTrailing) {
             FloatingAddButton(label: "Add transaction", identifier: "home.add") {
                 adding = true
@@ -138,7 +138,7 @@ struct HomeView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "chart.pie.fill")
                         .symbolRenderingMode(.palette)
-                        .foregroundStyle(Color.financeAccent, Color.financeAccent.opacity(0.45))
+                        .foregroundStyle(BroColor.accent, BroColor.accent.opacity(0.45))
                         .accessibilityHidden(true)
                     Text("bro-finance")
                         .font(.title2.bold())
@@ -236,7 +236,7 @@ struct HomeView: View {
                         .foregroundStyle(.secondary)
                     privacy.amountText(model.money(model.ledger.outstanding))
                         .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(Color.financeAccent)
+                        .foregroundStyle(BroColor.accent)
                         .accessibilityIdentifier("home.owed")
                 }
             } content: {
@@ -262,7 +262,7 @@ struct HomeView: View {
                         showingAllShares.toggle()
                     }
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
+                    .foregroundStyle(BroColor.accent)
                     .frame(maxWidth: .infinity, minHeight: BroLayoutMetrics.minimumHitSize)
                     .contentShape(Rectangle())
                     .accessibilityIdentifier("home.moreShares")
@@ -302,7 +302,7 @@ struct HomeView: View {
                             Button("Edit", systemImage: "pencil") {
                                 editingPurchase = item
                             }
-                            .tint(Color.financeAccent)
+                            .tint(BroColor.accent)
                             .accessibilityIdentifier("home.edit.\(index)")
                         }
                         .contextMenu {
@@ -423,10 +423,10 @@ struct HomeView: View {
     private var emptyMonth: some View {
         VStack(spacing: 12) {
             Image(systemName: "receipt")
-                .font(.system(size: 34, weight: .medium))
-                .foregroundStyle(Color.financeAccent)
+                .font(.largeTitle.weight(.medium))
+                .foregroundStyle(BroColor.accent)
                 .frame(width: 74, height: 74)
-                .background(Color.financeAccent.opacity(0.09), in: Circle())
+                .background(BroColor.accent.opacity(0.09), in: Circle())
                 .accessibilityHidden(true)
             Text("No transactions this month")
                 .font(.title3.bold())
@@ -561,9 +561,9 @@ private struct RepaymentFeedRow: View {
     private var iconView: some View {
         Image(systemName: "arrow.down.left")
             .font(.body.weight(.semibold))
-            .foregroundStyle(Color.financeAccent)
+            .foregroundStyle(BroColor.accent)
             .frame(width: diameter, height: diameter)
-            .background(Color.financeAccent.opacity(0.12), in: Circle())
+            .background(BroColor.accent.opacity(0.12), in: Circle())
             .accessibilityHidden(true)
     }
 
@@ -614,9 +614,9 @@ private struct OwedRow: View {
         HStack(spacing: density.iconToTextGap) {
             Text(String(share.name.prefix(1)).uppercased())
                 .font(.headline)
-                .foregroundStyle(Color.financeAccent)
+                .foregroundStyle(BroColor.accent)
                 .frame(width: density.iconSize, height: density.iconSize)
-                .background(Color.financeAccent.opacity(0.1), in: Circle())
+                .background(BroColor.accent.opacity(0.1), in: Circle())
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
             layout {
                 VStack(alignment: .leading, spacing: 3) {
@@ -635,7 +635,7 @@ private struct OwedRow: View {
             }
             Image(systemName: "arrow.down.left.circle.fill")
                 .font(.title2)
-                .foregroundStyle(Color.financeAccent)
+                .foregroundStyle(BroColor.accent)
         }
         .contentShape(Rectangle())
     }

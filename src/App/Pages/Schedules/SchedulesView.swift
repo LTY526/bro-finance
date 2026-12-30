@@ -40,7 +40,7 @@ struct SchedulesView: View {
                     Label {
                         Text("No schedules yet")
                     } icon: {
-                        Image(systemName: "calendar.badge.plus").foregroundStyle(Color.financeAccent)
+                        Image(systemName: "calendar.badge.plus").foregroundStyle(BroColor.accent)
                     }
                 } description: {
                     Text("Use + to plan a bill, paycheck or installment. Review it on Home when it’s due.")
@@ -54,24 +54,24 @@ struct SchedulesView: View {
                         row(item.schedule, due: item, index: index)
                     }
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
             }
             if !queue.upcoming.isEmpty {
                 Section("Upcoming & Active") {
                     ForEach(queue.upcoming) { item in row(item.schedule) }
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
             }
             if !inactive.isEmpty {
                 Section("Completed / Paused") {
                     ForEach(inactive) { schedule in row(schedule) }
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
             }
         }
         .scrollContentBackground(.hidden)
         .contentMargins(.bottom, 88, for: .scrollContent)
-        .background(Color.financePaper)
+        .background(BroColor.paper)
         .overlay(alignment: .bottomTrailing) {
             FloatingAddButton(label: "Add schedule", identifier: "schedules.add") {
                 guard let account = ledger.activeAccounts.first else { return }
@@ -83,7 +83,7 @@ struct SchedulesView: View {
             .padding(.trailing, 20)
             .padding(.bottom, 16)
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
         .navigationTitle("Recurring & Installments")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editor) { schedule in
@@ -135,7 +135,7 @@ struct SchedulesView: View {
             if let due {
                 if let total = schedule.totalInstallments {
                     ProgressView(value: Double(schedule.completedInstallments), total: Double(total))
-                        .tint(Color.financeAccent)
+                        .tint(BroColor.accent)
                         .accessibilityHidden(true)
                         .padding(.top, 3)
                 }
@@ -153,7 +153,7 @@ struct SchedulesView: View {
                     do { try model.saveSchedule(edited, calendar: calendar) }
                     catch { errorMessage = error.localizedDescription }
                 }
-                .tint(Color.financeAccent)
+                .tint(BroColor.accent)
                 .accessibilityIdentifier("schedules.toggle.\(schedule.title)")
             }
         }
@@ -182,7 +182,7 @@ struct ScheduleRow: View {
             if showsProgress, let progress = schedule.progressLabel, let total = schedule.totalInstallments {
                 HStack(spacing: 10) {
                     ProgressView(value: Double(schedule.completedInstallments), total: Double(total))
-                        .tint(Color.financeAccent)
+                        .tint(BroColor.accent)
                         .accessibilityHidden(true)
                     InstallmentCapsule(label: progress)
                 }
@@ -198,7 +198,7 @@ struct ScheduleRow: View {
         if let due {
             let account = model.accountName(schedule.accountID)
             return due.status == .overdue
-                ? Text("Overdue · \(date)").foregroundColor(.red)
+                ? Text("Overdue · \(date)").foregroundColor(BroColor.statusNegative)
                 : Text("Today · \(account)")
         }
         let frequency = schedule.cadence.rawValue.capitalized

@@ -30,7 +30,7 @@ struct TransactionSearchView: View {
                 }
             }
             .padding(12)
-            .background(Color.financeCard, in: RoundedRectangle(cornerRadius: 14))
+            .background(BroColor.card, in: RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous))
             .padding(.horizontal)
             chips
             HStack {
@@ -61,7 +61,7 @@ struct TransactionSearchView: View {
                     }
                     .accessibilityIdentifier("search.result.\(index)")
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
             }
             .contentMargins(.top, 0, for: .scrollContent)
             .scrollContentBackground(.hidden)
@@ -72,7 +72,7 @@ struct TransactionSearchView: View {
                 }
             }
         }
-        .background(Color.financePaper)
+        .background(BroColor.paper)
         .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showingBounds) { bounds }
@@ -181,7 +181,7 @@ struct TransactionSearchView: View {
                     dateBound("From", date: $draft.startDate)
                     dateBound("Through", date: $draft.endDate)
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
                 Section("Transaction amount (\(model.currencyCode))") {
                     CalculatorAmountRow(
                         title: "Minimum",
@@ -202,13 +202,13 @@ struct TransactionSearchView: View {
                         identifier: "search.bounds.max"
                     )
                     if invalidAmounts {
-                        Text("Enter amounts with up to two decimal places.").foregroundStyle(.red)
+                        Text("Enter amounts with up to two decimal places.").foregroundStyle(BroColor.statusNegative)
                     }
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
             }
             .scrollContentBackground(.hidden)
-            .background(Color.financePaper)
+            .background(BroColor.paper)
             .navigationTitle("Dates & amount")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -52,7 +52,7 @@ struct BudgetEditorSheet: View {
                 } footer: {
                     Text("This limit applies every financial month. Category limits include all subcategories.")
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
 
                 Section {
                     CalculatorAmountRow(
@@ -72,12 +72,12 @@ struct BudgetEditorSheet: View {
                 } footer: {
                     if !draft.amount.isEmpty && limit == nil {
                         Text("Enter a positive limit with up to two decimal places.")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(BroColor.statusNegative)
                     } else if privacy.hideBalances && draft.original != nil {
                         Text("Leave this field blank to keep the hidden limit.")
                     }
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
 
                 if draft.original != nil {
                     Section {
@@ -86,12 +86,12 @@ struct BudgetEditorSheet: View {
                         }
                         .accessibilityIdentifier("budget.delete")
                     }
-                    .listRowBackground(Color.financeCard)
+                    .listRowBackground(BroColor.card)
                 }
             }
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            .background(Color.financePaper)
+            .background(BroColor.paper)
             .navigationTitle(draft.original == nil ? "Add budget" : "Edit budget")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -127,7 +127,7 @@ struct BudgetEditorSheet: View {
                 Text(error ?? "")
             }
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
         .interactiveDismissDisabled()
     }
 

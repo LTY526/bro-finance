@@ -69,7 +69,7 @@ struct PotProgressRing: View {
             if isReached {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: max(16, size * 0.28), weight: .bold))
-                    .foregroundStyle(color, Color.financeCard)
+                    .foregroundStyle(color, BroColor.card)
                     .offset(x: 2, y: 2)
                     .accessibilityHidden(true)
             }

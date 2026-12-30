@@ -34,7 +34,7 @@ struct CategoryManagerView: View {
                     } label: {
                         HStack(spacing: 12) {
                             Image(systemName: group.icon)
-                                .foregroundStyle(group.isDisabled ? Color.secondary : Color.financeAccent)
+                                .foregroundStyle(group.isDisabled ? Color.secondary : BroColor.accent)
                                 .frame(width: 24)
                                 .accessibilityHidden(true)
                             Text(group.name)
@@ -60,7 +60,7 @@ struct CategoryManagerView: View {
                                     errorMessage = error.localizedDescription
                                 }
                             }
-                            .tint(group.isDisabled ? Color.financeAccent : .orange)
+                            .tint(group.isDisabled ? BroColor.accent : BroColor.statusWarning)
                         }
                     }
                 }
@@ -73,11 +73,11 @@ struct CategoryManagerView: View {
             } footer: {
                 Text("Swipe left to hide a category from the entry tray while keeping past history intact. Tap a category to manage its subcategories.")
             }
-            .listRowBackground(Color.financeCard)
+            .listRowBackground(BroColor.card)
         }
         .scrollContentBackground(.hidden)
-        .background(Color.financePaper)
-        .tint(Color.financeAccent)
+        .background(BroColor.paper)
+        .tint(BroColor.accent)
         .navigationTitle("Categories")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { EditButton() }
@@ -130,7 +130,7 @@ private struct CategoryDetail: View {
                         ? "Hidden from new transactions. Existing transactions keep this category."
                         : "Turn off to hide this category from the picker without affecting history.")
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
 
                 Section("Subcategories") {
                     Button("Add subcategory", systemImage: "plus") { action = .editChild(nil) }
@@ -162,7 +162,7 @@ private struct CategoryDetail: View {
                                     errorMessage = error.localizedDescription
                                 }
                             }
-                            .tint(isChildDisabled ? Color.financeAccent : .orange)
+                            .tint(isChildDisabled ? BroColor.accent : BroColor.statusWarning)
                         }
                     }
                     .onMove { offsets, destination in
@@ -172,7 +172,7 @@ private struct CategoryDetail: View {
                         catch { errorMessage = error.localizedDescription }
                     }
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
 
                 Section {
                     Button("Delete category", role: .destructive) { action = .delete(nil) }
@@ -180,10 +180,10 @@ private struct CategoryDetail: View {
                 } footer: {
                     Text("Swipe left to hide or delete a subcategory. Deleting keeps historical transaction labels intact unless you choose to reassign them.")
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
             }
             .scrollContentBackground(.hidden)
-            .background(Color.financePaper)
+            .background(BroColor.paper)
             .navigationTitle(group.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -254,7 +254,7 @@ private struct CategoryNameEditor: View {
                         .autocorrectionDisabled()
                         .accessibilityIdentifier("categories.name")
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
                 if showsIcons {
                     Section("Icon") {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 44))]) {
@@ -262,7 +262,7 @@ private struct CategoryNameEditor: View {
                                 Button { icon = symbol } label: {
                                     Image(systemName: symbol)
                                         .frame(width: 44, height: 44)
-                                        .background(icon == symbol ? Color.financeAccent.opacity(0.16) : .clear, in: Circle())
+                                        .background(icon == symbol ? BroColor.accent.opacity(0.16) : .clear, in: Circle())
                                 }
                                 .buttonStyle(.borderless)
                                 .accessibilityLabel(symbol)
@@ -270,11 +270,11 @@ private struct CategoryNameEditor: View {
                             }
                         }
                     }
-                    .listRowBackground(Color.financeCard)
+                    .listRowBackground(BroColor.card)
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Color.financePaper)
+            .background(BroColor.paper)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -292,7 +292,7 @@ private struct CategoryNameEditor: View {
             }
             .categoryError($errorMessage)
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
     }
 }
 
@@ -345,12 +345,12 @@ private struct CategoryDeletion: View {
                     } footer: {
                         Text(summaryText)
                     }
-                    .listRowBackground(Color.financeCard)
+                    .listRowBackground(BroColor.card)
                 } else {
                     Section {
                         Text("No transactions use \(path).")
                     }
-                    .listRowBackground(Color.financeCard)
+                    .listRowBackground(BroColor.card)
                 }
 
                 Section {
@@ -363,10 +363,10 @@ private struct CategoryDeletion: View {
                     .disabled(!keepHistory && (count > 0 || scheduleCount > 0) && replacement.isEmpty)
                     .accessibilityIdentifier("categories.confirmDelete")
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
             }
             .scrollContentBackground(.hidden)
-            .background(Color.financePaper)
+            .background(BroColor.paper)
             .navigationTitle("Delete category")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -374,7 +374,7 @@ private struct CategoryDeletion: View {
             }
             .categoryError($errorMessage)
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
     }
 
     private var summaryText: String {

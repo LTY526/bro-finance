@@ -93,7 +93,7 @@ struct OverspendPotReleaseSheet: View {
             }
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            .background(Color.financePaper)
+            .background(BroColor.paper)
             .navigationTitle("Release Reserved Funds")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -117,7 +117,7 @@ struct OverspendPotReleaseSheet: View {
                 Text(errorMessage ?? "")
             }
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
         .interactiveDismissDisabled()
     }
 
@@ -126,7 +126,7 @@ struct OverspendPotReleaseSheet: View {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.title2)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(BroColor.statusWarning)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Not enough unreserved balance")
@@ -142,7 +142,7 @@ struct OverspendPotReleaseSheet: View {
             }
             .padding(.vertical, 4)
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 
     private func shortfallSection(for shortfall: OverspendAccountShortfall) -> some View {
@@ -159,7 +159,7 @@ struct OverspendPotReleaseSheet: View {
                     Spacer()
                     privacy.amountText(MoneyInput.display(shortfall.balanceAfter, currency: currency))
                         .fontWeight(.semibold)
-                        .foregroundStyle(shortfall.balanceAfter < 0 ? .red : .primary)
+                        .foregroundStyle(shortfall.balanceAfter < 0 ? BroColor.statusNegative : .primary)
                         .monospacedDigit()
                 }
                 HStack {
@@ -174,15 +174,15 @@ struct OverspendPotReleaseSheet: View {
                 HStack {
                     Text(remaining == 0 ? "Shortfall covered" : "Need to release")
                         .fontWeight(.semibold)
-                        .foregroundStyle(remaining == 0 ? Color.financeAccent : .orange)
+                        .foregroundStyle(remaining == 0 ? BroColor.accent : BroColor.statusWarning)
                     Spacer()
                     if remaining == 0 {
                         Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(Color.financeAccent)
+                            .foregroundStyle(BroColor.accent)
                     } else {
                         privacy.amountText(MoneyInput.display(remaining, currency: currency))
                             .fontWeight(.bold)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(BroColor.statusWarning)
                             .monospacedDigit()
                     }
                 }
@@ -211,7 +211,7 @@ struct OverspendPotReleaseSheet: View {
                 .accessibilityIdentifier("overspend.autofill.\(shortfall.accountName)")
             }
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 
     private func potReleaseRow(
@@ -272,12 +272,12 @@ struct OverspendPotReleaseSheet: View {
             )
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(Color.financePaper, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(BroColor.paper, in: RoundedRectangle(cornerRadius: BroRadius.subTile, style: .continuous))
 
             if invalid {
                 Text("Enter an amount up to \(privacy.mask(MoneyInput.display(reservedCents, currency: shortfall.currencyCode))).")
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(BroColor.statusNegative)
             }
         }
         .padding(.vertical, 4)

@@ -1,19 +1,5 @@
 import SwiftUI
 
-// Temporary thin forwarding aliases during T01; mechanical BroColor.* rename happens in T02.
-extension Color {
-    @MainActor
-    static var financeAccent: Color { BroColor.accent }
-    @MainActor
-    static var financeHeroSurface: Color { BroColor.heroSurface }
-    @MainActor
-    static var financeHeroHighlight: Color { BroColor.heroHighlight }
-    @MainActor
-    static var financePaper: Color { BroColor.paper }
-    @MainActor
-    static var financeCard: Color { BroColor.card }
-}
-
 extension BroTheme {
     @MainActor
     static var finance: BroTheme {

@@ -152,7 +152,7 @@ struct ReceiptsCardView: View {
         HStack(spacing: 8) {
             Image(systemName: "paperclip")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.financeAccent)
+                .foregroundStyle(BroColor.accent)
                 .accessibilityHidden(true)
             Text("Receipts")
                 .font(.subheadline.weight(.medium))
@@ -264,7 +264,7 @@ struct ReceiptsCardView: View {
                     onRemove(attachment.id)
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 20))
+                        .font(.title3)
                         .symbolRenderingMode(.palette)
                         .foregroundStyle(.white, Color.black.opacity(0.7))
                         .background(Circle().fill(Color.clear))
@@ -279,7 +279,7 @@ struct ReceiptsCardView: View {
 
             Text(missing ? "Missing in Files" : attachment.fileName)
                 .font(.caption2.weight(missing ? .semibold : .medium))
-                .foregroundStyle(missing ? .orange : .primary)
+                .foregroundStyle(missing ? BroColor.statusWarning : .primary)
                 .lineLimit(1)
                 .frame(width: 74, alignment: .leading)
 
@@ -454,7 +454,7 @@ struct PurchaseDetailReceiptsSection: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(missing ? "Missing in Files" : attachment.fileName)
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(missing ? .orange : .primary)
+                                    .foregroundStyle(missing ? BroColor.statusWarning : .primary)
                                     .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                                 Text("\(ByteCountFormatter.string(fromByteCount: attachment.byteSize, countStyle: .file)) · \(missing ? "Tap to unlink" : "Saved in Files")")
                                     .font(.caption)
@@ -464,7 +464,7 @@ struct PurchaseDetailReceiptsSection: View {
                             Spacer(minLength: 8)
                             Text(missing ? "Unlink" : "Preview")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(missing ? .orange : Color.financeAccent)
+                                .foregroundStyle(missing ? BroColor.statusWarning : BroColor.accent)
                                 .fixedSize()
                         }
                         .padding(BroLayoutMetrics.insetRowHorizontalPadding)

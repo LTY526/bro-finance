@@ -49,7 +49,7 @@ private struct StyleDebugOverlayModifier: ViewModifier {
             store.isPanelOpen.toggle()
         } label: {
             Image(systemName: store.isPanelOpen ? "xmark" : "slider.horizontal.3")
-                .font(.system(size: 15, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)
                 .frame(width: 38, height: 38)
                 .contentShape(Circle())
@@ -84,10 +84,10 @@ private struct StyleDebugPanel: View {
             }
         }
         .frame(maxWidth: 420, maxHeight: 340)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: BroRadius.card, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+            RoundedRectangle(cornerRadius: BroRadius.card, style: .continuous)
+                .stroke(BroColor.borderStrong, lineWidth: 1)
         }
         .shadow(color: .black.opacity(0.16), radius: 18, y: 8)
         .accessibilityIdentifier("styleDebug.panel")
@@ -112,7 +112,7 @@ private struct StyleDebugPanel: View {
                 Image(systemName: dockAtTop ? "arrow.down.to.line" : "arrow.up.to.line")
                     .font(.caption.weight(.semibold))
                     .frame(width: 26, height: 26)
-                    .background(Color.primary.opacity(0.08), in: Circle())
+                    .background(BroColor.border, in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(dockAtTop ? "Dock panel at bottom" : "Dock panel at top")
@@ -137,7 +137,7 @@ private struct StyleDebugPanel: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 5)
                 .background(
-                    didCopy ? store.accentColor : Color.primary.opacity(0.08),
+                    didCopy ? store.accentColor : BroColor.border,
                     in: Capsule()
                 )
             }
@@ -152,7 +152,7 @@ private struct StyleDebugPanel: View {
                     .foregroundStyle(.primary)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 5)
-                    .background(Color.primary.opacity(0.08), in: Capsule())
+                    .background(BroColor.border, in: Capsule())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("styleDebug.reset")
@@ -164,7 +164,7 @@ private struct StyleDebugPanel: View {
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.secondary)
                     .frame(width: 26, height: 26)
-                    .background(Color.primary.opacity(0.08), in: Circle())
+                    .background(BroColor.border, in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
@@ -198,7 +198,7 @@ private struct StyleDebugPanel: View {
                                 .frame(width: 26, height: 26)
                             if isSelected {
                                 Image(systemName: "checkmark")
-                                    .font(.system(size: 11, weight: .bold))
+                                    .font(BroTypography.pillLabel)
                                     .foregroundStyle(preset.onAccentColor)
                             }
                         }

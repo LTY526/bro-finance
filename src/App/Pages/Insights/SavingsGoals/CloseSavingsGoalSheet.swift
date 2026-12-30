@@ -55,7 +55,7 @@ struct CloseSavingsGoalSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Color.financePaper)
+            .background(BroColor.paper)
             .navigationTitle(goal.isGoalReached ? "Target Met" : "Close Goal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -85,7 +85,7 @@ struct CloseSavingsGoalSheet: View {
                 Text(errorMessage ?? "")
             }
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
         .interactiveDismissDisabled()
     }
 
@@ -110,7 +110,7 @@ struct CloseSavingsGoalSheet: View {
                     HStack(spacing: 6) {
                         BroStatusPill(
                             resolvedStatus == .completed ? "Completed" : "Cancelled",
-                            tint: resolvedStatus == .completed ? BroColor.accent : .secondary
+                            tint: resolvedStatus == .completed ? BroColor.accent : BroColor.statusNeutral
                         )
                         privacy.amountText(MoneyInput.display(goal.savedCents, currency: goal.currencyCode))
                             .font(.subheadline.weight(.semibold).monospacedDigit())
@@ -126,7 +126,7 @@ struct CloseSavingsGoalSheet: View {
                 Text("Choose how to unlock the reserved funds from this goal.")
             }
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 
     private var releaseModeSection: some View {
@@ -144,7 +144,7 @@ struct CloseSavingsGoalSheet: View {
                 id: "goal.close.singleAccount"
             )
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 
     private func optionRow(option value: CloseOption, title: String, subtitle: String, id: String) -> some View {
@@ -156,7 +156,7 @@ struct CloseSavingsGoalSheet: View {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(selected ? Color.financeAccent : .secondary)
+                    .foregroundStyle(selected ? BroColor.accent : .secondary)
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
@@ -189,7 +189,7 @@ struct CloseSavingsGoalSheet: View {
                 }
             }
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 
     private var destinationSection: some View {
@@ -229,7 +229,7 @@ struct CloseSavingsGoalSheet: View {
         } footer: {
             Text("Any active \(goal.currencyCode) account can receive the consolidated funds, including credit cards or investments.")
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 
     private func confirmClose() {

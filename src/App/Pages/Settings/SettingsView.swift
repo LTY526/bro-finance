@@ -19,15 +19,15 @@ struct SettingsView: View {
         List {
             NavigationLink("Categories") { CategoryManagerView() }
                 .accessibilityIdentifier("settings.categories")
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
 
             NavigationLink("Recurring & Installments") { SchedulesView() }
                 .accessibilityIdentifier("settings.schedules")
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
 
             NavigationLink("Transfer-Expense Setting") { TransferExpenseSettingsView() }
                 .accessibilityIdentifier("settings.transferExpense")
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
 
             NavigationLink {
                 CurrencySettingsView()
@@ -35,7 +35,7 @@ struct SettingsView: View {
                 LabeledContent("Currency & Exchange Rates", value: model.currencyCode)
             }
             .accessibilityIdentifier("settings.currencies")
-            .listRowBackground(Color.financeCard)
+            .listRowBackground(BroColor.card)
 
             NavigationLink {
                 AppearanceView()
@@ -51,7 +51,7 @@ struct SettingsView: View {
                 }
             }
             .accessibilityIdentifier("settings.appearance")
-            .listRowBackground(Color.financeCard)
+            .listRowBackground(BroColor.card)
 
             NavigationLink {
                 ReceiptsGalleryView()
@@ -60,7 +60,7 @@ struct SettingsView: View {
                 LabeledContent("Receipts Gallery", value: receiptCount == 0 ? "None" : "\(receiptCount)")
             }
             .accessibilityIdentifier("settings.receiptsGallery")
-            .listRowBackground(Color.financeCard)
+            .listRowBackground(BroColor.card)
 
             NavigationLink {
                 ShortcutsCatalogView()
@@ -71,7 +71,7 @@ struct SettingsView: View {
                 LabeledContent("Shortcuts", value: defaultName)
             }
             .accessibilityIdentifier("settings.shortcuts")
-            .listRowBackground(Color.financeCard)
+            .listRowBackground(BroColor.card)
 
             Section {
                 Picker("Month start day", selection: Binding(
@@ -87,7 +87,7 @@ struct SettingsView: View {
             } footer: {
                 Text("Home totals and the calendar start on this day each month. Day 25 shows 25 Nov – 24 Dec.")
             }
-            .listRowBackground(Color.financeCard)
+            .listRowBackground(BroColor.card)
 
             Section("Privacy") {
                 Toggle("Hide balances", isOn: Bindable(privacy).hideBalances)
@@ -102,7 +102,7 @@ struct SettingsView: View {
                 ))
                 .accessibilityIdentifier("settings.biometricLock")
             }
-            .listRowBackground(Color.financeCard)
+            .listRowBackground(BroColor.card)
 
             BackupSection(backup: backup)
 
@@ -114,7 +114,7 @@ struct SettingsView: View {
             } footer: {
                 Text("Show floating controls to tune theme colors, typography and spacing.")
             }
-            .listRowBackground(Color.financeCard)
+            .listRowBackground(BroColor.card)
 
             Section {
                 Text(AppVersionInfo.formattedFooter())
@@ -137,8 +137,8 @@ struct SettingsView: View {
             Text(errorMessage ?? "")
         }
         .scrollContentBackground(.hidden)
-        .background(Color.financePaper)
-        .tint(Color.financeAccent)
+        .background(BroColor.paper)
+        .tint(BroColor.accent)
         .navigationTitle("Settings")
     }
 }
@@ -218,7 +218,7 @@ private struct CurrencySettingsView: View {
                     ? "Past Home totals, Insights and Budgets stay frozen at each transaction’s date rate. Live account balances and Net Worth always use today’s rate."
                     : "Past reports recalculate using today’s live rates. Individual account transactions always keep their original currency.")
             }
-            .listRowBackground(Color.financeCard)
+            .listRowBackground(BroColor.card)
 
             Section {
                 Picker("Auto-update rates", selection: Bindable(fxSync).frequency) {
@@ -238,7 +238,7 @@ private struct CurrencySettingsView: View {
                             ProgressView()
                         } else {
                             Image(systemName: "arrow.clockwise")
-                                .foregroundStyle(Color.financeAccent)
+                                .foregroundStyle(BroColor.accent)
                         }
                     }
                 }
@@ -250,7 +250,7 @@ private struct CurrencySettingsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     if let error = fxSync.lastSyncError {
                         Text(error)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(BroColor.statusNegative)
                     }
                     if let syncedAt = fxSync.lastSyncedAt {
                         Text("Last updated \(syncedAt.formatted(date: .abbreviated, time: .shortened)) via Frankfurter (free, no API key, currency codes only). Pinned custom rates stay untouched.")
@@ -259,7 +259,7 @@ private struct CurrencySettingsView: View {
                     }
                 }
             }
-            .listRowBackground(Color.financeCard)
+            .listRowBackground(BroColor.card)
 
             Section {
                 ForEach(displayed, id: \.self) { code in
@@ -277,7 +277,7 @@ private struct CurrencySettingsView: View {
                                     .foregroundStyle(.primary)
                                 Text(statusLabel(inUse: isInUse, pinned: isPinned, live: isLive))
                                     .font(.caption)
-                                    .foregroundStyle(isPinned ? Color.financeAccent : .secondary)
+                                    .foregroundStyle(isPinned ? BroColor.accent : .secondary)
                             }
                             Spacer(minLength: 8)
                             Text("1 \(code) = \(RateFormat.display(rate)) \(model.currencyCode)")
@@ -295,11 +295,11 @@ private struct CurrencySettingsView: View {
             } footer: {
                 Text("Tap any currency to pin a custom rate relative to \(model.currencyCode). Pinned rates are preserved during auto-updates.")
             }
-            .listRowBackground(Color.financeCard)
+            .listRowBackground(BroColor.card)
         }
         .scrollContentBackground(.hidden)
-        .background(Color.financePaper)
-        .tint(Color.financeAccent)
+        .background(BroColor.paper)
+        .tint(BroColor.accent)
         .navigationTitle("Currency & Exchange Rates")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editingCurrency) { item in
@@ -398,10 +398,10 @@ private struct ExchangeRateEditorSheet: View {
                         Text("Example: \(MoneyInput.display(sample, currency: currency)) ≈ \(MoneyInput.display(converted, currency: baseCurrency))")
                     } else {
                         Text("Enter a positive exchange rate.")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(BroColor.statusNegative)
                     }
                 }
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
 
                 if isPinned {
                     Section {
@@ -415,12 +415,12 @@ private struct ExchangeRateEditorSheet: View {
                         }
                         .accessibilityIdentifier("settings.rate.reset")
                     }
-                    .listRowBackground(Color.financeCard)
+                    .listRowBackground(BroColor.card)
                 }
             }
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            .background(Color.financePaper)
+            .background(BroColor.paper)
             .navigationTitle("\(currency) to \(baseCurrency)")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
@@ -458,7 +458,7 @@ private struct ExchangeRateEditorSheet: View {
                 Text(errorMessage ?? "")
             }
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
         .interactiveDismissDisabled()
     }
 }
@@ -787,7 +787,7 @@ private struct BackupSection: View {
         } footer: {
             Text("Exports include unmasked amounts. Keep these files private. Backups export as ZIP bundles with receipts and audit history; restore accepts ZIP, JSON, or Money Manager (.mmbak) backups.")
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 }
 

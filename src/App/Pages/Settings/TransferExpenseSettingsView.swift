@@ -34,14 +34,14 @@ struct TransferExpenseSettingsView: View {
                                 accountRow(for: account)
                             }
                         }
-                        .listRowBackground(Color.financeCard)
+                        .listRowBackground(BroColor.card)
                     }
                 }
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Color.financePaper)
-        .tint(Color.financeAccent)
+        .background(BroColor.paper)
+        .tint(BroColor.accent)
         .navigationTitle("Transfer-Expense")
         .navigationBarTitleDisplayMode(.inline)
         .alert("Couldn’t update setting", isPresented: Binding(
@@ -69,7 +69,7 @@ struct TransferExpenseSettingsView: View {
                     if account.countTransfersAsExpense {
                         Text("Category: \(selectedCategory)")
                             .font(.caption)
-                            .foregroundStyle(Color.financeAccent)
+                            .foregroundStyle(BroColor.accent)
                     }
                 }
                 Spacer()

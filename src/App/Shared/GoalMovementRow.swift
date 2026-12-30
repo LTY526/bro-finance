@@ -69,11 +69,11 @@ struct GoalMovementRow: View {
                 .frame(width: diameter, height: diameter)
                 .background(accentColor.opacity(0.12), in: Circle())
             Image(systemName: movement.goalIcon)
-                .font(.system(size: 10, weight: .bold))
+                .font(BroTypography.pillLabel)
                 .foregroundStyle(.white)
                 .frame(width: 18, height: 18)
                 .background(accentColor, in: Circle())
-                .overlay(Circle().stroke(Color.financeCard, lineWidth: 1.5))
+                .overlay(Circle().stroke(BroColor.card, lineWidth: 1.5))
                 .offset(x: 3, y: 3)
         }
         .accessibilityHidden(true)

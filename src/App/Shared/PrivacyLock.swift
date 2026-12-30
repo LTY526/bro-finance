@@ -70,14 +70,14 @@ struct LockedView: View {
 
     var body: some View {
         ZStack {
-            Color.financeHeroSurface.ignoresSafeArea()
+            BroColor.heroSurface.ignoresSafeArea()
             VStack(spacing: 20) {
                 Label("bro-finance is locked", systemImage: "lock.fill").font(.title2.bold())
                 if let error = privacy.unlockError { Text(error).multilineTextAlignment(.center) }
                 Button("Unlock") { Task { await privacy.unlock() } }
                     .buttonStyle(.borderedProminent)
                     .tint(.white)
-                    .foregroundStyle(Color.financeHeroSurface)
+                    .foregroundStyle(BroColor.heroSurface)
                     .disabled(privacy.authenticating)
                     .accessibilityIdentifier("privacy.unlock")
             }

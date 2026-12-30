@@ -55,7 +55,7 @@ struct PurchaseDetailView: View {
             }
             .contentMargins(.bottom, BroLayoutMetrics.tabBarScrollClearance, for: .scrollContent)
             .scrollIndicators(.hidden)
-            .background(Color.financePaper)
+            .background(BroColor.paper)
             .navigationTitle(formattedDate(purchase.date))
             .navigationBarTitleDisplayMode(.inline)
             .task(id: purchase) {
@@ -139,7 +139,7 @@ struct PurchaseDetailView: View {
             }
         } else {
             ContentUnavailableView("Transaction unavailable", systemImage: "receipt")
-                .background(Color.financePaper)
+                .background(BroColor.paper)
         }
     }
 
@@ -153,11 +153,11 @@ struct PurchaseDetailView: View {
         return VStack(spacing: 10) {
             ZStack {
                 Circle()
-                    .fill(Color.financeAccent.opacity(0.14))
+                    .fill(BroColor.accent.opacity(0.14))
                     .frame(width: 54, height: 54)
                 Image(systemName: iconName)
                     .font(.title2.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
+                    .foregroundStyle(BroColor.accent)
             }
             .accessibilityHidden(true)
 
@@ -230,7 +230,7 @@ struct PurchaseDetailView: View {
 
             privacy.amountText("\(prefix)\(editDigits)")
                 .font(.system(size: min(heroAmountSize, 52), weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(purchase.kind == .income ? Color.financeAccent : .primary)
+                .foregroundStyle(purchase.kind == .income ? BroColor.accent : .primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.55)
         }
@@ -301,7 +301,7 @@ struct PurchaseDetailView: View {
                             HStack {
                                 Text(entry.action.displayName)
                                     .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Color.financeAccent)
+                                    .foregroundStyle(BroColor.accent)
                                 Spacer(minLength: 8)
                                 Text(entry.timestamp.formatted(date: .abbreviated, time: .shortened))
                                     .font(.caption2.monospacedDigit())
@@ -469,7 +469,7 @@ struct PurchaseDetailView: View {
                 Spacer()
                 Text("Choose category")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
+                    .foregroundStyle(BroColor.accent)
             }
             .padding(.horizontal, BroLayoutMetrics.outerCardPadding + BroLayoutMetrics.headerHorizontalInset)
             .padding(.vertical, 12)
@@ -568,7 +568,7 @@ struct PurchaseDetailView: View {
                         let remainingDisplay = MoneyInput.symbolDisplay(remaining, currency: currency)
                         Text("\(privacy.mask(remainingDisplay)) remaining")
                             .font(.caption)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(BroColor.statusWarning)
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                             .accessibilityLabel("\(privacy.accessibilityAmount(remainingDisplay)) remaining")
@@ -592,7 +592,7 @@ struct PurchaseDetailView: View {
                             .foregroundStyle(theme.onAccent)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(Color.financeAccent, in: Capsule())
+                            .background(BroColor.accent, in: Capsule())
                             .frame(minHeight: BroLayoutMetrics.minimumHitSize)
                             .contentShape(Rectangle())
                     }
@@ -652,7 +652,7 @@ struct PurchaseDetailView: View {
 
             if !friendRepayments.isEmpty {
                 Divider()
-                    .overlay(Color.primary.opacity(0.06))
+                    .overlay(BroColor.surfaceSubtle)
 
                 VStack(spacing: 0) {
                     ForEach(Array(friendRepayments.enumerated()), id: \.element.element.id) { localOffset, entry in
@@ -665,12 +665,12 @@ struct PurchaseDetailView: View {
                         )
                         if localOffset < friendRepayments.count - 1 {
                             Divider()
-                                .overlay(Color.primary.opacity(0.05))
+                                .overlay(BroColor.surfaceSubtle)
                                 .padding(.horizontal, BroLayoutMetrics.insetRowHorizontalPadding)
                         }
                     }
                 }
-                .background(Color.financeAccent.opacity(0.06))
+                .background(BroColor.accent.opacity(0.06))
             }
         }
         .broInsetSubCard()
@@ -713,7 +713,7 @@ struct PurchaseDetailView: View {
         let accessibleAudit = "\(privacy.accessibilityAmount(rawAmount))\(accessibleFXNote), \(account), \(dateText)"
 
         let prefix = Text("↳ ").foregroundStyle(.secondary)
-        let amountLabel = Text(amountString).foregroundStyle(Color.financeAccent).fontWeight(.semibold)
+        let amountLabel = Text(amountString).foregroundStyle(BroColor.accent).fontWeight(.semibold)
         let suffix = Text("\(fxNote) · \(account) · \(dateText)").foregroundStyle(.secondary)
 
         let auditText = Text("\(prefix)\(amountLabel)\(suffix)")
@@ -796,7 +796,7 @@ struct PurchaseDetailView: View {
             HStack {
                 Text("Delete transaction")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(isBlocked ? Color.red.opacity(0.45) : Color.red)
+                    .foregroundStyle(isBlocked ? BroColor.statusNegative.opacity(BroOpacity.disabled) : BroColor.statusNegative)
                 Spacer()
                 if isBlocked {
                     Text("Undo repayments first")

@@ -109,7 +109,7 @@ struct AuditLogView: View {
                                 visibleLimit += 100
                             }
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.financeAccent)
+                            .foregroundStyle(BroColor.accent)
                             .frame(maxWidth: .infinity, minHeight: BroLayoutMetrics.minimumHitSize)
                             .contentShape(Rectangle())
                         }
@@ -120,8 +120,8 @@ struct AuditLogView: View {
             .padding(.top, 8)
             .padding(.bottom, 24)
         }
-        .background(Color.financePaper)
-        .tint(Color.financeAccent)
+        .background(BroColor.paper)
+        .tint(BroColor.accent)
         .navigationTitle("Audit Log")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "Search history")
@@ -159,7 +159,7 @@ struct AuditLogView: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(entry.action.displayName)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
+                    .foregroundStyle(BroColor.accent)
                 Spacer(minLength: 8)
                 Text(entry.timestamp.formatted(date: .abbreviated, time: .shortened))
                     .font(.caption2.monospacedDigit())

@@ -226,11 +226,11 @@ private struct ExpenseForm: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
                     .padding(.bottom, 6)
-                    .background(Color.financePaper)
+                    .background(BroColor.paper)
 
                 transactionForm(candidate: candidate, preview: preview)
             }
-            .background(Color.financePaper)
+            .background(BroColor.paper)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if noteFocused {
                     floatingKeyboardBar
@@ -444,7 +444,7 @@ private struct ExpenseForm: View {
             } label: {
                 Text("Done")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
+                    .foregroundStyle(BroColor.accent)
                     .padding(.horizontal, 16)
                     .frame(minHeight: BroLayoutMetrics.minimumHitSize)
                     .contentShape(Capsule())
@@ -504,7 +504,7 @@ private struct ExpenseForm: View {
                     .padding(.bottom, 14)
                 }
                 .scrollIndicators(.hidden)
-                .background(Color.financePaper)
+                .background(BroColor.paper)
                 .onChange(of: activeTrayField) { _, field in
                     guard let field else { return }
                     let target = field == .conversion ? .amount : field
@@ -561,7 +561,7 @@ private struct ExpenseForm: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .background(Color.financePaper)
+        .background(BroColor.paper)
     }
 
     private var heroAmountBlock: some View {
@@ -577,8 +577,8 @@ private struct ExpenseForm: View {
         let digitsColor: Color = {
             if locked { return .secondary }
             if calculator.isEmpty { return .secondary.opacity(0.6) }
-            if calculator.evaluatedCents == nil { return .red }
-            return purchase.kind == .income ? Color.financeAccent : .primary
+            if calculator.evaluatedCents == nil { return BroColor.statusNegative }
+            return purchase.kind == .income ? BroColor.accent : .primary
         }()
 
         return VStack(spacing: 6) {
@@ -602,8 +602,8 @@ private struct ExpenseForm: View {
                             .minimumScaleFactor(0.55)
 
                         if isActive && !locked {
-                            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                                .fill(Color.financeAccent)
+                            Capsule()
+                                .fill(BroColor.accent)
                                 .frame(width: 2.5, height: 30)
                         }
                     }
@@ -642,11 +642,11 @@ private struct ExpenseForm: View {
                             .font(.caption.weight(.medium).monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
-                    .foregroundStyle(Color.financeAccent)
+                    .foregroundStyle(BroColor.accent)
                     .padding(.horizontal, 11)
                     .padding(.vertical, 5)
-                    .background(Color.financeCard, in: Capsule())
-                    .overlay(Capsule().stroke(Color.financeAccent.opacity(0.28), lineWidth: 1))
+                    .background(BroColor.card, in: Capsule())
+                    .overlay(Capsule().stroke(BroColor.accent.opacity(0.28), lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .disabled(locked)
@@ -705,10 +705,10 @@ private struct ExpenseForm: View {
                         } label: {
                             Image(systemName: "arrow.up.arrow.down")
                                 .font(.caption2.weight(.bold))
-                                .foregroundStyle(Color.financeAccent)
+                                .foregroundStyle(BroColor.accent)
                                 .frame(width: 28, height: 28)
-                                .background(Color.financeCard, in: Circle())
-                                .overlay(Circle().stroke(Color.financeAccent.opacity(0.28), lineWidth: 1))
+                                .background(BroColor.card, in: Circle())
+                                .overlay(Circle().stroke(BroColor.accent.opacity(0.28), lineWidth: 1))
                                 .contentShape(Circle())
                         }
                         .buttonStyle(.plain)
@@ -793,7 +793,7 @@ private struct ExpenseForm: View {
                             fieldIconBadge(icon: icon, isActive: isActive)
                             Text(label)
                                 .font(.subheadline.weight(isActive ? .semibold : .medium))
-                                .foregroundStyle(isActive ? Color.financeAccent : .secondary)
+                                .foregroundStyle(isActive ? BroColor.accent : .secondary)
                         }
                         value()
                             .padding(.leading, 38)
@@ -805,7 +805,7 @@ private struct ExpenseForm: View {
                         fieldIconBadge(icon: icon, isActive: isActive)
                         Text(label)
                             .font(.subheadline.weight(isActive ? .semibold : .medium))
-                            .foregroundStyle(isActive ? Color.financeAccent : .secondary)
+                            .foregroundStyle(isActive ? BroColor.accent : .secondary)
                             .lineLimit(1)
                         Spacer(minLength: 10)
                         value()
@@ -841,7 +841,7 @@ private struct ExpenseForm: View {
                         fieldIconBadge(icon: "text.alignleft", isActive: isActive)
                         Text("Note")
                             .font(.subheadline.weight(isActive ? .semibold : .medium))
-                            .foregroundStyle(isActive ? Color.financeAccent : .secondary)
+                            .foregroundStyle(isActive ? BroColor.accent : .secondary)
                     }
                     TextField("Add a note", text: $purchase.title)
                         .font(.subheadline.weight(.medium))
@@ -861,7 +861,7 @@ private struct ExpenseForm: View {
 
                     Text("Note")
                         .font(.subheadline.weight(isActive ? .semibold : .medium))
-                        .foregroundStyle(isActive ? Color.financeAccent : .secondary)
+                        .foregroundStyle(isActive ? BroColor.accent : .secondary)
                         .lineLimit(1)
 
                     TextField("Add a note", text: $purchase.title)
@@ -977,7 +977,7 @@ private struct ExpenseForm: View {
             HStack(spacing: 8) {
                 Image(systemName: "number")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
+                    .foregroundStyle(BroColor.accent)
                 TextField("Add tags (comma or space)", text: $tagInput)
                     .font(.subheadline.weight(.medium))
                     .textInputAutocapitalization(.never)
@@ -1003,7 +1003,7 @@ private struct ExpenseForm: View {
                 if tagsFocused {
                     Button("Done") { tagsFocused = false }
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(Color.financeAccent)
+                        .foregroundStyle(BroColor.accent)
                 }
             }
 
@@ -1065,14 +1065,14 @@ private struct ExpenseForm: View {
                 HStack(spacing: 8) {
                     Image(systemName: "person.2")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.financeAccent)
+                        .foregroundStyle(BroColor.accent)
                     Text("Split summary")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(.secondary)
                     Spacer()
                     Text(split.people)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.financeAccent)
+                        .foregroundStyle(BroColor.accent)
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.tertiary)
@@ -1088,7 +1088,7 @@ private struct ExpenseForm: View {
             case .failure(let error):
                 Text(error.localizedDescription)
                     .font(.footnote)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(BroColor.statusNegative)
             case nil:
                 EmptyView()
             }
@@ -1103,7 +1103,7 @@ private struct ExpenseForm: View {
             HStack {
                 Image(systemName: "paperclip")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
+                    .foregroundStyle(BroColor.accent)
                 Text("Receipts")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.secondary)
@@ -1133,7 +1133,7 @@ private struct ExpenseForm: View {
                                     purchase.receipts = receiptTracker.attachments
                                 } label: {
                                     Image(systemName: "xmark.circle.fill")
-                                        .font(.system(size: 18))
+                                        .font(.headline)
                                         .symbolRenderingMode(.palette)
                                         .foregroundStyle(.white, Color.black.opacity(0.72))
                                 }
@@ -1147,7 +1147,7 @@ private struct ExpenseForm: View {
 
                             Text(missing ? "Missing in Files" : attachment.fileName)
                                 .font(.caption2.weight(missing ? .semibold : .regular))
-                                .foregroundStyle(missing ? .orange : .secondary)
+                                .foregroundStyle(missing ? BroColor.statusWarning : .secondary)
                                 .lineLimit(1)
                                 .frame(width: 68, alignment: .leading)
                         }

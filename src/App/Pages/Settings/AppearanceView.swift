@@ -34,7 +34,7 @@ struct AppearanceView: View {
             .padding(.top, 12)
             .padding(.bottom, 28)
         }
-        .background(Color.financePaper)
+        .background(BroColor.paper)
         .tint(activeAccent)
         .navigationTitle("Appearance")
         .navigationBarTitleDisplayMode(.inline)

@@ -32,7 +32,7 @@ struct InsightsView: View {
             .padding(.top, 8)
             .padding(.bottom, 24)
         }
-        .background(Color.financePaper)
+        .background(BroColor.paper)
         .navigationTitle("Insights")
         .toolbar {
             if selectedMonth != nil {
@@ -76,9 +76,9 @@ struct InsightsView: View {
                 HStack(spacing: 14) {
                     Image(systemName: "scope")
                         .font(.title2.weight(.medium))
-                        .foregroundStyle(Color.financeAccent)
+                        .foregroundStyle(BroColor.accent)
                         .frame(width: 46, height: 46)
-                        .background(Color.financeAccent.opacity(0.1), in: Circle())
+                        .background(BroColor.accent.opacity(0.1), in: Circle())
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Set a monthly limit").font(.headline)
@@ -143,7 +143,7 @@ private struct InsightsHeader: View {
                 let net = (summary.balance > 0 ? "+" : "") + model.money(summary.balance)
                 privacy.amountText(net)
                     .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                    .foregroundStyle(summary.balance > 0 ? Color.financeHeroHighlight : .white)
+                    .foregroundStyle(summary.balance > 0 ? BroColor.heroHighlight : .white)
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.45)
@@ -155,9 +155,9 @@ private struct InsightsHeader: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
                 : AnyLayout(HStackLayout(spacing: 12))
             layout {
-                metric("Income", amount: summary.income, icon: "arrow.down.left", color: Color.financeHeroHighlight)
+                metric("Income", amount: summary.income, icon: "arrow.down.left", color: BroColor.heroHighlight)
                 metric("Spending", amount: summary.spent, icon: "arrow.up.right",
-                       color: Color(red: 1, green: 0.60, blue: 0.54))
+                       color: BroColor.heroNegative)
             }
         }
         .foregroundStyle(.white)
@@ -165,7 +165,7 @@ private struct InsightsHeader: View {
         .padding(.vertical, 16)
         .background {
             ZStack(alignment: .trailing) {
-                Color.financeHeroSurface
+                BroColor.heroSurface
                 Image(systemName: "chart.bar.xaxis")
                     .resizable()
                     .scaledToFit()
@@ -216,23 +216,19 @@ private struct BudgetProgressCard: View {
     @Environment(AppModel.self) private var model
     @Environment(PrivacyLock.self) private var privacy
     @Environment(\.broListDensity) private var density
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let progress: BudgetProgress
 
     private var status: (text: String, color: Color, fill: Color) {
-        let dark = scheme == .dark
         switch progress.alertLevel {
         case .onTrack:
-            return ("On track", .financeAccent, .financeAccent)
+            return ("On track", BroColor.accent, BroColor.accent)
         case .warning70:
-            let amber = Color(red: 0.95, green: 0.68, blue: 0.13)
-            return ("70%+", dark ? amber : Color(red: 0.55, green: 0.34, blue: 0.01), amber)
+            return ("70%+", BroColor.statusWarning, BroColor.statusWarning)
         case .nearLimit90:
-            return ("90%+", dark ? .orange : Color(red: 0.72, green: 0.28, blue: 0.02), .orange)
+            return ("90%+", BroColor.statusWarning, BroColor.statusWarning)
         case .overBudget100:
-            let coral = Color(red: 1, green: 0.43, blue: 0.39)
-            return ("Over", dark ? coral : Color(red: 0.75, green: 0.16, blue: 0.17), coral)
+            return ("Over", BroColor.statusNegative, BroColor.statusNegative)
         }
     }
 
@@ -249,9 +245,9 @@ private struct BudgetProgressCard: View {
             HStack(spacing: 10) {
                 Image(systemName: icon)
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(Color.financeAccent)
+                    .foregroundStyle(BroColor.accent)
                     .frame(width: 34, height: 34)
-                    .background(Color.financeAccent.opacity(0.1), in: Circle())
+                    .background(BroColor.accent.opacity(0.1), in: Circle())
                 Text(title)
                     .font(.headline)
                     .lineLimit(2)
@@ -279,7 +275,7 @@ private struct BudgetProgressCard: View {
             .minimumScaleFactor(0.55)
             GeometryReader { proxy in
                 Capsule()
-                    .fill(.primary.opacity(0.08))
+                    .fill(BroColor.border)
                     .overlay(alignment: .leading) {
                         Capsule()
                             .fill(state.fill)

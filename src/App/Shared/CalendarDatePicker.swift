@@ -97,7 +97,7 @@ struct MoneyManagerCalendarView: View {
         .padding(.horizontal, 14)
         .padding(.top, 4)
         .padding(.bottom, showsHeader ? 12 : max(6, styleDebug.trayBottomPadding - 8))
-        .background(Color.financeCard.ignoresSafeArea(edges: .bottom))
+        .background(BroColor.card.ignoresSafeArea(edges: .bottom))
         .onAppear {
             syncDisplayedMonth(to: clampedMonth(for: selection))
         }
@@ -127,7 +127,7 @@ struct MoneyManagerCalendarView: View {
                         .foregroundStyle(.primary)
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(Color.financeAccent)
+                        .foregroundStyle(BroColor.accent)
                 }
                 .padding(.horizontal, 4)
                 .frame(minHeight: BroLayoutMetrics.minimumHitSize)
@@ -148,7 +148,7 @@ struct MoneyManagerCalendarView: View {
                         .font(.body.weight(.semibold))
                         .foregroundStyle(canGoPreviousMonth ? Color.primary : Color.secondary.opacity(0.3))
                         .frame(width: 42, height: 42)
-                        .background(Color.financePaper, in: Circle())
+                        .background(BroColor.paper, in: Circle())
                         .overlay(Circle().stroke(BroColor.border, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
@@ -164,7 +164,7 @@ struct MoneyManagerCalendarView: View {
                         .font(.body.weight(.semibold))
                         .foregroundStyle(canGoNextMonth ? Color.primary : Color.secondary.opacity(0.3))
                         .frame(width: 42, height: 42)
-                        .background(Color.financePaper, in: Circle())
+                        .background(BroColor.paper, in: Circle())
                         .overlay(Circle().stroke(BroColor.border, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
@@ -226,7 +226,7 @@ struct MoneyManagerCalendarView: View {
             if selected { return theme.onAccent }
             if !selectable { return Color.secondary.opacity(0.22) }
             if !cell.isInDisplayedMonth { return Color.secondary.opacity(0.35) }
-            if isToday { return Color.financeAccent }
+            if isToday { return BroColor.accent }
             return .primary
         }()
 
@@ -238,12 +238,12 @@ struct MoneyManagerCalendarView: View {
             ZStack {
                 if selected {
                     Circle()
-                        .fill(Color.financeAccent)
+                        .fill(BroColor.accent)
                         .frame(width: 40, height: 40)
                 } else if isToday {
                     Circle()
-                        .strokeBorder(Color.financeAccent.opacity(0.55), lineWidth: 1.5)
-                        .background(Circle().fill(Color.financeAccent.opacity(0.08)))
+                        .strokeBorder(BroColor.accent.opacity(0.55), lineWidth: 1.5)
+                        .background(Circle().fill(BroColor.accent.opacity(0.08)))
                         .frame(width: 40, height: 40)
                 }
 
@@ -291,8 +291,8 @@ struct MoneyManagerCalendarView: View {
                             .font(.subheadline.weight(.bold).monospacedDigit())
                             .foregroundStyle(.primary)
                         Image(systemName: "chevron.up")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Color.financeAccent)
+                            .font(BroTypography.pillLabel)
+                            .foregroundStyle(BroColor.accent)
                     }
                     .padding(.horizontal, 6)
                     .frame(minHeight: BroLayoutMetrics.minimumHitSize)
@@ -314,10 +314,10 @@ struct MoneyManagerCalendarView: View {
                 } label: {
                     Text("This month")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(canJumpThisMonth ? Color.financeAccent : Color.secondary.opacity(0.35))
+                        .foregroundStyle(canJumpThisMonth ? BroColor.accent : Color.secondary.opacity(0.35))
                         .padding(.horizontal, 10)
                         .frame(height: 28)
-                        .background(Color.financeAccent.opacity(0.12), in: Capsule())
+                        .background(BroColor.accent.opacity(0.12), in: Capsule())
                         .frame(minHeight: BroLayoutMetrics.minimumHitSize)
                         .contentShape(Rectangle())
                 }
@@ -332,9 +332,9 @@ struct MoneyManagerCalendarView: View {
                     } label: {
                         Image(systemName: "chevron.left")
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(pickerYear > minYear ? Color.financeAccent : Color.secondary.opacity(0.3))
+                            .foregroundStyle(pickerYear > minYear ? BroColor.accent : Color.secondary.opacity(0.3))
                             .frame(width: 32, height: 32)
-                            .background(Color.financePaper, in: Circle())
+                            .background(BroColor.paper, in: Circle())
                             .frame(minWidth: BroLayoutMetrics.minimumHitSize, minHeight: BroLayoutMetrics.minimumHitSize)
                             .contentShape(Rectangle())
                     }
@@ -349,9 +349,9 @@ struct MoneyManagerCalendarView: View {
                     } label: {
                         Image(systemName: "chevron.right")
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(pickerYear < maxYear ? Color.financeAccent : Color.secondary.opacity(0.3))
+                            .foregroundStyle(pickerYear < maxYear ? BroColor.accent : Color.secondary.opacity(0.3))
                             .frame(width: 32, height: 32)
-                            .background(Color.financePaper, in: Circle())
+                            .background(BroColor.paper, in: Circle())
                             .frame(minWidth: BroLayoutMetrics.minimumHitSize, minHeight: BroLayoutMetrics.minimumHitSize)
                             .contentShape(Rectangle())
                     }
@@ -387,8 +387,8 @@ struct MoneyManagerCalendarView: View {
                             )
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(isSelectedMonth ? Color.financeAccent : Color.financePaper)
+                                RoundedRectangle(cornerRadius: BroRadius.inner, style: .continuous)
+                                    .fill(isSelectedMonth ? BroColor.accent : BroColor.paper)
                             )
                     }
                     .buttonStyle(.plain)
@@ -522,10 +522,10 @@ struct CalendarDatePickerRow: View {
                 Spacer(minLength: 8)
                 Text(selection.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year()))
                     .font(.subheadline.weight(.medium).monospacedDigit())
-                    .foregroundStyle(Color.financeAccent)
+                    .foregroundStyle(BroColor.accent)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(Color.financeAccent.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background(BroColor.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: BroRadius.sm, style: .continuous))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -566,7 +566,7 @@ struct CalendarDatePickerRow: View {
                     }
                 }
             }
-            .tint(Color.financeAccent)
+            .tint(BroColor.accent)
             .presentationDetents([.height(470)])
             .presentationDragIndicator(.visible)
         }

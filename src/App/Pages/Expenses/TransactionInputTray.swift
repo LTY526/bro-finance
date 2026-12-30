@@ -136,13 +136,13 @@ struct TransactionInputTray: View {
         .background {
             let sheetShape = UnevenRoundedRectangle(
                 topLeadingRadius: BroRadius.card,
-                bottomLeadingRadius: 0,
-                bottomTrailingRadius: 0,
+                bottomLeadingRadius: BroRadius.none,
+                bottomTrailingRadius: BroRadius.none,
                 topTrailingRadius: BroRadius.card,
                 style: .continuous
             )
             sheetShape
-                .fill(Color.financeCard)
+                .fill(BroColor.card)
                 .shadow(color: .black.opacity(0.08), radius: 10, y: -3)
                 .overlay(alignment: .top) {
                     sheetShape
@@ -285,11 +285,11 @@ struct TransactionInputTray: View {
                         .padding(.vertical, 8)
                         .background(
                             RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
-                                .fill(selected ? Color.financeAccent.opacity(0.12) : Color.financePaper)
+                                .fill(selected ? BroColor.accent.opacity(0.12) : BroColor.paper)
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
-                                .stroke(selected ? Color.financeAccent : BroColor.border, lineWidth: selected ? 1.5 : 1)
+                                .stroke(selected ? BroColor.accent : BroColor.border, lineWidth: selected ? 1.5 : 1)
                         )
                         .overlay(alignment: .topTrailing) {
                             if let badge {
@@ -310,15 +310,15 @@ struct TransactionInputTray: View {
                     VStack(spacing: 6) {
                         ZStack {
                             Circle()
-                                .fill(Color.financeAccent.opacity(0.13))
+                                .fill(BroColor.accent.opacity(0.13))
                                 .frame(width: 32, height: 32)
                             Image(systemName: "plus")
                                 .font(.footnote.weight(.bold))
-                                .foregroundStyle(Color.financeAccent)
+                                .foregroundStyle(BroColor.accent)
                         }
                         Text("Add")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.financeAccent)
+                            .foregroundStyle(BroColor.accent)
                     }
                     .frame(maxWidth: .infinity, minHeight: 74)
                     .padding(.horizontal, 6)
@@ -329,7 +329,7 @@ struct TransactionInputTray: View {
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
-                            .stroke(Color.financeAccent.opacity(0.38), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+                            .stroke(BroColor.accent.opacity(0.38), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
                     )
                 }
                 .buttonStyle(.plain)
@@ -432,8 +432,8 @@ struct TransactionInputTray: View {
                         .minimumScaleFactor(0.75)
                     if hasSubs {
                         Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(isExpanded ? Color.financeAccent : Color.secondary)
+                            .font(BroTypography.pillLabel)
+                            .foregroundStyle(isExpanded ? BroColor.accent : Color.secondary)
                     }
                 }
             }
@@ -442,11 +442,11 @@ struct TransactionInputTray: View {
             .padding(.vertical, 6)
             .background(
                 RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
-                    .fill(isSelected ? Color.financeAccent.opacity(0.12) : Color.financePaper)
+                    .fill(isSelected ? BroColor.accent.opacity(0.12) : BroColor.paper)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
-                    .stroke(isSelected ? Color.financeAccent : BroColor.border, lineWidth: isSelected ? 1.5 : 1)
+                    .stroke(isSelected ? BroColor.accent : BroColor.border, lineWidth: isSelected ? 1.5 : 1)
             )
         }
         .buttonStyle(.plain)
@@ -472,18 +472,18 @@ struct TransactionInputTray: View {
                 } label: {
                     Text(sub)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(isSelected ? Color.financeAccent : Color.primary)
+                        .foregroundStyle(isSelected ? BroColor.accent : Color.primary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity, minHeight: 40)
                         .padding(.horizontal, 6)
                         .background(
                             RoundedRectangle(cornerRadius: BroRadius.subTile, style: .continuous)
-                                .fill(isSelected ? Color.financeAccent.opacity(0.13) : Color.financeCard)
+                                .fill(isSelected ? BroColor.accent.opacity(0.13) : BroColor.card)
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: BroRadius.subTile, style: .continuous)
-                                .stroke(isSelected ? Color.financeAccent : BroColor.border, lineWidth: isSelected ? 1.5 : 1)
+                                .stroke(isSelected ? BroColor.accent : BroColor.border, lineWidth: isSelected ? 1.5 : 1)
                         )
                 }
                 .buttonStyle(.plain)
@@ -494,7 +494,7 @@ struct TransactionInputTray: View {
         .padding(8)
         .background(
             RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
-                .fill(Color.financePaper)
+                .fill(BroColor.paper)
         )
         .overlay(
             RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
@@ -668,13 +668,13 @@ struct CalculatorTrayView: View {
         .background {
             let sheetShape = UnevenRoundedRectangle(
                 topLeadingRadius: BroRadius.card,
-                bottomLeadingRadius: 0,
-                bottomTrailingRadius: 0,
+                bottomLeadingRadius: BroRadius.none,
+                bottomTrailingRadius: BroRadius.none,
                 topTrailingRadius: BroRadius.card,
                 style: .continuous
             )
             sheetShape
-                .fill(Color.financeCard)
+                .fill(BroColor.card)
                 .shadow(color: .black.opacity(0.08), radius: 10, y: -3)
                 .overlay(alignment: .top) {
                     sheetShape
@@ -724,8 +724,8 @@ private struct FXEditor: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .background {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color.financePaper)
+                RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
+                    .fill(BroColor.paper)
                     .padding(.horizontal, 10)
             }
             CalculatorKeypadView(
@@ -755,7 +755,7 @@ private struct FXEditor: View {
             .minimumScaleFactor(0.7)
             .padding(.horizontal, 10)
             .frame(minHeight: BroLayoutMetrics.minimumHitSize)
-            .background(editingRate == rate ? Color.financeAccent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 10))
+            .background(editingRate == rate ? BroColor.accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: BroRadius.subTile, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -821,7 +821,7 @@ struct CalculatorKeypadView: View {
                             .font(.body.weight(.semibold))
                             .foregroundStyle(.primary)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(secondaryFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .background(secondaryFill, in: RoundedRectangle(cornerRadius: BroRadius.subTile, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Equals")
@@ -906,15 +906,15 @@ struct CalculatorKeypadView: View {
         } label: {
             Text(op.rawValue)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(isActive ? Color.financeAccent : .primary)
+                .foregroundStyle(isActive ? BroColor.accent : .primary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(isActive ? Color.financeAccent.opacity(0.15) : secondaryFill)
+                    RoundedRectangle(cornerRadius: BroRadius.subTile, style: .continuous)
+                        .fill(isActive ? BroColor.accent.opacity(0.15) : secondaryFill)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(isActive ? Color.financeAccent : Color.clear, lineWidth: 1.5)
+                    RoundedRectangle(cornerRadius: BroRadius.subTile, style: .continuous)
+                        .stroke(isActive ? BroColor.accent : Color.clear, lineWidth: 1.5)
                 )
         }
         .buttonStyle(.plain)
@@ -930,20 +930,20 @@ struct CalculatorKeypadView: View {
             VStack(spacing: 0) {
                 Text(".")
                     .font(.title3.weight(.bold).monospacedDigit())
-                    .foregroundStyle(Color.financeAccent)
+                    .foregroundStyle(BroColor.accent)
                 Text("DEC")
                     .font(.caption2.weight(.bold))
-                    .foregroundStyle(Color.financeAccent)
+                    .foregroundStyle(BroColor.accent)
                     .minimumScaleFactor(0.7)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .fill(Color.financeAccent.opacity(0.14))
+                RoundedRectangle(cornerRadius: BroRadius.inner, style: .continuous)
+                    .fill(BroColor.accent.opacity(0.14))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .stroke(Color.financeAccent, lineWidth: 1.5)
+                RoundedRectangle(cornerRadius: BroRadius.inner, style: .continuous)
+                    .stroke(BroColor.accent, lineWidth: 1.5)
             )
         }
         .buttonStyle(.plain)
@@ -952,11 +952,11 @@ struct CalculatorKeypadView: View {
     }
 
     private var digitFill: Color {
-        scheme == .dark ? Color.primary.opacity(0.09) : Color.financePaper
+        scheme == .dark ? BroColor.border : BroColor.paper
     }
 
     private var secondaryFill: Color {
-        scheme == .dark ? Color.primary.opacity(0.055) : Color.primary.opacity(0.06)
+        BroColor.surfaceSubtle
     }
 
     private func keyButton(
@@ -973,13 +973,13 @@ struct CalculatorKeypadView: View {
             Text(title)
                 .font(
                     style == .digit
-                        ? .system(size: 20, weight: .semibold, design: .rounded).monospacedDigit()
+                        ? BroTypography.keypadDigit
                         : .subheadline.weight(.bold)
                 )
                 .foregroundStyle(foreground(for: style))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(
-                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    RoundedRectangle(cornerRadius: BroRadius.inner, style: .continuous)
                         .fill(background(for: style))
                         .shadow(color: scheme == .light && style == .digit ? .black.opacity(0.06) : .clear, radius: 1, y: 1)
                 )
@@ -1005,7 +1005,7 @@ struct CalculatorKeypadView: View {
                 .foregroundStyle(foreground(for: style))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(
-                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    RoundedRectangle(cornerRadius: BroRadius.inner, style: .continuous)
                         .fill(background(for: style))
                 )
         }
@@ -1026,7 +1026,7 @@ struct CalculatorKeypadView: View {
         switch style {
         case .digit: digitFill
         case .secondary: secondaryFill
-        case .accent: Color.financeAccent
+        case .accent: BroColor.accent
         }
     }
 }

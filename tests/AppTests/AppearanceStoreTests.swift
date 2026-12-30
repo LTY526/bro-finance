@@ -166,6 +166,87 @@ private func expectColor(_ color: Color, matchesLight lightHex: UInt32, dark dar
     #expect(standard.object(forKey: AppearanceStore.StorageKey.preset.rawValue) == nil)
 }
 
+@Test @MainActor func allSixPresetsPinLiteralLightAndDarkHexValues() {
+    struct ExpectedPalette {
+        let preset: BroPreset
+        let accent: (light: UInt32, dark: UInt32)
+        let onAccent: (light: UInt32, dark: UInt32)
+        let heroSurface: (light: UInt32, dark: UInt32)
+        let heroHighlight: (light: UInt32, dark: UInt32)
+        let paper: (light: UInt32, dark: UInt32)
+        let card: (light: UInt32, dark: UInt32)
+    }
+
+    let expected: [ExpectedPalette] = [
+        ExpectedPalette(
+            preset: .evergreen,
+            accent: (0x126451, 0x98DFB9),
+            onAccent: (0xFFFFFF, 0x083026),
+            heroSurface: (0x104F42, 0x153F36),
+            heroHighlight: (0xC2EF93, 0xC2EF93),
+            paper: (0xF5F6F2, 0x101816),
+            card: (0xFFFFFF, 0x1B2723)
+        ),
+        ExpectedPalette(
+            preset: .ocean,
+            accent: (0x0E7490, 0x22D3EE),
+            onAccent: (0xFFFFFF, 0x0B1120),
+            heroSurface: (0x0E4F66, 0x0B3647),
+            heroHighlight: (0x67E8F9, 0x67E8F9),
+            paper: (0xF4F7FA, 0x0B1120),
+            card: (0xFFFFFF, 0x111A2E)
+        ),
+        ExpectedPalette(
+            preset: .indigo,
+            accent: (0x4338CA, 0xA5B4FC),
+            onAccent: (0xFFFFFF, 0x141238),
+            heroSurface: (0x2B256B, 0x201B52),
+            heroHighlight: (0xC7D2FE, 0xC7D2FE),
+            paper: (0xF4F5FA, 0x0F101A),
+            card: (0xFFFFFF, 0x1A1C2C)
+        ),
+        ExpectedPalette(
+            preset: .ember,
+            accent: (0xB34712, 0xFFB07A),
+            onAccent: (0xFFFFFF, 0x451A08),
+            heroSurface: (0x7A3114, 0x592512),
+            heroHighlight: (0xFFD38A, 0xFFD38A),
+            paper: (0xF8F5F2, 0x191310),
+            card: (0xFFFFFF, 0x261D19)
+        ),
+        ExpectedPalette(
+            preset: .rose,
+            accent: (0xA82452, 0xFF9EBC),
+            onAccent: (0xFFFFFF, 0x450D21),
+            heroSurface: (0x731B3D, 0x541730),
+            heroHighlight: (0xFFC2D9, 0xFFC2D9),
+            paper: (0xF9F3F5, 0x1A1115),
+            card: (0xFFFFFF, 0x281B21)
+        ),
+        ExpectedPalette(
+            preset: .graphite,
+            accent: (0x374151, 0xCBD5E1),
+            onAccent: (0xFFFFFF, 0x141A21),
+            heroSurface: (0x272E38, 0x1F252E),
+            heroHighlight: (0xB8ECD7, 0xB8ECD7),
+            paper: (0xF4F5F6, 0x111316),
+            card: (0xFFFFFF, 0x1C1F24)
+        )
+    ]
+
+    #expect(expected.map(\.preset) == BroPreset.allCases)
+
+    for entry in expected {
+        let palette = entry.preset.palette
+        expectColor(palette.accent, matchesLight: entry.accent.light, dark: entry.accent.dark)
+        expectColor(palette.onAccent, matchesLight: entry.onAccent.light, dark: entry.onAccent.dark)
+        expectColor(palette.heroSurface, matchesLight: entry.heroSurface.light, dark: entry.heroSurface.dark)
+        expectColor(palette.heroHighlight, matchesLight: entry.heroHighlight.light, dark: entry.heroHighlight.dark)
+        expectColor(palette.paper, matchesLight: entry.paper.light, dark: entry.paper.dark)
+        expectColor(palette.card, matchesLight: entry.card.light, dark: entry.card.dark)
+    }
+}
+
 @Test @MainActor func themeColorTokensReactToAppearanceStoreShared() {
     let sharedAppearance = AppearanceStore.shared
     let sharedDebug = StyleDebugStore.shared
@@ -184,19 +265,28 @@ private func expectColor(_ color: Color, matchesLight lightHex: UInt32, dark dar
     sharedDebug.accentPreset = .evergreen
 
     sharedAppearance.preset = .indigo
-    #expect(Color.financePaper == ThemePreset.indigo.paperColor)
-    #expect(Color.financeCard == ThemePreset.indigo.cardColor)
-    #expect(resolvedRGBA(Color.financeAccent, style: .light) == resolvedRGBA(ThemePreset.indigo.accentColor, style: .light))
-    #expect(resolvedRGBA(Color.financeHeroSurface, style: .dark) == resolvedRGBA(ThemePreset.indigo.heroSurfaceColor, style: .dark))
-    #expect(resolvedRGBA(Color.financeHeroHighlight, style: .light) == resolvedRGBA(ThemePreset.indigo.heroHighlightColor, style: .light))
-    #expect(resolvedRGBA(Color.financePaper, style: .dark) == resolvedRGBA(ThemePreset.indigo.paperColor, style: .dark))
-    #expect(resolvedRGBA(Color.financeCard, style: .dark) == resolvedRGBA(ThemePreset.indigo.cardColor, style: .dark))
+    expectColor(BroColor.accent, matchesLight: 0x4338CA, dark: 0xA5B4FC)
+    expectColor(BroColor.onAccent, matchesLight: 0xFFFFFF, dark: 0x141238)
+    expectColor(BroColor.heroSurface, matchesLight: 0x2B256B, dark: 0x201B52)
+    expectColor(BroColor.heroHighlight, matchesLight: 0xC7D2FE, dark: 0xC7D2FE)
+    expectColor(BroColor.paper, matchesLight: 0xF4F5FA, dark: 0x0F101A)
+    expectColor(BroColor.card, matchesLight: 0xFFFFFF, dark: 0x1A1C2C)
 
     sharedAppearance.preset = .rose
-    #expect(resolvedRGBA(Color.financeAccent, style: .dark) == resolvedRGBA(ThemePreset.rose.accentColor, style: .dark))
-    #expect(resolvedRGBA(Color.financeHeroSurface, style: .light) == resolvedRGBA(ThemePreset.rose.heroSurfaceColor, style: .light))
-    #expect(resolvedRGBA(Color.financePaper, style: .dark) == resolvedRGBA(ThemePreset.rose.paperColor, style: .dark))
-    #expect(resolvedRGBA(Color.financeCard, style: .dark) == resolvedRGBA(ThemePreset.rose.cardColor, style: .dark))
+    expectColor(BroColor.accent, matchesLight: 0xA82452, dark: 0xFF9EBC)
+    expectColor(BroColor.onAccent, matchesLight: 0xFFFFFF, dark: 0x450D21)
+    expectColor(BroColor.heroSurface, matchesLight: 0x731B3D, dark: 0x541730)
+    expectColor(BroColor.heroHighlight, matchesLight: 0xFFC2D9, dark: 0xFFC2D9)
+    expectColor(BroColor.paper, matchesLight: 0xF9F3F5, dark: 0x1A1115)
+    expectColor(BroColor.card, matchesLight: 0xFFFFFF, dark: 0x281B21)
+
+    sharedAppearance.preset = .graphite
+    expectColor(BroColor.accent, matchesLight: 0x374151, dark: 0xCBD5E1)
+    expectColor(BroColor.onAccent, matchesLight: 0xFFFFFF, dark: 0x141A21)
+    expectColor(BroColor.heroSurface, matchesLight: 0x272E38, dark: 0x1F252E)
+    expectColor(BroColor.heroHighlight, matchesLight: 0xB8ECD7, dark: 0xB8ECD7)
+    expectColor(BroColor.paper, matchesLight: 0xF4F5F6, dark: 0x111316)
+    expectColor(BroColor.card, matchesLight: 0xFFFFFF, dark: 0x1C1F24)
 }
 
 @Test @MainActor func broColorReactsLiveToPresetAndStyleDebugOverrides() {
@@ -260,7 +350,21 @@ private func expectColor(_ color: Color, matchesLight lightHex: UInt32, dark dar
     expectColor(BroColor.statusPositive, matchesLight: 0x166534, dark: 0x4ADE80)
     expectColor(BroColor.statusWarning, matchesLight: 0x92400E, dark: 0xFBBF24)
     expectColor(BroColor.statusNegative, matchesLight: 0xB91C1C, dark: 0xFCA5A5)
+    expectColor(BroColor.statusNeutral, matchesLight: 0x4B5563, dark: 0xCBD5E1)
     expectColor(BroColor.onNegative, matchesLight: 0xFFFFFF, dark: 0x111316)
+    expectColor(BroColor.heroNegative, matchesLight: 0xFCA5A5, dark: 0xFCA5A5)
+    expectColor(BroColor.chartReserved, matchesLight: 0x4F46E5, dark: 0x818CF8)
+    #expect(BroColor.chartSeries.count == 10)
+
+    for preset in BroPreset.allCases {
+        let palette = preset.palette
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let heroBg = resolvedRGBA(palette.heroSurface, style: style)
+            let heroNeg = resolvedRGBA(BroColor.heroNegative, style: style)
+            let ratio = wcagContrast(heroNeg, heroBg)
+            #expect(ratio >= 4.5, "heroNegative WCAG AA failed on \(preset.rawValue) \(style): \(ratio)")
+        }
+    }
 
     for preset in BroPreset.allCases {
         let theme = BroTheme.from(palette: preset.palette)

@@ -7,7 +7,6 @@ struct AccountsView: View {
     @Environment(PrivacyLock.self) private var privacy
     @Environment(AppModel.self) private var model
     @Environment(\.calendar) private var calendar
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.broListDensity) private var listDensity
     @State private var adding = false
     @State private var showingGroupReorder = false
@@ -15,13 +14,8 @@ struct AccountsView: View {
     @State private var pendingDelete: Account?
     @State private var accountError: String?
 
-    private var positiveColor: Color {
-        scheme == .dark ? .mint : Color(red: 0.06, green: 0.61, blue: 0.44)
-    }
-
-    private var negativeColor: Color {
-        scheme == .dark ? Color(red: 1, green: 0.5, blue: 0.46) : Color(red: 0.91, green: 0.34, blue: 0.31)
-    }
+    private var positiveColor: Color { BroColor.statusPositive }
+    private var negativeColor: Color { BroColor.statusNegative }
 
     var body: some View {
         let summary = AccountSummary(model.ledger)
@@ -41,7 +35,7 @@ struct AccountsView: View {
         }
         .scrollContentBackground(.hidden)
         .contentMargins(.bottom, 88, for: .scrollContent)
-        .background(Color.financePaper)
+        .background(BroColor.paper)
         .overlay(alignment: .bottomTrailing) {
             FloatingAddButton(label: "Add account", identifier: "accounts.add") {
                 adding = true
@@ -49,7 +43,7 @@ struct AccountsView: View {
             .padding(.trailing, 20)
             .padding(.bottom, 16)
         }
-        .tint(Color.financeAccent)
+        .tint(BroColor.accent)
         .navigationTitle("Accounts")
         .navigationDestination(isPresented: $showingNetWorthHistory) {
             BalanceHistoryView(accountID: nil)
@@ -162,7 +156,7 @@ struct AccountsView: View {
     private func investmentsSection(group: AccountGroupSection, summary: AccountSummary, portfolio: InvestmentsPortfolioSummary) -> some View {
         Section {
             portfolioSummaryRow(portfolio)
-                .listRowBackground(Color.financeCard)
+                .listRowBackground(BroColor.card)
             ForEach(group.items) { item in
                 investmentAccountRow(item, investmentSummary: portfolio.accountSummaries[item.id])
                     .broTableListRow(density: listDensity)
@@ -185,7 +179,7 @@ struct AccountsView: View {
             Spacer()
             privacy.amountText(model.money(group.subtotalBaseCents))
                 .font(.caption.weight(.semibold).monospacedDigit())
-                .foregroundStyle(Color.financeAccent)
+                .foregroundStyle(BroColor.accent)
                 .textCase(nil)
         }
         .padding(.horizontal, BroLayoutMetrics.headerHorizontalInset)
@@ -316,9 +310,9 @@ struct AccountsView: View {
             HStack(spacing: listDensity.iconToTextGap) {
                 Image(systemName: account.kind.icon)
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(account.includeInTotals ? Color.financeAccent : .secondary)
+                    .foregroundStyle(account.includeInTotals ? BroColor.accent : .secondary)
                     .frame(width: listDensity.iconSize, height: listDensity.iconSize)
-                    .background((account.includeInTotals ? Color.financeAccent : Color.secondary).opacity(0.12), in: Circle())
+                    .background((account.includeInTotals ? BroColor.accent : Color.secondary).opacity(0.12), in: Circle())
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 3) {
@@ -449,9 +443,9 @@ struct AccountsView: View {
                 HStack(spacing: listDensity.iconToTextGap) {
                     Image(systemName: account.kind.icon)
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(account.includeInTotals ? Color.financeAccent : .secondary)
+                        .foregroundStyle(account.includeInTotals ? BroColor.accent : .secondary)
                         .frame(width: listDensity.iconSize, height: listDensity.iconSize)
-                        .background((account.includeInTotals ? Color.financeAccent : Color.secondary).opacity(0.12), in: Circle())
+                        .background((account.includeInTotals ? BroColor.accent : Color.secondary).opacity(0.12), in: Circle())
                         .accessibilityHidden(true)
 
                     VStack(alignment: .leading, spacing: 2) {
@@ -542,7 +536,7 @@ struct AccountsView: View {
                     accountError = error.localizedDescription
                 }
             }
-            .tint(Color.financeAccent)
+            .tint(BroColor.accent)
             .accessibilityIdentifier("accounts.\(action.lowercased()).\(account.name)")
         }
     }
@@ -583,7 +577,7 @@ struct AccountHeroCard<Footer: View>: View {
     @ViewBuilder let footer: () -> Footer
 
     private var valueColor: Color {
-        isNegative ? Color(red: 1.0, green: 0.45, blue: 0.42) : Color.financeHeroHighlight
+        isNegative ? BroColor.heroNegative : BroColor.heroHighlight
     }
 
     var body: some View {
@@ -618,7 +612,7 @@ struct AccountHeroCard<Footer: View>: View {
         .padding(.vertical, 14)
         .background {
             ZStack(alignment: .trailing) {
-                Color.financeHeroSurface
+                BroColor.heroSurface
                 Image(systemName: systemImage)
                     .resizable()
                     .scaledToFit()
@@ -678,7 +672,7 @@ private struct AccountHistoryView: View {
                             editing = true
                         }
                     }
-                    .listRowBackground(Color.financeCard)
+                    .listRowBackground(BroColor.card)
                 }
 
                 if let loanSummary {
@@ -691,7 +685,7 @@ private struct AccountHistoryView: View {
                             onConfigure: { editing = true }
                         )
                     }
-                    .listRowBackground(Color.financeCard)
+                    .listRowBackground(BroColor.card)
                 }
 
                 if account.kind != .loan,
@@ -702,7 +696,7 @@ private struct AccountHistoryView: View {
                             editing = true
                         }
                     }
-                    .listRowBackground(Color.financeCard)
+                    .listRowBackground(BroColor.card)
                 }
 
                 if let investmentSummary {
@@ -713,7 +707,7 @@ private struct AccountHistoryView: View {
             }
             .scrollContentBackground(.hidden)
             .contentMargins(.bottom, account.isArchived ? 0 : 88, for: .scrollContent)
-            .background(Color.financePaper)
+            .background(BroColor.paper)
             .navigationTitle(account.name)
             .navigationDestination(isPresented: $showingBalanceHistory) {
                 BalanceHistoryView(accountID: accountID)
@@ -1019,7 +1013,7 @@ private struct AccountHistoryView: View {
                     Button("Edit", systemImage: "pencil") {
                         editingValuation = item.valuation
                     }
-                    .tint(Color.financeAccent)
+                    .tint(BroColor.accent)
                     .accessibilityIdentifier("investment.valuation.edit.\(index)")
                 }
                 .contextMenu {
@@ -1032,7 +1026,7 @@ private struct AccountHistoryView: View {
                 }
             }
         }
-        .listRowBackground(Color.financeCard)
+        .listRowBackground(BroColor.card)
     }
 
     @ViewBuilder
@@ -1049,7 +1043,7 @@ private struct AccountHistoryView: View {
                     ContentUnavailableView.search(text: search)
                 }
             }
-            .listRowBackground(Color.financeCard)
+            .listRowBackground(BroColor.card)
         } else {
             let indexed = Array(entries.enumerated())
             let grouped = DatedSection.group(indexed, date: { $0.element.date }, calendar: calendar)
