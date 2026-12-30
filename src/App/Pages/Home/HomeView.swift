@@ -229,48 +229,45 @@ struct HomeView: View {
     private func collections(_ shares: [OutstandingShare]) -> some View {
         let visible = Array(shares.prefix(showingAllShares ? shares.count : 3))
         return Section {
-            BroTableSection("Owed to you") {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("· All months")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                    privacy.amountText(model.money(model.ledger.outstanding))
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(BroColor.accent)
-                        .accessibilityIdentifier("home.owed")
+            ForEach(Array(visible.enumerated()), id: \.element.id) { index, share in
+                Button {
+                    collecting = share
+                } label: {
+                    OwedRow(share: share)
                 }
-            } content: {
-                ForEach(Array(visible.enumerated()), id: \.element.id) { index, share in
-                    if index > 0 {
-                        BroTableRowDivider()
-                    }
-                    Button {
-                        collecting = share
-                    } label: {
-                        OwedRow(share: share)
-                            .padding(.horizontal, listDensity.horizontalPadding)
-                            .padding(.vertical, listDensity.verticalPadding)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(share.name), \(share.title), \(share.date, style: .date), \(privacy.accessibilityAmount(model.money(share.remaining, currency: share.currencyCode))) left")
-                    .accessibilityHint("Record a repayment")
-                    .accessibilityIdentifier("home.repay.\(index)")
-                }
-                if shares.count > 3 {
-                    Divider()
-                    Button(showingAllShares ? "Show fewer" : "Show all \(shares.count) shares") {
-                        showingAllShares.toggle()
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(BroColor.accent)
-                    .frame(maxWidth: .infinity, minHeight: BroLayoutMetrics.minimumHitSize)
-                    .contentShape(Rectangle())
-                    .accessibilityIdentifier("home.moreShares")
-                }
+                .buttonStyle(.plain)
+                .broTableListRow(density: listDensity)
+                .accessibilityLabel("\(share.name), \(share.title), \(share.date, style: .date), \(privacy.accessibilityAmount(model.money(share.remaining, currency: share.currencyCode))) left")
+                .accessibilityHint("Record a repayment")
+                .accessibilityIdentifier("home.repay.\(index)")
             }
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
+            if shares.count > 3 {
+                Button(showingAllShares ? "Show fewer" : "Show all \(shares.count) shares") {
+                    showingAllShares.toggle()
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(BroColor.accent)
+                .frame(maxWidth: .infinity, minHeight: BroLayoutMetrics.minimumHitSize)
+                .contentShape(Rectangle())
+                .listRowInsets(EdgeInsets(top: 4, leading: listDensity.horizontalPadding, bottom: 4, trailing: listDensity.horizontalPadding))
+                .listRowBackground(BroColor.card)
+                .accessibilityIdentifier("home.moreShares")
+            }
+        } header: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Owed to you · All months")
+                    .font(BroTypography.sectionHeader)
+                    .tracking(0.8)
+                    .foregroundStyle(.secondary)
+                    .textCase(.uppercase)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                privacy.amountText(model.money(model.ledger.outstanding))
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(BroColor.accent)
+                    .textCase(nil)
+                    .accessibilityIdentifier("home.owed")
+            }
         }
     }
 

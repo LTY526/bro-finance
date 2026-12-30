@@ -73,7 +73,8 @@ struct TransactionDateSectionHeader: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(dateLabel)
-                .font(.footnote.weight(.semibold))
+                .font(BroTypography.sectionHeader)
+                .tracking(0.8)
                 .foregroundStyle(.secondary)
                 .textCase(.uppercase)
             Spacer(minLength: 8)

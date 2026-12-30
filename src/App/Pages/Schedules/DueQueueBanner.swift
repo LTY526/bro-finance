@@ -122,7 +122,7 @@ struct DueActions: View {
                     .buttonStyle(.bro)
                     .accessibilityIdentifier("dueQueue.confirm.\(index)")
             }
-            .controlSize(.regular)
+            .controlSize(.small)
         }
         .sheet(item: $confirming) { due in
             ConfirmOccurrenceSheet(item: due, onPosted: onPosted)

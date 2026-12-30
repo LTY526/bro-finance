@@ -103,6 +103,13 @@ struct TransactionInputTray: View {
         return nil
     }
 
+    private var isScrollableTray: Bool {
+        switch activeField {
+        case .category, .account, .from, .to: true
+        case .date, .amount, .conversion, .note: false
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             Capsule()
@@ -130,7 +137,7 @@ struct TransactionInputTray: View {
             )
 
             trayBody
-                .frame(height: activeField == .date ? max(styleDebug.trayHeight, 344) : styleDebug.trayHeight)
+                .frame(height: activeField == .date ? max(styleDebug.trayHeight, 344) : (isScrollableTray ? styleDebug.trayHeight + 34 : styleDebug.trayHeight))
                 .clipped()
         }
         .background {
@@ -289,7 +296,7 @@ struct TransactionInputTray: View {
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
-                                .stroke(selected ? BroColor.accent : BroColor.border, lineWidth: selected ? 1.5 : 1)
+                                .strokeBorder(selected ? BroColor.accent : BroColor.border, lineWidth: selected ? 1.5 : 1)
                         )
                         .overlay(alignment: .topTrailing) {
                             if let badge {
@@ -329,7 +336,7 @@ struct TransactionInputTray: View {
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
-                            .stroke(BroColor.accent.opacity(0.38), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+                            .strokeBorder(BroColor.accent.opacity(0.38), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
                     )
                 }
                 .buttonStyle(.plain)
@@ -337,7 +344,7 @@ struct TransactionInputTray: View {
             }
             .padding(.horizontal, 12)
             .padding(.top, 8)
-            .padding(.bottom, styleDebug.trayBottomPadding)
+            .padding(.bottom, styleDebug.trayBottomPadding + 24)
         }
     }
 
@@ -395,7 +402,7 @@ struct TransactionInputTray: View {
             }
             .padding(.horizontal, 12)
             .padding(.top, 8)
-            .padding(.bottom, styleDebug.trayBottomPadding)
+            .padding(.bottom, styleDebug.trayBottomPadding + 24)
         }
     }
 
@@ -446,7 +453,7 @@ struct TransactionInputTray: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
-                    .stroke(isSelected ? BroColor.accent : BroColor.border, lineWidth: isSelected ? 1.5 : 1)
+                    .strokeBorder(isSelected ? BroColor.accent : BroColor.border, lineWidth: isSelected ? 1.5 : 1)
             )
         }
         .buttonStyle(.plain)
@@ -475,7 +482,7 @@ struct TransactionInputTray: View {
                         .foregroundStyle(isSelected ? BroColor.accent : Color.primary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .frame(maxWidth: .infinity, minHeight: 48)
                         .padding(.horizontal, 6)
                         .background(
                             RoundedRectangle(cornerRadius: BroRadius.subTile, style: .continuous)
@@ -483,7 +490,7 @@ struct TransactionInputTray: View {
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: BroRadius.subTile, style: .continuous)
-                                .stroke(isSelected ? BroColor.accent : BroColor.border, lineWidth: isSelected ? 1.5 : 1)
+                                .strokeBorder(isSelected ? BroColor.accent : BroColor.border, lineWidth: isSelected ? 1.5 : 1)
                         )
                 }
                 .buttonStyle(.plain)
@@ -498,7 +505,7 @@ struct TransactionInputTray: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: BroRadius.tile, style: .continuous)
-                .stroke(BroColor.border, lineWidth: 1)
+                .strokeBorder(BroColor.border, lineWidth: 1)
         )
     }
 

@@ -562,6 +562,14 @@ private struct ExpenseForm: View {
             }
         }
         .background(BroColor.paper)
+        .ignoresSafeArea(.container, edges: isScrollableTrayField ? .bottom : [])
+    }
+
+    private var isScrollableTrayField: Bool {
+        switch activeTrayField {
+        case .category, .account, .from, .to: true
+        default: false
+        }
     }
 
     private var heroAmountBlock: some View {
@@ -890,7 +898,7 @@ private struct ExpenseForm: View {
         let tagCount = purchase.tags.count
         let tagLabel: String = {
             if tagCount == 0 { return "Tags" }
-            if tagCount == 1, let first = purchase.tags.first { return "#\(first)" }
+            if tagCount == 1, let first = purchase.tags.first { return first }
             return "\(tagCount) tags"
         }()
 
