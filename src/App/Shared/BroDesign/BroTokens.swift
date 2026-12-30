@@ -1,9 +1,12 @@
+// GENERATED FILE — DO NOT EDIT DIRECTLY.
+// Source: LTY526/bro-design (tokens.json + swift/)
+// Regenerate via `npm run build` in bro-design and sync via `scripts/sync.mjs`.
 import Foundation
 import Observation
 import SwiftUI
 import UIKit
 
-// MARK: - Spacing, Radii, Opacity & Typography
+// MARK: - Spacing, Radii, Borders, Opacity, Motion & Typography
 
 enum BroSpacing {
     static let xs: CGFloat = 4
@@ -26,7 +29,14 @@ enum BroRadius {
     static let tile: CGFloat = 14
     static let control: CGFloat = 15
     static let summaryTile: CGFloat = 16
+    static let presetTile: CGFloat = 18
     static let card: CGFloat = 24
+}
+
+enum BroBorder {
+    static let standard: CGFloat = 1
+    static let highlighted: CGFloat = 1.5
+    static let emphasized: CGFloat = 2
 }
 
 enum BroOpacity {
@@ -39,6 +49,14 @@ enum BroOpacity {
     static let disabled: Double = 0.50
     static let pressed: Double = 0.82
     static let glassTint: Double = 0.92
+}
+
+enum BroMotion {
+    static let quick: Double = 0.18
+    static let standard: Double = 0.28
+    static let gentle: Double = 0.36
+    static let springResponse: Double = 0.34
+    static let springDamping: Double = 0.82
 }
 
 enum BroTypography {
@@ -64,6 +82,12 @@ enum BroLayoutMetrics {
     static let insetRowSpacing: CGFloat = 8
     static let sectionSpacing: CGFloat = 16
     static let tabBarScrollClearance: CGFloat = 88
+    static let fabSize: CGFloat = 56
+    static let trayHeaderHeight: CGFloat = 52
+    static let trayControlSize: CGFloat = 44
+    static let trayStepperWidth: CGFloat = 46
+    static let calendarArrowSize: CGFloat = 42
+    static let calendarDayCellSize: CGFloat = 40
 
     static func innerCornerRadius(for cardRadius: CGFloat) -> CGFloat {
         max(BroRadius.innerMin, cardRadius - outerCardPadding)
@@ -256,10 +280,6 @@ enum BroPreset: String, CaseIterable, Identifiable, Codable, Sendable {
     )
 }
 
-enum BroDesignDefaults {
-    static let defaultPreset: BroPreset = .evergreen
-}
-
 // MARK: - Reactive Runtime Palette
 
 @MainActor
@@ -318,7 +338,7 @@ enum BroColor {
     static var heroNegative: Color { Color(uiColor: heroNegativeUIColor) }
     static var chartReserved: Color { Color(uiColor: chartReservedUIColor) }
 
-    /// Categorical palette for multi-series charts (e.g. Spending/Income donut breakdown).
+    /// Categorical palette for multi-series charts.
     @MainActor static var chartSeries: [Color] {
         [
             BroColor.accent,

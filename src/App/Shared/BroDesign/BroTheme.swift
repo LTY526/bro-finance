@@ -1,8 +1,11 @@
+// GENERATED FILE — DO NOT EDIT DIRECTLY.
+// Source: LTY526/bro-design (tokens.json + swift/)
+// Regenerate via `npm run build` in bro-design and sync via `scripts/sync.mjs`.
 import SwiftUI
 
 /// Core theme contract for Bro Apps SwiftUI primitives.
 ///
-/// Portions derived from SweetUI (MIT License; see `SweetUI-LICENSE.txt`).
+/// Portions derived from SweetUI (MIT License; see `THIRD_PARTY_NOTICES.md`).
 struct BroTheme: Sendable {
     static let glassTintOpacity: Double = BroOpacity.glassTint
 
@@ -85,8 +88,8 @@ struct BroMetrics: Equatable, Sendable {
         standardSpacing: CGFloat = BroSpacing.lg,
         sectionSpacing: CGFloat = BroSpacing.xxl,
         controlHorizontalPadding: CGFloat = BroSpacing.md,
-        borderWidth: CGFloat = 1,
-        emphasizedBorderWidth: CGFloat = 2,
+        borderWidth: CGFloat = BroBorder.standard,
+        emphasizedBorderWidth: CGFloat = BroBorder.emphasized,
         compactRadius: CGFloat = BroRadius.compact,
         controlRadius: CGFloat = BroRadius.control,
         cardRadius: CGFloat = BroRadius.card

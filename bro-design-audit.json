@@ -1,0 +1,12 @@
+{
+  "scanPaths": [
+    "src/App"
+  ],
+  "ruleAllowlist": {
+    "raw-color": [
+      "src/App/Shared/Categories/CategoryCatalog.swift",
+      "src/App/Pages/Insights/SavingsGoals/SavingsGoalStyle.swift",
+      "src/App/Shared/StyleDebugStore.swift"
+    ]
+  }
+}
