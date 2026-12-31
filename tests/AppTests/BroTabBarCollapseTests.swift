@@ -148,6 +148,105 @@ import UIKit
         #expect(state.activeScrollOwnerID == nil)
     }
 
+    @Test @MainActor func collapseStateTracksNativeObserverRegistrationLifecycle() {
+        let state = BroTabBarCollapseState()
+        var displayLinkActive = false
+
+        #expect(state.hasNativeTabBarObserver == false)
+        #expect(state.isDisplayLinkActive == false)
+
+        let firstToken = state.registerNativeTabBarObserver(
+            onSync: {},
+            isDisplayLinkActive: { displayLinkActive }
+        )
+        #expect(state.hasNativeTabBarObserver == true)
+        #expect(state.isDisplayLinkActive == false)
+
+        displayLinkActive = true
+        #expect(state.isDisplayLinkActive == true)
+
+        // Unregistering with an unknown token does not clear the active observer.
+        state.unregisterNativeTabBarObserver(UUID())
+        #expect(state.hasNativeTabBarObserver == true)
+
+        // Re-registering replaces the token; unregistering the stale token is a no-op.
+        let secondToken = state.registerNativeTabBarObserver(
+            onSync: {},
+            isDisplayLinkActive: { false }
+        )
+        state.unregisterNativeTabBarObserver(firstToken)
+        #expect(state.hasNativeTabBarObserver == true)
+        #expect(state.isDisplayLinkActive == false)
+
+        state.unregisterNativeTabBarObserver(secondToken)
+        #expect(state.hasNativeTabBarObserver == false)
+        #expect(state.isDisplayLinkActive == false)
+    }
+
+    @Test @MainActor func collapseStateNativeObserverTakesPrecedenceOverScrollDeltaMutations() {
+        let state = BroTabBarCollapseState()
+        let homeOwner = UUID()
+        let otherOwner = UUID()
+        var syncCallCount = 0
+        var expandCallCount = 0
+
+        state.activateScrollOwner(homeOwner)
+        let token = state.registerNativeTabBarObserver(
+            onSync: { syncCallCount += 1 },
+            onExpand: { expandCallCount += 1 }
+        )
+
+        // Native observer marks tab bar collapsed.
+        state.syncFromNativeTabBar(isCollapsed: true)
+        #expect(state.isMinimized == true)
+
+        // Scroll-delta mutation from active owner delegates to native sync instead of overriding collapsed state.
+        state.setMinimized(false, ownerID: homeOwner)
+        #expect(state.isMinimized == true)
+        #expect(syncCallCount == 1)
+
+        // Non-active owner is still ignored and does not trigger native sync.
+        state.setMinimized(false, ownerID: otherOwner)
+        #expect(state.isMinimized == true)
+        #expect(syncCallCount == 1)
+
+        // expand() delegates to native expand handler when registered.
+        state.expand()
+        #expect(state.isMinimized == true)
+        #expect(expandCallCount == 1)
+
+        // When onExpand is omitted, expand() falls back to onSync.
+        let syncOnlyToken = state.registerNativeTabBarObserver(onSync: { syncCallCount += 1 })
+        state.expand()
+        #expect(state.isMinimized == true)
+        #expect(syncCallCount == 2)
+
+        // Once native observer is unregistered, scroll-delta and expand mutations resume direct updates.
+        state.unregisterNativeTabBarObserver(token) // stale token ignored
+        #expect(state.hasNativeTabBarObserver == true)
+        state.unregisterNativeTabBarObserver(syncOnlyToken)
+        #expect(state.hasNativeTabBarObserver == false)
+
+        state.setMinimized(false, ownerID: homeOwner)
+        #expect(state.isMinimized == false)
+    }
+
+    @Test @MainActor func collapseStateSyncFromNativeTabBarUpdatesStateDirectly() {
+        let state = BroTabBarCollapseState()
+
+        #expect(state.isMinimized == false)
+
+        state.syncFromNativeTabBar(isCollapsed: true)
+        #expect(state.isMinimized == true)
+
+        // Idempotent repeated collapse update.
+        state.syncFromNativeTabBar(isCollapsed: true)
+        #expect(state.isMinimized == true)
+
+        state.syncFromNativeTabBar(isCollapsed: false)
+        #expect(state.isMinimized == false)
+    }
+
     // MARK: - BroLayoutMetrics.minimizedFabBottomPadding
 
     @Test func minimizedFabBottomPaddingClampsAcrossSafeAreaInsets() {
@@ -246,5 +345,34 @@ import UIKit
 
         #expect(BroTabBarTapObserverController.findTabBarController(from: root) === tabController)
         #expect(BroTabBarTapObserverController.findTabBarController(from: UIViewController()) == nil)
+    }
+
+    @Test @MainActor func tabBarTapObserverBindsNativeStateAndDetachesPanAndTapRecognizers() {
+        let state = BroTabBarCollapseState()
+        let tabController = UITabBarController()
+        let observer = BroTabBarTapObserverController()
+
+        #expect(BroTabBarTapObserverController.nativeCollapsedState(for: tabController.tabBar) == nil)
+        #expect(state.hasNativeTabBarObserver == false)
+
+        observer.bind(collapseState: state)
+        #expect(state.hasNativeTabBarObserver == false)
+
+        observer.attach(to: tabController)
+        observer.attach(to: tabController)
+        #expect(state.hasNativeTabBarObserver == true)
+
+        let tapRecognizers = (tabController.tabBar.gestureRecognizers ?? []).compactMap { $0 as? BroTabBarTapGestureRecognizer }
+        let panRecognizers = (tabController.view.gestureRecognizers ?? []).compactMap { $0 as? BroTabBarScrollPanGestureRecognizer }
+        #expect(tapRecognizers.count == 1)
+        #expect(panRecognizers.count == 1)
+
+        observer.detach()
+        #expect(state.hasNativeTabBarObserver == false)
+        #expect(state.isDisplayLinkActive == false)
+        let remainingTaps = (tabController.tabBar.gestureRecognizers ?? []).compactMap { $0 as? BroTabBarTapGestureRecognizer }
+        let remainingPans = (tabController.view.gestureRecognizers ?? []).compactMap { $0 as? BroTabBarScrollPanGestureRecognizer }
+        #expect(remainingTaps.isEmpty)
+        #expect(remainingPans.isEmpty)
     }
 }
