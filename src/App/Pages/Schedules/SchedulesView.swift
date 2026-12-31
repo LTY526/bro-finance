@@ -8,7 +8,6 @@ struct SchedulesView: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.scheduleToday) private var today
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.broTabBarCollapseState) private var tabBarCollapseState
     @State private var editor: RecurringSchedule?
     @State private var deleting: RecurringSchedule?
     @State private var errorMessage: String?
@@ -70,22 +69,19 @@ struct SchedulesView: View {
                 .listRowBackground(BroColor.card)
             }
         }
-        .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .contentMargins(.bottom, BroLayoutMetrics.tabBarScrollClearance, for: .scrollContent)
-        .broTrackTabBarScroll()
+        .contentMargins(.bottom, 88, for: .scrollContent)
         .background(BroColor.paper)
-        .broFloatingActionOverlay {
-            BroFloatingActionButton(label: "Add schedule", identifier: "schedules.add") {
+        .overlay(alignment: .bottomTrailing) {
+            FloatingAddButton(label: "Add schedule", identifier: "schedules.add") {
                 guard let account = ledger.activeAccounts.first else { return }
                 editor = RecurringSchedule(
                     title: "", category: CategoryCatalog.groups(for: .expense, in: ledger).first?.name ?? "Food",
                     accountID: account.id, amount: 0, anchorDay: calendar.component(.day, from: today), nextDueDate: today
                 )
             }
-        }
-        .onAppear {
-            tabBarCollapseState?.expand()
+            .padding(.trailing, 20)
+            .padding(.bottom, 16)
         }
         .tint(BroColor.accent)
         .navigationTitle("Recurring & Installments")

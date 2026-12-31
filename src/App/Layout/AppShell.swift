@@ -1,47 +1,34 @@
 import SwiftUI
 
-enum AppShellTab: Hashable {
-    case home
-    case insights
-    case accounts
-    case settings
-}
-
 struct AppShell: View {
     @State private var shortcutNav = ShortcutNavigationBridge.shared
-    @State private var selectedTab: AppShellTab = .home
-    @State private var tabBarCollapseState = BroTabBarCollapseState()
 
     var body: some View {
-        TabView(selection: $selectedTab) {
-            Tab("Home", systemImage: "house.fill", value: AppShellTab.home) {
+        TabView {
+            Tab("Home", systemImage: "house.fill") {
                 NavigationStack {
                     HomeView()
                 }
             }
-            Tab("Insights", systemImage: "chart.bar.xaxis", value: AppShellTab.insights) {
+            Tab("Insights", systemImage: "chart.bar.xaxis") {
                 NavigationStack {
                     InsightsView()
                 }
             }
-            Tab("Accounts", systemImage: "wallet.bifold.fill", value: AppShellTab.accounts) {
+            Tab("Accounts", systemImage: "wallet.bifold.fill") {
                 NavigationStack {
                     AccountsView()
                 }
             }
-            Tab("Settings", systemImage: "gearshape.fill", value: AppShellTab.settings) {
+            Tab("Settings", systemImage: "gearshape.fill") {
                 NavigationStack {
                     SettingsView()
                 }
             }
         }
-        .withStyleDebugOverlay()
-        .broTabBarStyle(collapseState: tabBarCollapseState)
         .sheet(item: $shortcutNav.pendingAddTransaction) { payload in
             ExpenseView(purchase: nil, prefill: payload)
         }
-        .onChange(of: selectedTab) { _, _ in
-            tabBarCollapseState.expand()
-        }
+        .withStyleDebugOverlay()
     }
 }
