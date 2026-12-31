@@ -21,6 +21,7 @@ Entrypoint: `scripts/check.sh` (fast static checks only: `./scripts/check.sh --s
 | SC-04 | Restrict outbound networking to the opt-in Frankfurter FX service | `DP-03`, `SG-ledger-engine-02` | active |
 | SC-05 | Block skipped or disabled tests without an explicit tracked reason | Test hygiene | active |
 | SC-06 | Block new `Mock*`, `Stub*`, `Fake*`, or `URLProtocol` types outside `tests/Helpers/` | Test hygiene | active |
+| SC-07 | Block `.tabBarMinimizeBehavior(.onScrollDown)` on FAB-bearing `TabView` shells | `DP-05`, `SG-entry-and-privacy-ui-01` | active |
 
 ### SC-01. Block UI design-token drift and hand-editing vendored `BroDesign` files
 - **Why:** Keeps screens aligned with `bro-design` tokens and ensures vendored design files are always updated cleanly through `bro-design/scripts/sync.mjs`.
@@ -68,4 +69,12 @@ Entrypoint: `scripts/check.sh` (fast static checks only: `./scripts/check.sh --s
 - **Good:** Running real `LedgerSession` and `LocalPurchaseStore` against temporary directories (`BRO_FINANCE_TEST_LEDGER`).
 - **Enforced by:** `scripts/check-invariants.mjs`
 - **Added from:** Test-hygiene retrofit
+- **Status:** active
+
+### SC-07. Block `.tabBarMinimizeBehavior(.onScrollDown)` on FAB-bearing `TabView` shells
+- **Why:** On iOS 26 hardware, `.tabBarMinimizeBehavior(.onScrollDown)` exposes no public collapse animation progress (causing ~1 s `UITabBar.hitTest` lag and stuck-collapsed desync against bottom-right floating `+` FABs).
+- **Bad:** Applying `.tabBarMinimizeBehavior(.onScrollDown)` on `AppShell`'s `TabView`.
+- **Good:** Keeping the always-visible native `TabView` with the `56×56 pt` `FloatingAddButton` positioned cleanly above it.
+- **Enforced by:** `scripts/check-invariants.mjs`
+- **Added from:** Harvest from `bro-design v0.1.7` hotfix revert (`D08`, `DP-05`)
 - **Status:** active

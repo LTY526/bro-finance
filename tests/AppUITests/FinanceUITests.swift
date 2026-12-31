@@ -1455,7 +1455,7 @@ extension FinanceUITests {
         let footer = app.staticTexts["settings.versionFooter"]
         reveal(footer, maxSwipes: 5)
         XCTAssertTrue(footer.waitForExistence(timeout: 3))
-        XCTAssertEqual(footer.label, "bro-finance v0.6.4 (build 20)")
+        XCTAssertEqual(footer.label, "bro-finance v0.6.5 (build 21)")
     }
 }
 

@@ -1,6 +1,6 @@
 # Design principles
 
-Last reviewed: 2026-12-29
+Last reviewed: 2026-12-31
 
 ## Conflict priority
 
@@ -46,5 +46,5 @@ If two principles in the same tier conflict, or a proposed change requires break
 - **Tradeoff:** Prefer Apple's native iOS 26 frameworks and design language—backed by reusable shared compact primitives where stock controls are too bulky—over adding third-party runtime dependencies or inventing screen-specific UI forks.
 - **Why:** System frameworks (`SwiftUI`, `Swift Charts`, `zlib`, `SQLite3`, `CryptoKit`, `VisionKit`) keep sideloaded builds lean and resilient, while centralizing compact controls (`TransactionInputTray`, `EditorialComponents`, `SweetUI`, and future shared Bro Apps components) preserves density and visual consistency across apps.
 - **Except when:** Native Apple APIs lack a required capability entirely (justifying a vetted minimal dependency), or stock iOS controls are too oversized or rigid for a high-frequency financial screen (justifying a reusable shared primitive rather than a one-off view).
-- **Anti-example:** Adding a third-party SPM library for ZIP or SQLite when system `zlib`/`SQLite3` already covers the need, or building a bespoke numeric keypad or ad-hoc `Form` sheet for one feature instead of reusing `CalculatorAmountPicker` / `TransactionInputTray` and shared editorial components.
+- **Anti-example:** Adding a third-party SPM library for ZIP or SQLite when system `zlib`/`SQLite3` already covers the need, building a bespoke numeric keypad or ad-hoc `Form` sheet for one feature instead of reusing `CalculatorAmountPicker` / `TransactionInputTray` and shared editorial components, or enabling `.tabBarMinimizeBehavior(.onScrollDown)` on a `TabView` hosting a bottom-right floating `+` FAB (iOS 26 exposes no public collapse animation progress, causing hardware `hitTest` lag and desync).
 - **Status:** active
