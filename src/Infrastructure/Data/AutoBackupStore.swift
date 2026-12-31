@@ -89,7 +89,10 @@ public enum AutoBackupError: LocalizedError, Equatable, Sendable {
 public final class AutoBackupStore: @unchecked Sendable {
     private static let storeLock = NSLock()
     private static let safetyRingLimit = 5
-    private static let preV3SyntheticID = UUID(uuidString: "00000000-0000-4000-8000-000000000006")!
+    private static let preV3SyntheticID = UUID(uuid: (
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00,
+        0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x06
+    ))
 
     private let directoryURL: URL
     private let mirrorDirectoryURL: URL?

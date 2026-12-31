@@ -471,7 +471,7 @@ public enum CreditCardCalculator {
                           ),
                           let due = calendar.date(byAdding: .day, value: days, to: stmt),
                           due >= today else { continue }
-                    if bestDue == nil || due < bestDue! {
+                    if bestDue.map({ due < $0 }) ?? true {
                         bestDue = due
                     }
                 }

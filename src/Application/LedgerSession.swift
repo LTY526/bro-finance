@@ -75,7 +75,7 @@ public final class LedgerSession {
 
     public func resetLedger(_ fresh: Ledger) throws {
         try fresh.validate()
-        try? auditLog?.rotateBackup(tag: "before-reset")
+        _ = try? auditLog?.rotateBackup(tag: "before-reset")
         try store.save(fresh)
         ledger = fresh
         let entry = AuditEntry(

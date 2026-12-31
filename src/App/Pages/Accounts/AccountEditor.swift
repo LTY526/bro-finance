@@ -76,11 +76,13 @@ struct AccountDraft {
         // Loan
         let loan = acct.loanConfig
         loanMethod = loan?.interestMethod ?? .simple
-        loanPrincipalText = (loan?.originalPrincipal ?? 0) > 0 ? MoneyInput.edit(loan!.originalPrincipal) : ""
+        loanPrincipalText = loan.flatMap { $0.originalPrincipal > 0 ? MoneyInput.edit($0.originalPrincipal) : nil } ?? ""
         loanTenureText = String(loan?.tenureMonths ?? 60)
-        let formattedRate = (loan?.currentAnnualRate ?? 0) > 0
-            ? loan!.currentAnnualRate.formatted(.number.precision(.fractionLength(2...3)).grouping(.never))
-            : ""
+        let formattedRate = loan.flatMap {
+            $0.currentAnnualRate > 0
+                ? $0.currentAnnualRate.formatted(.number.precision(.fractionLength(2...3)).grouping(.never))
+                : nil
+        } ?? ""
         loanRateText = formattedRate
         initialLoanRateText = formattedRate
         overrideMonthlyPayment = loan?.monthlyPaymentOverride != nil

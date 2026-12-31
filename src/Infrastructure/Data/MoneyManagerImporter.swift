@@ -5,7 +5,10 @@ import SQLite3
 
 public enum MoneyManagerImporter {
     private static let sqliteMagic = Data("SQLite format 3\0".utf8)
-    private static let importNamespace = UUID(uuidString: "7F3B5C1A-4B2E-4F88-9C31-6D4E2A901B52")!
+    private static let importNamespace = UUID(uuid: (
+        0x7F, 0x3B, 0x5C, 0x1A, 0x4B, 0x2E, 0x4F, 0x88,
+        0x9C, 0x31, 0x6D, 0x4E, 0x2A, 0x90, 0x1B, 0x52
+    ))
     private static let maxFileBytes: Int64 = 128 * 1024 * 1024
     private static let maxUnixSeconds: Double = 253_402_300_799
 

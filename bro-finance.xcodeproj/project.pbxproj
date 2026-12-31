@@ -174,6 +174,7 @@
 		349528DBD3A6B7A21A2B8015 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		35B377B477315CFA984C1A3D /* AuditLogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuditLogView.swift; sourceTree = "<group>"; };
 		3B7900D950107DBECFC3E21F /* PurchaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PurchaseTests.swift; sourceTree = "<group>"; };
+		44171699F629D81C1461EACC /* bro-finance */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "bro-finance"; path = .; sourceTree = SOURCE_ROOT; };
 		446CC5FB189B92D81797925D /* SchedulesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchedulesView.swift; sourceTree = "<group>"; };
 		48D4EB5A611C5E02E0163305 /* SavingsGoalDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavingsGoalDetailView.swift; sourceTree = "<group>"; };
 		4B83615E0E5F0CD087349608 /* V4AccountLoanCategorySessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V4AccountLoanCategorySessionTests.swift; sourceTree = "<group>"; };
@@ -234,7 +235,6 @@
 		BDA79B16EBB457A1CCC82697 /* RepaymentSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RepaymentSheet.swift; sourceTree = "<group>"; };
 		BFCB4BF577F17CAB8D748249 /* FXSyncSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FXSyncSettingsTests.swift; sourceTree = "<group>"; };
 		C1BAF5EABA4A26FEB0DDE2F9 /* AutoBackupSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoBackupSettings.swift; sourceTree = "<group>"; };
-		C204FF1E15454005B753E552 /* hotfix-bro-finance */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "hotfix-bro-finance"; path = .; sourceTree = SOURCE_ROOT; };
 		C3450D08275049ECEC32E113 /* AppearanceStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceStoreTests.swift; sourceTree = "<group>"; };
 		C622192FDD9B583393407327 /* FXConversion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FXConversion.swift; sourceTree = "<group>"; };
 		C7520C4967C64B54D80D1224 /* BroFinanceIntentsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BroFinanceIntentsTests.swift; sourceTree = "<group>"; };
@@ -356,7 +356,7 @@
 		511309DFE5A254E7B9F1392A /* Packages */ = {
 			isa = PBXGroup;
 			children = (
-				C204FF1E15454005B753E552 /* hotfix-bro-finance */,
+				44171699F629D81C1461EACC /* bro-finance */,
 			);
 			name = Packages;
 			sourceTree = "<group>";
@@ -1004,6 +1004,7 @@
 				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
 				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
@@ -1071,6 +1072,7 @@
 				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
 				SWIFT_VERSION = 6.0;
 			};
 			name = Debug;

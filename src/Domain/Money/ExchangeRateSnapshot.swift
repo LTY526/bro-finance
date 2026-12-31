@@ -36,7 +36,7 @@ public struct ExchangeRateSnapshot: Codable, Sendable, Equatable {
             return false
         }
         var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        cal.timeZone = TimeZone.gmt
         guard let date = cal.date(from: DateComponents(year: year, month: month, day: dayNum)) else { return false }
         let check = cal.dateComponents([.year, .month, .day], from: date)
         return check.year == year && check.month == month && check.day == dayNum

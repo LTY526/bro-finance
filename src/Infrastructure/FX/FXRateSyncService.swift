@@ -30,12 +30,17 @@ public enum FXRateSyncService {
             .filter { $0 != "USD" }
             .sorted()
             .joined(separator: ",")
-        var components = URLComponents(string: endpointBaseURL)!
+        guard var components = URLComponents(string: endpointBaseURL) else {
+            preconditionFailure("Invalid static FX endpoint URL: \(endpointBaseURL)")
+        }
         components.queryItems = [
             URLQueryItem(name: "base", value: "USD"),
             URLQueryItem(name: "symbols", value: symbols)
         ]
-        return components.url!
+        guard let url = components.url else {
+            preconditionFailure("Unable to build FX request URL from static components")
+        }
+        return url
     }
 
     public static func makeEphemeralSession(timeout: TimeInterval = 8) -> URLSession {
@@ -50,9 +55,17 @@ public enum FXRateSyncService {
     }
 
     public static func fetchLatestSnapshot(session: URLSession? = nil) async throws -> ExchangeRateSnapshot {
-        let ownedSession = session == nil ? makeEphemeralSession() : nil
+        let activeSession: URLSession
+        let ownedSession: URLSession?
+        if let session {
+            activeSession = session
+            ownedSession = nil
+        } else {
+            let created = makeEphemeralSession()
+            activeSession = created
+            ownedSession = created
+        }
         defer { ownedSession?.finishTasksAndInvalidate() }
-        let activeSession = session ?? ownedSession!
         let request = URLRequest(url: makeRequestURL())
         let (data, response) = try await activeSession.data(for: request)
         guard let http = response as? HTTPURLResponse else {
