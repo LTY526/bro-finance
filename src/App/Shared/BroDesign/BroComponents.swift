@@ -829,6 +829,13 @@ extension BroLayoutMetrics {
     static func minimizedFabBottomPadding(safeAreaBottom: CGFloat) -> CGFloat {
         max(fabMinimizedBottomFloor - safeAreaBottom, -fabMinimizedTargetOffset)
     }
+
+    /// Computes the downward `.offset(y:)` relative to the expanded `.padding(.bottom, fabBottomPadding)`
+    /// position when the tab bar is minimized. Using `.offset(y:)` avoids SwiftUI clamping a
+    /// `48pt` view's layout height at `>= 0` when negative bottom padding exceeds the view height.
+    static func minimizedFabVerticalOffset(safeAreaBottom: CGFloat) -> CGFloat {
+        fabBottomPadding - minimizedFabBottomPadding(safeAreaBottom: safeAreaBottom)
+    }
 }
 
 /// Shared tab-bar collapse state for synchronizing floating action overlays with iOS 26's
@@ -1292,9 +1299,6 @@ struct BroFloatingActionOverlayModifier<FABContent: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         let isMinimized = collapseState?.isMinimized ?? false
-        let bottomPadding = isMinimized
-            ? BroLayoutMetrics.minimizedFabBottomPadding(safeAreaBottom: safeAreaBottom)
-            : BroLayoutMetrics.fabBottomPadding
 
         content
             .onGeometryChange(for: CGFloat.self) { proxy in
@@ -1306,7 +1310,8 @@ struct BroFloatingActionOverlayModifier<FABContent: View>: ViewModifier {
                 if isVisible {
                     fabContent
                         .padding(.trailing, BroLayoutMetrics.fabTrailingPadding)
-                        .padding(.bottom, bottomPadding)
+                        .padding(.bottom, BroLayoutMetrics.fabBottomPadding)
+                        .offset(y: isMinimized ? BroLayoutMetrics.minimizedFabVerticalOffset(safeAreaBottom: safeAreaBottom) : 0)
                         .animation(.snappy(duration: BroMotion.standard), value: isMinimized)
                 }
             }
@@ -1334,8 +1339,8 @@ extension View {
         modifier(BroTrackTabBarScrollModifier())
     }
 
-    /// Places a floating action button or menu at `.bottomTrailing` and animates its bottom
-    /// padding smoothly between expanded and minimized tab-bar positions.
+    /// Places a floating action button or menu at `.bottomTrailing` and animates its vertical
+    /// offset smoothly between expanded and minimized tab-bar positions.
     func broFloatingActionOverlay<FABContent: View>(
         isVisible: Bool = true,
         @ViewBuilder content: () -> FABContent
