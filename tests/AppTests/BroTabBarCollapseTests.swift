@@ -181,6 +181,25 @@ import UIKit
         #expect(boundary == -55)
     }
 
+    // MARK: - BroLayoutMetrics.minimizedFabVerticalOffset
+
+    @Test func minimizedFabVerticalOffsetMatchesExpandedMinusMinimizedBottomPadding() {
+        let floor = BroLayoutMetrics.fabMinimizedBottomFloor
+        let targetOffset = BroLayoutMetrics.fabMinimizedTargetOffset
+
+        // Face ID iPhone (e.g., iPhone 18 Pro safeAreaBottom = 83): 16 - (-55) = 71pt downward offset.
+        #expect(BroLayoutMetrics.minimizedFabVerticalOffset(safeAreaBottom: 83) == 71)
+
+        // Compact / 0pt home-indicator iPhone (safeAreaBottom = 49): 16 - (-37) = 53pt downward offset.
+        #expect(BroLayoutMetrics.minimizedFabVerticalOffset(safeAreaBottom: 49) == 53)
+
+        // Zero safe-area bottom inset: 16 - 12 = 4pt downward offset (keeps FAB 12pt above bottom edge).
+        #expect(BroLayoutMetrics.minimizedFabVerticalOffset(safeAreaBottom: 0) == 4)
+
+        // Exact clamp boundary (floor + targetOffset = 67): 16 - (-55) = 71pt.
+        #expect(BroLayoutMetrics.minimizedFabVerticalOffset(safeAreaBottom: floor + targetOffset) == 71)
+    }
+
     // MARK: - BroTabBarTapObserverController
 
     @Test @MainActor func tabBarTapObserverDoesNotDuplicateRecognizersAndDetachesCleanly() {
