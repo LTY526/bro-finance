@@ -8,6 +8,7 @@ struct AccountsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.calendar) private var calendar
     @Environment(\.broListDensity) private var listDensity
+    @Environment(\.broTabBarCollapseState) private var tabBarCollapseState
     @State private var adding = false
     @State private var showingGroupReorder = false
     @State private var showingNetWorthHistory = false
@@ -33,15 +34,18 @@ struct AccountsView: View {
                 archivedSection(summary: summary)
             }
         }
+        .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .contentMargins(.bottom, 88, for: .scrollContent)
+        .contentMargins(.bottom, BroLayoutMetrics.tabBarScrollClearance, for: .scrollContent)
+        .broTrackTabBarScroll()
         .background(BroColor.paper)
-        .overlay(alignment: .bottomTrailing) {
-            FloatingAddButton(label: "Add account", identifier: "accounts.add") {
+        .broFloatingActionOverlay {
+            BroFloatingActionButton(label: "Add account", identifier: "accounts.add") {
                 adding = true
             }
-            .padding(.trailing, 20)
-            .padding(.bottom, 16)
+        }
+        .onAppear {
+            tabBarCollapseState?.expand()
         }
         .tint(BroColor.accent)
         .navigationTitle("Accounts")
@@ -635,6 +639,7 @@ private struct AccountHistoryView: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.dismiss) private var dismiss
     @Environment(\.broListDensity) private var listDensity
+    @Environment(\.broTabBarCollapseState) private var tabBarCollapseState
     @State private var search = ""
     @State private var editing = false
     @State private var showingBalanceHistory = false
@@ -705,20 +710,23 @@ private struct AccountHistoryView: View {
 
                 activitySections(entries: entries, currencyCode: summary.currencyCode)
             }
+            .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .contentMargins(.bottom, account.isArchived ? 0 : 88, for: .scrollContent)
+            .contentMargins(.bottom, account.isArchived ? 0 : BroLayoutMetrics.tabBarScrollClearance, for: .scrollContent)
+            .broTrackTabBarScroll()
             .background(BroColor.paper)
             .navigationTitle(account.name)
             .navigationDestination(isPresented: $showingBalanceHistory) {
                 BalanceHistoryView(accountID: accountID)
             }
-            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search transactions")
-            .overlay(alignment: .bottomTrailing) {
-                if !account.isArchived {
-                    AccountFloatingAddOverlay {
-                        addingTransaction = true
-                    }
+            .broFloatingActionOverlay(isVisible: !account.isArchived) {
+                AccountFloatingAddOverlay {
+                    addingTransaction = true
                 }
+            }
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search transactions")
+            .onAppear {
+                tabBarCollapseState?.expand()
             }
             .toolbar {
                 Button("Edit") { editing = true }
@@ -1081,13 +1089,21 @@ private struct AccountHistoryView: View {
 
 private struct AccountFloatingAddOverlay: View {
     @Environment(\.isSearching) private var isSearching
+    @Environment(\.broTabBarCollapseState) private var collapseState
     let action: () -> Void
 
     var body: some View {
-        if !isSearching {
-            FloatingAddButton(label: "Add transaction", identifier: "account.addTransaction", action: action)
-                .padding(.trailing, 20)
-                .padding(.bottom, 16)
+        ZStack {
+            if !isSearching {
+                BroFloatingActionButton(
+                    label: "Add transaction",
+                    identifier: "account.addTransaction",
+                    action: action
+                )
+            }
+        }
+        .onChange(of: isSearching) { _, _ in
+            collapseState?.expand()
         }
     }
 }

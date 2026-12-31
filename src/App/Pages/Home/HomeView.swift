@@ -9,6 +9,7 @@ struct HomeView: View {
     @Environment(\.scheduleToday) private var today
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.broListDensity) private var listDensity
+    @Environment(\.broTabBarCollapseState) private var tabBarCollapseState
     @State private var selectedMonth: Date?
     @State private var showingCalendar = false
     @State private var selectedDay: Date?
@@ -103,18 +104,26 @@ struct HomeView: View {
                 transactions(feedItems)
             }
         }
-        .onChange(of: model.ledger.monthInterval(containing: month, calendar: calendar)) { selectedDay = nil }
-        .onChange(of: showingCalendar) { selectedDay = nil }
+        .onChange(of: model.ledger.monthInterval(containing: month, calendar: calendar)) {
+            selectedDay = nil
+            tabBarCollapseState?.expand()
+        }
+        .onChange(of: showingCalendar) {
+            selectedDay = nil
+            tabBarCollapseState?.expand()
+        }
+        .onAppear {
+            tabBarCollapseState?.expand()
+        }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .contentMargins(.bottom, 88, for: .scrollContent)
+        .contentMargins(.bottom, BroLayoutMetrics.tabBarScrollClearance, for: .scrollContent)
+        .broTrackTabBarScroll()
         .background(BroColor.paper)
-        .overlay(alignment: .bottomTrailing) {
-            FloatingAddButton(label: "Add transaction", identifier: "home.add") {
+        .broFloatingActionOverlay {
+            BroFloatingActionButton(label: "Add transaction", identifier: "home.add") {
                 adding = true
             }
-            .padding(.trailing, 20)
-            .padding(.bottom, 16)
         }
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: $managingSchedules) { SchedulesView() }
