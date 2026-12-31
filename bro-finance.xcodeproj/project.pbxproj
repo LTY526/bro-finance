@@ -174,7 +174,6 @@
 		349528DBD3A6B7A21A2B8015 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		35B377B477315CFA984C1A3D /* AuditLogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuditLogView.swift; sourceTree = "<group>"; };
 		3B7900D950107DBECFC3E21F /* PurchaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PurchaseTests.swift; sourceTree = "<group>"; };
-		44171699F629D81C1461EACC /* bro-finance */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "bro-finance"; path = .; sourceTree = SOURCE_ROOT; };
 		446CC5FB189B92D81797925D /* SchedulesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchedulesView.swift; sourceTree = "<group>"; };
 		48D4EB5A611C5E02E0163305 /* SavingsGoalDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavingsGoalDetailView.swift; sourceTree = "<group>"; };
 		4B83615E0E5F0CD087349608 /* V4AccountLoanCategorySessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V4AccountLoanCategorySessionTests.swift; sourceTree = "<group>"; };
@@ -265,6 +264,7 @@
 		FBEE559676695DA023E5D7FC /* InvestmentReturnsCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvestmentReturnsCard.swift; sourceTree = "<group>"; };
 		FD76E178BF04725F6937DB5B /* AppDependencies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDependencies.swift; sourceTree = "<group>"; };
 		FF367C025B4BE580F9D816A9 /* ReceiptPreviewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiptPreviewSheet.swift; sourceTree = "<group>"; };
+		FFB81A663E99B7CD3C6575E0 /* rel-bro-finance */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "rel-bro-finance"; path = .; sourceTree = SOURCE_ROOT; };
 		FFE966926D7CC4E93AE6409C /* InvestmentReturnsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvestmentReturnsTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -357,7 +357,7 @@
 		511309DFE5A254E7B9F1392A /* Packages */ = {
 			isa = PBXGroup;
 			children = (
-				44171699F629D81C1461EACC /* bro-finance */,
+				FFB81A663E99B7CD3C6575E0 /* rel-bro-finance */,
 			);
 			name = Packages;
 			sourceTree = "<group>";
@@ -983,7 +983,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 19;
+				CURRENT_PROJECT_VERSION = 20;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -997,7 +997,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.6.3;
+				MARKETING_VERSION = 0.6.4;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1043,7 +1043,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 19;
+				CURRENT_PROJECT_VERSION = 20;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -1063,7 +1063,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.6.3;
+				MARKETING_VERSION = 0.6.4;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
