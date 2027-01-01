@@ -1,0 +1,1265 @@
+#!/usr/bin/env python3
+"""
+control-bro-finance: Self-contained verification harness for the bro-finance iOS app.
+
+Drives the real iOS Simulator build via Appium XCUITest (W3C WebDriver HTTP,
+Python 3 stdlib only) and verifies on-disk state via `xcrun simctl`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+BUNDLE_ID = "local.bro-finance.ios"
+STATE_ROOT = Path("/tmp/bro-finance-verify")
+CURRENT_PTR = STATE_ROOT / "current"
+CHECK_SH_LOCK = Path(os.environ.get("TMPDIR", "/tmp")) / "bro-finance-sim.lock"
+W3C_ELEMENT_KEY = "element-6066-11e4-a52e-4f735466cecf"
+
+CALC_KEY_MAP: dict[str, str] = {
+    "0": "calc.key.0",
+    "1": "calc.key.1",
+    "2": "calc.key.2",
+    "3": "calc.key.3",
+    "4": "calc.key.4",
+    "5": "calc.key.5",
+    "6": "calc.key.6",
+    "7": "calc.key.7",
+    "8": "calc.key.8",
+    "9": "calc.key.9",
+    ".": "calc.key.dot",
+    "+": "calc.key.plus",
+    "-": "calc.key.minus",
+    "=": "calc.key.eq",
+    "C": "calc.key.clear",
+    "c": "calc.key.clear",
+}
+
+
+class HarnessError(RuntimeError):
+    """Expected operational error reported cleanly to the caller."""
+
+
+def repo_root() -> Path:
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        if (parent / "project.yml").is_file() and (parent / "bro-finance.xcodeproj").is_dir():
+            return parent
+    cwd = Path.cwd()
+    if (cwd / "project.yml").is_file():
+        return cwd
+    raise HarnessError("Could not locate bro-finance repository root (missing project.yml).")
+
+
+def find_appium_binary() -> tuple[str, dict[str, str]]:
+    env = os.environ.copy()
+    direct = shutil.which("appium")
+    if direct:
+        bin_dir = str(Path(direct).parent)
+        env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+        return direct, env
+
+    candidates: list[str] = []
+    candidates.extend(sorted(glob.glob(os.path.expanduser("~/.nvm/versions/node/*/bin/appium")), reverse=True))
+    candidates.extend(["/opt/homebrew/bin/appium", "/usr/local/bin/appium"])
+    for cand in candidates:
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            bin_dir = str(Path(cand).parent)
+            env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+            return cand, env
+
+    raise HarnessError(
+        "Appium binary not found. Install Appium with the XCUITest driver "
+        "(`npm install -g appium && appium driver install xcuitest`) or add it to PATH."
+    )
+
+
+def pick_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def pid_alive(pid: int | None) -> bool:
+    if not pid or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def git_rev(root: Path) -> str:
+    try:
+        return subprocess.check_output(
+            ["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except Exception:
+        return "unknown"
+
+
+def project_version(root: Path) -> tuple[str, str]:
+    text = (root / "project.yml").read_text(encoding="utf-8")
+    m_ver = re.search(r'MARKETING_VERSION:\s*"([^"]+)"', text)
+    m_bld = re.search(r"CURRENT_PROJECT_VERSION:\s*(\d+)", text)
+    return (m_ver.group(1) if m_ver else "unknown", m_bld.group(1) if m_bld else "unknown")
+
+
+def list_ios26_iphones() -> list[dict[str, Any]]:
+    raw = subprocess.check_output(
+        ["xcrun", "simctl", "list", "--json", "devices", "available"],
+        text=True,
+    )
+    devices = json.loads(raw)["devices"]
+    eligible: list[dict[str, Any]] = []
+    for runtime, phones in devices.items():
+        match = re.search(r"\.iOS-(\d+)-(\d+)", runtime)
+        if not match:
+            continue
+        version = (int(match.group(1)), int(match.group(2)))
+        if version < (26, 0):
+            continue
+        for phone in phones:
+            if ".iPhone-" not in phone.get("deviceTypeIdentifier", ""):
+                continue
+            eligible.append(
+                {
+                    "udid": phone["udid"],
+                    "name": phone["name"],
+                    "state": phone["state"],
+                    "runtime": runtime,
+                    "version": list(version),
+                }
+            )
+    return eligible
+
+
+def select_simulator(requested_udid: str | None) -> dict[str, Any]:
+    eligible = list_ios26_iphones()
+    if requested_udid:
+        for sim in eligible:
+            if sim["udid"] == requested_udid:
+                return sim
+        raise HarnessError(f"Simulator UDID {requested_udid} not found among available iOS 26+ iPhones.")
+    if not eligible:
+        raise HarnessError("No available iOS 26+ iPhone simulator found. Install one in Xcode.")
+    eligible.sort(
+        key=lambda d: (
+            d["name"] == "iPhone 18 Pro",
+            d["state"] == "Booted",
+            tuple(d["version"]),
+            d["udid"],
+        )
+    )
+    return eligible[-1]
+
+
+def sim_lock_path(udid: str) -> Path:
+    return Path(f"/tmp/bro-finance-verify-sim-{udid}.lock")
+
+
+def check_sim_not_busy(udid: str, expected_run_id: str | None = None) -> None:
+    if CHECK_SH_LOCK.exists():
+        pid_file = CHECK_SH_LOCK / "pid"
+        if pid_file.is_file():
+            try:
+                holder_pid = int(pid_file.read_text(encoding="utf-8").strip())
+            except ValueError:
+                holder_pid = None
+            if pid_alive(holder_pid):
+                raise HarnessError(
+                    f"scripts/check.sh currently holds the simulator lock ({CHECK_SH_LOCK}, pid={holder_pid}). "
+                    "Wait for check.sh to finish or pass a different --udid."
+                )
+
+    lock = sim_lock_path(udid)
+    if lock.is_file():
+        try:
+            info = json.loads(lock.read_text(encoding="utf-8"))
+        except Exception:
+            info = {}
+        holder_run = info.get("run_id")
+        holder_pid = info.get("appium_pid")
+        if holder_run != expected_run_id and pid_alive(holder_pid):
+            raise HarnessError(
+                f"Simulator {udid} is already owned by active verification run '{holder_run}' "
+                f"(appium pid={holder_pid}). Refusing to double-drive a shared simulator. "
+                f"Run `control-bro-finance cleanup --run-id {holder_run}` or choose another --udid."
+            )
+        if not pid_alive(holder_pid):
+            lock.unlink(missing_ok=True)
+
+
+def wd_request(
+    port: int,
+    method: str,
+    path: str,
+    body: dict[str, Any] | None = None,
+    timeout: float = 30.0,
+) -> dict[str, Any]:
+    url = f"http://127.0.0.1:{port}{path}"
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    headers = {"Content-Type": "application/json"} if body is not None else {}
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8")
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        try:
+            parsed = json.loads(err_body)
+            val = parsed.get("value", {})
+            msg = val.get("message") or val.get("error") or err_body
+        except Exception:
+            msg = err_body
+        raise HarnessError(f"WebDriver {method} {path} failed (HTTP {exc.code}): {msg}") from exc
+    except urllib.error.URLError as exc:
+        raise HarnessError(f"WebDriver {method} {path} connection error: {exc.reason}") from exc
+
+
+def resolve_run_id(explicit: str | None) -> str:
+    if explicit:
+        return explicit
+    env_run = os.environ.get("BRO_FINANCE_RUN_ID", "").strip()
+    if env_run:
+        return env_run
+    if CURRENT_PTR.is_file():
+        val = CURRENT_PTR.read_text(encoding="utf-8").strip()
+        if val:
+            return val
+    raise HarnessError("No active verification run found. Run `control-bro-finance launch` first or pass --run-id.")
+
+
+def load_state(run_id: str) -> dict[str, Any]:
+    path = STATE_ROOT / run_id / "state.json"
+    if not path.is_file():
+        raise HarnessError(f"State file not found for run '{run_id}' ({path}).")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def save_state(state: dict[str, Any]) -> None:
+    run_dir = STATE_ROOT / state["run_id"]
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "state.json").write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+    CURRENT_PTR.write_text(state["run_id"] + "\n", encoding="utf-8")
+
+
+def app_data_container(udid: str) -> Path:
+    out = subprocess.check_output(
+        ["xcrun", "simctl", "get_app_container", udid, BUNDLE_ID, "data"],
+        text=True,
+    ).strip()
+    return Path(out)
+
+
+def escape_predicate(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def build_locator(args: argparse.Namespace) -> tuple[str, str]:
+    clauses: list[str] = []
+    if getattr(args, "predicate", None):
+        return ("-ios predicate string", args.predicate)
+
+    elem_type = getattr(args, "type", None)
+    acc_id = getattr(args, "id", None)
+    label = getattr(args, "label", None)
+    contains = getattr(args, "contains", None)
+
+    if acc_id and not elem_type and not label and not contains:
+        return ("accessibility id", acc_id)
+
+    if elem_type:
+        clauses.append(f'type == "{escape_predicate(elem_type)}"')
+    if acc_id:
+        clauses.append(f'name == "{escape_predicate(acc_id)}"')
+    if label:
+        clauses.append(f'(label == "{escape_predicate(label)}" OR name == "{escape_predicate(label)}")')
+    if contains:
+        clauses.append(f'label CONTAINS "{escape_predicate(contains)}"')
+
+    if not clauses:
+        raise HarnessError("Provide one of --id, --label, --contains, or --predicate.")
+    return ("-ios predicate string", " AND ".join(clauses))
+
+
+def extract_element_id(obj: dict[str, Any]) -> str:
+    el_id = obj.get(W3C_ELEMENT_KEY) or obj.get("ELEMENT")
+    if not el_id:
+        raise HarnessError(f"Unexpected element payload: {obj}")
+    return str(el_id)
+
+
+def find_elements(state: dict[str, Any], using: str, value: str) -> list[str]:
+    res = wd_request(
+        state["appium_port"],
+        "POST",
+        f"/session/{state['session_id']}/elements",
+        {"using": using, "value": value},
+        timeout=20.0,
+    )
+    items = res.get("value") or []
+    return [extract_element_id(item) for item in items if isinstance(item, dict)]
+
+
+def element_info(state: dict[str, Any], el_id: str) -> dict[str, Any]:
+    port = state["appium_port"]
+    sid = state["session_id"]
+
+    def safe_get(suffix: str) -> Any:
+        try:
+            return wd_request(port, "GET", f"/session/{sid}/element/{el_id}/{suffix}", timeout=10.0).get("value")
+        except HarnessError:
+            return None
+
+    return {
+        "element_id": el_id,
+        "name": safe_get("attribute/name"),
+        "label": safe_get("attribute/label"),
+        "value": safe_get("attribute/value"),
+        "type": safe_get("attribute/type"),
+        "enabled": safe_get("enabled"),
+        "selected": safe_get("selected"),
+        "visible": safe_get("attribute/visible"),
+        "rect": safe_get("rect"),
+    }
+
+
+def is_element_visible(info: dict[str, Any]) -> bool:
+    vis = info.get("visible")
+    if isinstance(vis, bool):
+        return vis
+    if isinstance(vis, str):
+        return vis.lower() == "true"
+    return True
+
+
+def perform_swipe(state: dict[str, Any], direction: str, el_id: str | None = None) -> None:
+    port = state["appium_port"]
+    sid = state["session_id"]
+    if el_id:
+        wd_request(
+            port,
+            "POST",
+            f"/session/{sid}/execute/sync",
+            {"script": "mobile: swipe", "args": [{"direction": direction, "elementId": el_id}]},
+            timeout=15.0,
+        )
+        return
+
+    # Use dragFromToForDuration on the middle of the window for reliable SwiftUI List/ScrollView scrolling.
+    rect = wd_request(port, "GET", f"/session/{sid}/window/rect", timeout=10.0).get("value") or {}
+    w = float(rect.get("width", 393))
+    h = float(rect.get("height", 852))
+    coords = {
+        "up": (0.5 * w, 0.65 * h, 0.5 * w, 0.25 * h),
+        "down": (0.5 * w, 0.30 * h, 0.5 * w, 0.70 * h),
+        "left": (0.80 * w, 0.50 * h, 0.20 * w, 0.50 * h),
+        "right": (0.20 * w, 0.50 * h, 0.80 * w, 0.50 * h),
+    }
+    fx, fy, tx, ty = coords[direction]
+    wd_request(
+        port,
+        "POST",
+        f"/session/{sid}/execute/sync",
+        {
+            "script": "mobile: dragFromToForDuration",
+            "args": [{"duration": 0.15, "fromX": fx, "fromY": fy, "toX": tx, "toY": ty}],
+        },
+        timeout=15.0,
+    )
+
+
+def find_one_with_wait(
+    state: dict[str, Any],
+    using: str,
+    value: str,
+    timeout: float = 8.0,
+    index: int = 0,
+    scroll: str | None = None,
+    require_visible: bool = False,
+) -> tuple[str, dict[str, Any]]:
+    deadline = time.time() + timeout
+    swipes_done = 0
+    max_swipes = 6
+
+    while True:
+        els = find_elements(state, using, value)
+        if len(els) > index:
+            el_id = els[index]
+            info = element_info(state, el_id)
+            if not require_visible or is_element_visible(info):
+                return el_id, info
+
+        if scroll and swipes_done < max_swipes:
+            perform_swipe(state, scroll)
+            swipes_done += 1
+            time.sleep(0.35)
+            continue
+
+        if time.time() >= deadline:
+            raise HarnessError(
+                f"Element not found (using={using!r}, value={value!r}, index={index}) within {timeout:.1f}s."
+            )
+        time.sleep(0.25)
+
+
+def resolve_output_path(state: dict[str, Any], raw_path: str) -> Path:
+    p = Path(raw_path)
+    if p.is_absolute():
+        out = p
+    else:
+        out = Path(state["evidence_dir"]) / p
+    out.parent.mkdir(parents=True, exist_ok=True)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Subcommands
+# ---------------------------------------------------------------------------
+
+
+def cmd_launch(args: argparse.Namespace) -> None:
+    root = repo_root()
+    sim = select_simulator(args.udid)
+    udid = sim["udid"]
+    run_id = args.run_id or f"verify-{datetime.now().strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}"
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", run_id):
+        raise HarnessError("--run-id may contain only letters, digits, '-' and '_'.")
+
+    check_sim_not_busy(udid, expected_run_id=run_id)
+    appium_bin, appium_env = find_appium_binary()
+
+    derived_data = Path(os.environ.get("DERIVED_DATA", str(root / ".build/xcode")))
+    app_path = derived_data / "Build/Products/Debug-iphonesimulator/bro-finance.app"
+
+    if not args.skip_build or not app_path.is_dir():
+        build_cmd = [
+            "xcodebuild",
+            "build",
+            "-project",
+            str(root / "bro-finance.xcodeproj"),
+            "-scheme",
+            "bro-finance",
+            "-destination",
+            f"platform=iOS Simulator,id={udid}",
+            "-derivedDataPath",
+            str(derived_data),
+            "CODE_SIGNING_ALLOWED=NO",
+            "-quiet",
+        ]
+        res = subprocess.run(build_cmd, cwd=str(root))
+        if res.returncode != 0:
+            raise HarnessError(f"xcodebuild build failed with exit code {res.returncode}.")
+
+    if not app_path.is_dir():
+        raise HarnessError(f"Expected simulator app bundle not found at {app_path}.")
+
+    was_booted = sim["state"] == "Booted"
+    if not was_booted:
+        subprocess.run(["xcrun", "simctl", "boot", udid], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(["xcrun", "simctl", "install", udid, str(app_path)], check=True, stdout=subprocess.DEVNULL)
+
+    container = app_data_container(udid)
+    tmp_dir = container / "tmp"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    ledger_path = tmp_dir / f"{run_id}.json"
+    audit_log_path = tmp_dir / f"{run_id}-audit-log.jsonl"
+
+    if args.seed_ledger:
+        seed_src = Path(args.seed_ledger).resolve()
+        if not seed_src.is_file():
+            raise HarnessError(f"Seed ledger file not found: {seed_src}")
+        shutil.copy2(seed_src, ledger_path)
+
+    evidence_dir = (
+        Path(args.evidence_dir).resolve()
+        if args.evidence_dir
+        else (root / ".audit" / "verify-bro-finance" / run_id)
+    )
+    evidence_dir.mkdir(parents=True, exist_ok=True)
+
+    run_dir = STATE_ROOT / run_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+    appium_log = run_dir / "appium.log"
+    appium_port = args.port or pick_free_port()
+    wda_port = args.wda_port or pick_free_port()
+
+    proc: subprocess.Popen[bytes] | None = None
+    session_id: str | None = None
+    try:
+        with appium_log.open("w", encoding="utf-8") as lf:
+            proc = subprocess.Popen(
+                [
+                    appium_bin,
+                    "--address",
+                    "127.0.0.1",
+                    "--port",
+                    str(appium_port),
+                    "--log-level",
+                    "warn",
+                ],
+                stdout=lf,
+                stderr=subprocess.STDOUT,
+                env=appium_env,
+                start_new_session=True,
+            )
+
+        # Wait for Appium HTTP server readiness
+        ready = False
+        for _ in range(60):
+            if proc.poll() is not None:
+                tail = appium_log.read_text(encoding="utf-8", errors="replace")[-1500:]
+                raise HarnessError(f"Appium exited prematurely (rc={proc.returncode}):\n{tail}")
+            try:
+                status = wd_request(appium_port, "GET", "/status", timeout=2.0)
+                if status.get("value", {}).get("ready"):
+                    ready = True
+                    break
+            except HarnessError:
+                time.sleep(0.5)
+        if not ready:
+            raise HarnessError(f"Appium did not become ready on port {appium_port}. See {appium_log}.")
+
+        # Acquire per-simulator lock before creating session
+        sim_lock_path(udid).write_text(
+            json.dumps({"run_id": run_id, "appium_pid": proc.pid, "started_at": datetime.now(timezone.utc).isoformat()})
+            + "\n",
+            encoding="utf-8",
+        )
+
+        caps = {
+            "capabilities": {
+                "alwaysMatch": {
+                    "platformName": "iOS",
+                    "appium:automationName": "XCUITest",
+                    "appium:udid": udid,
+                    "appium:bundleId": BUNDLE_ID,
+                    "appium:wdaLocalPort": wda_port,
+                    "appium:noReset": True,
+                    "appium:wdaLaunchTimeout": 120000,
+                    "appium:processArguments": {
+                        "args": ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
+                        "env": {"BRO_FINANCE_TEST_LEDGER": run_id},
+                    },
+                }
+            }
+        }
+        sess = wd_request(appium_port, "POST", "/session", caps, timeout=180.0)
+        session_id = sess["value"]["sessionId"]
+
+        mkt_ver, build_num = project_version(root)
+        state = {
+            "run_id": run_id,
+            "repo_root": str(root),
+            "udid": udid,
+            "device_name": sim["name"],
+            "runtime": sim["runtime"],
+            "booted_by_us": not was_booted,
+            "appium_pid": proc.pid,
+            "appium_port": appium_port,
+            "wda_port": wda_port,
+            "appium_log": str(appium_log),
+            "session_id": session_id,
+            "bundle_id": BUNDLE_ID,
+            "app_path": str(app_path),
+            "container_path": str(container),
+            "ledger_path": str(ledger_path),
+            "audit_log_path": str(audit_log_path),
+            "evidence_dir": str(evidence_dir),
+            "git_rev": git_rev(root),
+            "app_version": f"{mkt_ver} (build {build_num})",
+            "launched_at": datetime.now(timezone.utc).isoformat(),
+        }
+
+        # Verify usable app readiness (not just launched process): wait for home.spent
+        _, spent_info = find_one_with_wait(state, "accessibility id", "home.spent", timeout=20.0)
+        state["initial_home_spent"] = spent_info.get("label")
+        save_state(state)
+        print(json.dumps(state, indent=2))
+    except Exception:
+        # Clean up any partial resources started by this failed launch
+        if session_id and proc:
+            try:
+                wd_request(appium_port, "DELETE", f"/session/{session_id}", timeout=10.0)
+            except Exception:
+                pass
+        subprocess.run(["xcrun", "simctl", "terminate", udid, BUNDLE_ID], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if proc and pid_alive(proc.pid):
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except Exception:
+                pass
+        sim_lock_path(udid).unlink(missing_ok=True)
+        if not was_booted:
+            subprocess.run(["xcrun", "simctl", "shutdown", udid], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        raise
+
+
+def cmd_doctor(args: argparse.Namespace) -> None:
+    run_id = resolve_run_id(args.run_id)
+    state = load_state(run_id)
+    checks: dict[str, Any] = {}
+    problems: list[str] = []
+
+    # 1. Appium PID alive
+    pid = state.get("appium_pid")
+    alive = pid_alive(pid)
+    checks["appium_pid_alive"] = alive
+    if not alive:
+        problems.append(f"Appium process (pid={pid}) is not running.")
+
+    # 2. Appium HTTP status
+    appium_ready = False
+    if alive:
+        try:
+            st = wd_request(state["appium_port"], "GET", "/status", timeout=5.0)
+            appium_ready = bool(st.get("value", {}).get("ready"))
+        except HarnessError as exc:
+            problems.append(f"Appium status check failed: {exc}")
+    checks["appium_ready"] = appium_ready
+
+    # 3. Simulator state
+    sim_state = "Unknown"
+    for s in list_ios26_iphones():
+        if s["udid"] == state["udid"]:
+            sim_state = s["state"]
+            break
+    checks["simulator_state"] = sim_state
+    if sim_state != "Booted":
+        problems.append(f"Simulator {state['udid']} is {sim_state}, expected Booted.")
+
+    # 4. Foreground app check via WebDriver session
+    active_bundle = None
+    if appium_ready:
+        try:
+            info = wd_request(
+                state["appium_port"],
+                "POST",
+                f"/session/{state['session_id']}/execute/sync",
+                {"script": "mobile: activeAppInfo", "args": []},
+                timeout=10.0,
+            ).get("value") or {}
+            active_bundle = info.get("bundleId")
+        except HarnessError as exc:
+            problems.append(f"WebDriver session check failed: {exc}")
+    checks["active_bundle_id"] = active_bundle
+    if active_bundle != BUNDLE_ID:
+        problems.append(f"Foreground app is {active_bundle!r}, expected {BUNDLE_ID!r}.")
+
+    # 5. Isolation ledger check (proves BRO_FINANCE_TEST_LEDGER is active)
+    ledger_exists = Path(state["ledger_path"]).is_file()
+    checks["isolated_ledger_exists"] = ledger_exists
+    if not ledger_exists:
+        problems.append(f"Isolated test ledger file missing at {state['ledger_path']}.")
+
+    # 6. Build revision drift check
+    root = Path(state["repo_root"])
+    current_rev = git_rev(root)
+    mkt_ver, build_num = project_version(root)
+    expected_ver = f"{mkt_ver} (build {build_num})"
+    checks["launched_git_rev"] = state.get("git_rev")
+    checks["current_git_rev"] = current_rev
+    checks["app_version"] = state.get("app_version")
+    checks["project_version"] = expected_ver
+    if current_rev != state.get("git_rev"):
+        problems.append(f"Git HEAD changed since launch ({state.get('git_rev')} -> {current_rev}); rebuild and relaunch.")
+    if expected_ver != state.get("app_version"):
+        problems.append(f"project.yml version changed ({state.get('app_version')} -> {expected_ver}).")
+
+    report = {
+        "healthy": len(problems) == 0,
+        "run_id": run_id,
+        "udid": state["udid"],
+        "device_name": state["device_name"],
+        "appium_port": state["appium_port"],
+        "ledger_path": state["ledger_path"],
+        "evidence_dir": state["evidence_dir"],
+        "checks": checks,
+        "problems": problems,
+    }
+    print(json.dumps(report, indent=2))
+    if problems:
+        sys.exit(1)
+
+
+def cmd_tap(args: argparse.Namespace) -> None:
+    state = load_state(resolve_run_id(args.run_id))
+    using, value = build_locator(args)
+    el_id, info = find_one_with_wait(
+        state,
+        using,
+        value,
+        timeout=args.timeout,
+        index=args.index,
+        scroll=args.scroll,
+        require_visible=bool(args.scroll),
+    )
+    if args.double:
+        wd_request(
+            state["appium_port"],
+            "POST",
+            f"/session/{state['session_id']}/execute/sync",
+            {"script": "mobile: doubleTap", "args": [{"elementId": el_id}]},
+            timeout=15.0,
+        )
+    else:
+        wd_request(
+            state["appium_port"],
+            "POST",
+            f"/session/{state['session_id']}/element/{el_id}/click",
+            {},
+            timeout=15.0,
+        )
+    print(json.dumps({"action": "doubleTap" if args.double else "tap", "element": info}, indent=2))
+
+
+def cmd_type(args: argparse.Namespace) -> None:
+    state = load_state(resolve_run_id(args.run_id))
+    using, value = build_locator(args)
+    el_id, info = find_one_with_wait(
+        state,
+        using,
+        value,
+        timeout=args.timeout,
+        index=args.index,
+        scroll=args.scroll,
+        require_visible=bool(args.scroll),
+    )
+    port = state["appium_port"]
+    sid = state["session_id"]
+    wd_request(port, "POST", f"/session/{sid}/element/{el_id}/click", {}, timeout=15.0)
+    if args.clear:
+        wd_request(port, "POST", f"/session/{sid}/element/{el_id}/clear", {}, timeout=15.0)
+    wd_request(
+        port,
+        "POST",
+        f"/session/{sid}/element/{el_id}/value",
+        {"text": args.value, "value": list(args.value)},
+        timeout=15.0,
+    )
+    updated = element_info(state, el_id)
+    print(json.dumps({"action": "type", "typed": args.value, "element": updated}, indent=2))
+
+
+def cmd_digits(args: argparse.Namespace) -> None:
+    state = load_state(resolve_run_id(args.run_id))
+    tapped: list[str] = []
+    tokens = list(args.sequence)
+    for ch in tokens:
+        if ch.isspace():
+            continue
+        key_id = CALC_KEY_MAP.get(ch)
+        if not key_id:
+            raise HarnessError(f"Unsupported calculator key character: {ch!r}. Use digits, '.', '+', '-', '=', or 'C'.")
+        el_id, _ = find_one_with_wait(state, "accessibility id", key_id, timeout=args.timeout)
+        wd_request(
+            state["appium_port"],
+            "POST",
+            f"/session/{state['session_id']}/element/{el_id}/click",
+            {},
+            timeout=15.0,
+        )
+        tapped.append(key_id)
+    if args.ok:
+        el_id, _ = find_one_with_wait(state, "accessibility id", "calc.key.ok", timeout=args.timeout)
+        wd_request(
+            state["appium_port"],
+            "POST",
+            f"/session/{state['session_id']}/element/{el_id}/click",
+            {},
+            timeout=15.0,
+        )
+        tapped.append("calc.key.ok")
+    print(json.dumps({"action": "digits", "keys": tapped}, indent=2))
+
+
+def cmd_tab(args: argparse.Namespace) -> None:
+    state = load_state(resolve_run_id(args.run_id))
+    pred = f'type == "XCUIElementTypeButton" AND (name == "{escape_predicate(args.name)}" OR label == "{escape_predicate(args.name)}")'
+    el_id, info = find_one_with_wait(state, "-ios predicate string", pred, timeout=args.timeout)
+    wd_request(
+        state["appium_port"],
+        "POST",
+        f"/session/{state['session_id']}/element/{el_id}/click",
+        {},
+        timeout=15.0,
+    )
+    print(json.dumps({"action": "tab", "tab": args.name, "element": info}, indent=2))
+
+
+def cmd_swipe(args: argparse.Namespace) -> None:
+    state = load_state(resolve_run_id(args.run_id))
+    el_id: str | None = None
+    if args.id or args.label or args.predicate or args.contains:
+        using, value = build_locator(args)
+        el_id, _ = find_one_with_wait(state, using, value, timeout=args.timeout, index=args.index)
+    for _ in range(args.count):
+        perform_swipe(state, args.direction, el_id=el_id)
+        if args.count > 1:
+            time.sleep(0.25)
+    print(json.dumps({"action": "swipe", "direction": args.direction, "count": args.count, "element_id": el_id}, indent=2))
+
+
+def cmd_text(args: argparse.Namespace) -> None:
+    state = load_state(resolve_run_id(args.run_id))
+    using, value = build_locator(args)
+    _, info = find_one_with_wait(state, using, value, timeout=args.timeout, index=args.index, scroll=args.scroll)
+    print(json.dumps(info, indent=2))
+
+
+def cmd_wait(args: argparse.Namespace) -> None:
+    state = load_state(resolve_run_id(args.run_id))
+    using, value = build_locator(args)
+    deadline = time.time() + args.timeout
+
+    while True:
+        els = find_elements(state, using, value)
+        if args.gone:
+            if len(els) <= args.index:
+                print(json.dumps({"ok": True, "gone": True, "using": using, "value": value}, indent=2))
+                return
+        elif len(els) > args.index:
+            info = element_info(state, els[args.index])
+            lbl = info.get("label") or ""
+            val = info.get("value") or ""
+            ok = True
+            if args.label_equals is not None and lbl != args.label_equals:
+                ok = False
+            if args.label_contains is not None and args.label_contains not in lbl:
+                ok = False
+            if args.value_equals is not None and str(val) != args.value_equals:
+                ok = False
+            if ok:
+                print(json.dumps({"ok": True, "element": info}, indent=2))
+                return
+
+        if time.time() >= deadline:
+            raise HarnessError(
+                f"Wait timed out after {args.timeout:.1f}s (using={using!r}, value={value!r}, gone={args.gone})."
+            )
+        time.sleep(0.25)
+
+
+def format_tree_summary(xml_source: str) -> str:
+    root = ET.fromstring(xml_source)
+    lines: list[str] = []
+
+    def walk(node: ET.Element, depth: int) -> None:
+        tag = node.tag
+        name = node.attrib.get("name", "")
+        label = node.attrib.get("label", "")
+        val = node.attrib.get("value", "")
+        visible = node.attrib.get("visible", "")
+        enabled = node.attrib.get("enabled", "")
+        interesting = any([name, label, val]) and tag not in ("AppiumAUT",)
+        if interesting:
+            parts = [f"{'  ' * depth}{tag}"]
+            if name:
+                parts.append(f'id="{name}"')
+            if label and label != name:
+                parts.append(f'label="{label}"')
+            if val and val != label:
+                parts.append(f'value="{val}"')
+            if enabled == "false":
+                parts.append("disabled")
+            if visible == "false":
+                parts.append("hidden")
+            lines.append(" ".join(parts))
+            next_depth = depth + 1
+        else:
+            next_depth = depth
+        for child in node:
+            walk(child, next_depth)
+
+    walk(root, 0)
+    return "\n".join(lines) + "\n"
+
+
+def cmd_tree(args: argparse.Namespace) -> None:
+    state = load_state(resolve_run_id(args.run_id))
+    xml_src = wd_request(
+        state["appium_port"],
+        "GET",
+        f"/session/{state['session_id']}/source",
+        timeout=20.0,
+    ).get("value", "")
+    output = xml_src if args.xml else format_tree_summary(xml_src)
+    if args.out:
+        out_path = resolve_output_path(state, args.out)
+        out_path.write_text(output, encoding="utf-8")
+        print(json.dumps({"written": str(out_path), "bytes": len(output.encode("utf-8"))}, indent=2))
+    else:
+        sys.stdout.write(output)
+
+
+def cmd_screenshot(args: argparse.Namespace) -> None:
+    state = load_state(resolve_run_id(args.run_id))
+    out_path = resolve_output_path(state, args.out)
+    res = subprocess.run(
+        ["xcrun", "simctl", "io", state["udid"], "screenshot", str(out_path)],
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode != 0:
+        raise HarnessError(f"simctl screenshot failed: {res.stderr.strip() or res.stdout.strip()}")
+    size = out_path.stat().st_size
+    if size <= 0:
+        raise HarnessError(f"Screenshot written to {out_path} is empty.")
+    print(json.dumps({"written": str(out_path), "bytes": size}, indent=2))
+
+
+def cmd_inspect_ledger(args: argparse.Namespace) -> None:
+    state = load_state(resolve_run_id(args.run_id))
+    ledger_path = Path(state["ledger_path"])
+    audit_path = Path(state["audit_log_path"])
+    if not ledger_path.is_file():
+        raise HarnessError(f"Isolated ledger file does not exist yet: {ledger_path}")
+
+    raw_doc = json.loads(ledger_path.read_text(encoding="utf-8"))
+    schema_version = raw_doc.get("version") if isinstance(raw_doc, dict) else None
+    raw_ledger = raw_doc.get("ledger", raw_doc) if isinstance(raw_doc, dict) else {}
+    audit_entries: list[dict[str, Any]] = []
+    if audit_path.is_file():
+        for line in audit_path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line:
+                try:
+                    audit_entries.append(json.loads(line))
+                except json.JSONDecodeError:
+                    pass
+
+    if args.raw:
+        payload = {"document": raw_doc, "audit_entries": audit_entries}
+    else:
+        acct_by_id = {a["id"]: a["name"] for a in raw_ledger.get("accounts", [])}
+        purchases = [
+            {
+                "id": p.get("id"),
+                "kind": p.get("kind"),
+                "title": p.get("title"),
+                "category": p.get("category"),
+                "account": acct_by_id.get(p.get("accountID"), p.get("accountID")),
+                "total_cents": p.get("total"),
+                "tags": p.get("tags", []),
+                "shares": [
+                    {"name": s.get("name"), "amount_cents": s.get("amount"), "isSettled": s.get("isSettled", False)}
+                    for s in p.get("shares", [])
+                ],
+                "repayments_count": len(p.get("repayments", [])),
+            }
+            for p in raw_ledger.get("purchases", [])
+        ]
+        payload = {
+            "ledger_path": str(ledger_path),
+            "schema_version": schema_version,
+            "currency_code": raw_ledger.get("currencyCode"),
+            "accounts": [
+                {
+                    "name": a.get("name"),
+                    "kind": a.get("kind"),
+                    "currency": a.get("currencyCode"),
+                    "opening_cents": a.get("openingBalance"),
+                    "isArchived": a.get("isArchived", False),
+                    "isDeleted": a.get("isDeleted", False),
+                }
+                for a in raw_ledger.get("accounts", [])
+            ],
+            "purchases_count": len(purchases),
+            "purchases": purchases,
+            "budgets_count": len(raw_ledger.get("budgets", [])),
+            "budgets": raw_ledger.get("budgets", []),
+            "savings_goals_count": len(raw_ledger.get("savingsGoals", [])),
+            "schedules_count": len(raw_ledger.get("schedules", [])),
+            "audit_entries_count": len(audit_entries),
+            "recent_audit": [
+                {"action": e.get("action"), "summary": e.get("summary"), "entityID": e.get("entityID")}
+                for e in audit_entries[-10:]
+            ],
+        }
+
+    rendered = json.dumps(payload, indent=2) + "\n"
+    if args.out:
+        out_path = resolve_output_path(state, args.out)
+        out_path.write_text(rendered, encoding="utf-8")
+        print(json.dumps({"written": str(out_path), "purchases_count": len(raw_ledger.get("purchases", [])), "audit_entries_count": len(audit_entries)}, indent=2))
+    else:
+        sys.stdout.write(rendered)
+
+
+def cmd_relaunch(args: argparse.Namespace) -> None:
+    state = load_state(resolve_run_id(args.run_id))
+    port = state["appium_port"]
+    sid = state["session_id"]
+    run_id = state["run_id"]
+    wd_request(
+        port,
+        "POST",
+        f"/session/{sid}/execute/sync",
+        {"script": "mobile: terminateApp", "args": [{"bundleId": BUNDLE_ID}]},
+        timeout=15.0,
+    )
+    time.sleep(0.4)
+    wd_request(
+        port,
+        "POST",
+        f"/session/{sid}/execute/sync",
+        {
+            "script": "mobile: launchApp",
+            "args": [
+                {
+                    "bundleId": BUNDLE_ID,
+                    "arguments": ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
+                    "environment": {"BRO_FINANCE_TEST_LEDGER": run_id},
+                }
+            ],
+        },
+        timeout=30.0,
+    )
+    _, spent = find_one_with_wait(state, "accessibility id", "home.spent", timeout=20.0)
+    print(json.dumps({"action": "relaunch", "run_id": run_id, "home_spent": spent.get("label")}, indent=2))
+
+
+def cmd_cleanup(args: argparse.Namespace) -> None:
+    run_id = resolve_run_id(args.run_id)
+    state = load_state(run_id)
+    udid = state["udid"]
+    port = state["appium_port"]
+    sid = state.get("session_id")
+    pid = state.get("appium_pid")
+    evidence_dir = Path(state["evidence_dir"])
+
+    # 1. Close WebDriver session
+    if sid and pid_alive(pid):
+        try:
+            wd_request(port, "DELETE", f"/session/{sid}", timeout=10.0)
+        except HarnessError:
+            pass
+
+    # 2. Terminate bro-finance on the target simulator
+    subprocess.run(
+        ["xcrun", "simctl", "terminate", udid, BUNDLE_ID],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+    # 3. Stop ONLY the Appium server process group we spawned
+    if pid and pid_alive(pid):
+        try:
+            os.killpg(pid, signal.SIGTERM)
+        except OSError:
+            pass
+        for _ in range(20):
+            if not pid_alive(pid):
+                break
+            time.sleep(0.15)
+        if pid_alive(pid):
+            try:
+                os.killpg(pid, signal.SIGKILL)
+            except OSError:
+                pass
+
+    # 4. Remove ONLY isolated temp ledger/audit/backup/receipt artifacts for this run_id
+    container = Path(state["container_path"])
+    tmp_dir = container / "tmp"
+    removed_temp: list[str] = []
+    for pattern in (
+        f"{run_id}.json",
+        f"{run_id}-audit-log.jsonl",
+        f"{run_id}-AutoBackups",
+        f"{run_id}-FilesAutoBackups",
+        f"bro-finance-test-receipts-{run_id}",
+    ):
+        target = tmp_dir / pattern
+        if target.is_dir():
+            shutil.rmtree(target, ignore_errors=True)
+            removed_temp.append(str(target))
+        elif target.is_file():
+            target.unlink(missing_ok=True)
+            removed_temp.append(str(target))
+
+    # 5. Shut down simulator only if this run booted it (unless --keep-simulator)
+    sim_shutdown = False
+    if state.get("booted_by_us") and not args.keep_simulator:
+        subprocess.run(
+            ["xcrun", "simctl", "shutdown", udid],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        sim_shutdown = True
+
+    # 6. Release per-simulator lock and remove scratch state dir (NEVER evidence_dir!)
+    lock = sim_lock_path(udid)
+    if lock.is_file():
+        try:
+            if json.loads(lock.read_text(encoding="utf-8")).get("run_id") == run_id:
+                lock.unlink(missing_ok=True)
+        except Exception:
+            lock.unlink(missing_ok=True)
+
+    shutil.rmtree(STATE_ROOT / run_id, ignore_errors=True)
+    if CURRENT_PTR.is_file() and CURRENT_PTR.read_text(encoding="utf-8").strip() == run_id:
+        CURRENT_PTR.unlink(missing_ok=True)
+
+    surviving = sorted(str(p.relative_to(evidence_dir)) for p in evidence_dir.rglob("*") if p.is_file()) if evidence_dir.is_dir() else []
+    print(
+        json.dumps(
+            {
+                "cleaned_run_id": run_id,
+                "simulator_shutdown": sim_shutdown,
+                "removed_temp_files": removed_temp,
+                "evidence_dir": str(evidence_dir),
+                "surviving_evidence_files": surviving,
+            },
+            indent=2,
+        )
+    )
+
+
+def add_locator_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--id", help="Accessibility identifier (preferred stable handle)")
+    p.add_argument("--label", help="Exact accessibility label or name")
+    p.add_argument("--contains", help="Substring match on accessibility label")
+    p.add_argument("--type", help="XCUIElementType filter (e.g. XCUIElementTypeButton)")
+    p.add_argument("--predicate", help="Raw -ios predicate string")
+    p.add_argument("--index", type=int, default=0, help="0-based match index (default: 0)")
+    p.add_argument("--timeout", type=float, default=8.0, help="Wait timeout in seconds (default: 8)")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="control-bro-finance",
+        description="Drive and verify the real bro-finance iOS app on iOS Simulator via Appium XCUITest.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_launch = sub.add_parser("launch", help="Build (if needed), boot simulator, start isolated Appium session")
+    p_launch.add_argument("--run-id", help="Explicit verification run ID (used for BRO_FINANCE_TEST_LEDGER)")
+    p_launch.add_argument("--udid", help="Target iOS 26+ iPhone simulator UDID")
+    p_launch.add_argument("--port", type=int, help="Explicit Appium port (default: ephemeral free port)")
+    p_launch.add_argument("--wda-port", type=int, help="Explicit WebDriverAgent local port (default: ephemeral)")
+    p_launch.add_argument("--evidence-dir", help="Directory where proof artifacts are written (survives cleanup)")
+    p_launch.add_argument("--seed-ledger", help="Optional ledger JSON file to copy into the isolated run path")
+    p_launch.add_argument("--skip-build", action="store_true", help="Reuse existing Debug-iphonesimulator build")
+    p_launch.set_defaults(func=cmd_launch)
+
+    p_doctor = sub.add_parser("doctor", help="Read-only health check for the active verification instance")
+    p_doctor.add_argument("--run-id", help="Target run ID (default: current)")
+    p_doctor.set_defaults(func=cmd_doctor)
+
+    p_tap = sub.add_parser("tap", help="Tap a UI element by accessibility id, label, or predicate")
+    p_tap.add_argument("--run-id", help="Target run ID (default: current)")
+    add_locator_args(p_tap)
+    p_tap.add_argument("--scroll", choices=["up", "down"], help="Swipe in direction until element is visible")
+    p_tap.add_argument("--double", action="store_true", help="Perform a double tap")
+    p_tap.set_defaults(func=cmd_tap)
+
+    p_type = sub.add_parser("type", help="Focus a text field and type text into it")
+    p_type.add_argument("--run-id", help="Target run ID (default: current)")
+    add_locator_args(p_type)
+    p_type.add_argument("--value", required=True, help="Text to type")
+    p_type.add_argument("--clear", action="store_true", help="Clear existing text before typing")
+    p_type.add_argument("--scroll", choices=["up", "down"], help="Swipe until element is visible")
+    p_type.set_defaults(func=cmd_type)
+
+    p_digits = sub.add_parser("digits", help="Enter digits/operators on bro-finance's cent calculator keypad")
+    p_digits.add_argument("sequence", help="Characters from 0-9, '.', '+', '-', '=', 'C' (e.g. '4250' for $42.50)")
+    p_digits.add_argument("--ok", action="store_true", help="Tap calc.key.ok after entering the sequence")
+    p_digits.add_argument("--run-id", help="Target run ID (default: current)")
+    p_digits.add_argument("--timeout", type=float, default=8.0)
+    p_digits.set_defaults(func=cmd_digits)
+
+    p_tab = sub.add_parser("tab", help="Switch bottom tab (Home, Insights, Accounts, Settings)")
+    p_tab.add_argument("name", choices=["Home", "Insights", "Accounts", "Settings"])
+    p_tab.add_argument("--run-id", help="Target run ID (default: current)")
+    p_tab.add_argument("--timeout", type=float, default=8.0)
+    p_tab.set_defaults(func=cmd_tab)
+
+    p_swipe = sub.add_parser("swipe", help="Swipe the viewport or a specific element")
+    p_swipe.add_argument("--direction", required=True, choices=["up", "down", "left", "right"])
+    p_swipe.add_argument("--count", type=int, default=1, help="Number of swipes (default: 1)")
+    p_swipe.add_argument("--run-id", help="Target run ID (default: current)")
+    add_locator_args(p_swipe)
+    p_swipe.set_defaults(func=cmd_swipe)
+
+    p_text = sub.add_parser("text", help="Read an element's label, value, and state")
+    p_text.add_argument("--run-id", help="Target run ID (default: current)")
+    add_locator_args(p_text)
+    p_text.add_argument("--scroll", choices=["up", "down"], help="Swipe until element is visible")
+    p_text.set_defaults(func=cmd_text)
+
+    p_wait = sub.add_parser("wait", help="Wait for an element to appear, disappear, or match text")
+    p_wait.add_argument("--run-id", help="Target run ID (default: current)")
+    add_locator_args(p_wait)
+    p_wait.add_argument("--gone", action="store_true", help="Wait until the element no longer exists")
+    p_wait.add_argument("--label-equals", help="Wait until element label equals this string")
+    p_wait.add_argument("--label-contains", help="Wait until element label contains this substring")
+    p_wait.add_argument("--value-equals", help="Wait until element value equals this string")
+    p_wait.set_defaults(func=cmd_wait)
+
+    p_tree = sub.add_parser("tree", help="Capture the live accessibility tree (compact text or raw XML)")
+    p_tree.add_argument("--run-id", help="Target run ID (default: current)")
+    p_tree.add_argument("--xml", action="store_true", help="Output raw XCUIElement XML instead of compact summary")
+    p_tree.add_argument("--out", help="Output file path (relative paths resolve inside evidence_dir)")
+    p_tree.set_defaults(func=cmd_tree)
+
+    p_shot = sub.add_parser("screenshot", help="Capture a simulator PNG screenshot")
+    p_shot.add_argument("--out", required=True, help="Output PNG path (relative paths resolve inside evidence_dir)")
+    p_shot.add_argument("--run-id", help="Target run ID (default: current)")
+    p_shot.set_defaults(func=cmd_screenshot)
+
+    p_ledger = sub.add_parser("inspect-ledger", help="Read isolated on-disk ledger.json and audit-log.jsonl")
+    p_ledger.add_argument("--run-id", help="Target run ID (default: current)")
+    p_ledger.add_argument("--raw", action="store_true", help="Emit full raw ledger JSON and audit entries")
+    p_ledger.add_argument("--out", help="Optional output JSON path (relative paths resolve inside evidence_dir)")
+    p_ledger.set_defaults(func=cmd_inspect_ledger)
+
+    p_relaunch = sub.add_parser("relaunch", help="Cold-restart bro-finance with the same isolated test ledger")
+    p_relaunch.add_argument("--run-id", help="Target run ID (default: current)")
+    p_relaunch.set_defaults(func=cmd_relaunch)
+
+    p_cleanup = sub.add_parser("cleanup", help="Tear down this verification session and temp files, preserving evidence")
+    p_cleanup.add_argument("--run-id", help="Target run ID (default: current)")
+    p_cleanup.add_argument("--keep-simulator", action="store_true", help="Leave simulator booted after cleanup")
+    p_cleanup.set_defaults(func=cmd_cleanup)
+
+    return parser
+
+
+def main() -> None:
+    parser = build_parser()
+    args = parser.parse_args()
+    try:
+        args.func(args)
+    except HarnessError as exc:
+        print(json.dumps({"error": str(exc)}, indent=2), file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
